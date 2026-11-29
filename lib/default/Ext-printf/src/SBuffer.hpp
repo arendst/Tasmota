@@ -186,40 +186,40 @@ public:
     return 0;
   }
   uint16_t get16(const size_t offset) const {
-    if (offset < len() - 1) {
+    if (offset + 1 < len()) {  // GHSA-q637-p6hv-6rgq
       return _buf->buf[offset] | (_buf->buf[offset+1] << 8);
     }
     return 0;
   }
   uint16_t get16BigEndian(const size_t offset) const {
-    if (offset < len() - 1) {
+    if (offset + 1 < len()) {  // GHSA-q637-p6hv-6rgq
       return _buf->buf[offset+1] | (_buf->buf[offset] << 8);
     }
     return 0;
   }
   uint32_t get32(const size_t offset) const {
-    if (offset < len() - 3) {
+    if (offset + 3 < len()) {  // GHSA-q637-p6hv-6rgq
       return _buf->buf[offset] | (_buf->buf[offset+1] << 8) |
             (_buf->buf[offset+2] << 16) | (_buf->buf[offset+3] << 24);
     }
     return 0;
   }
   uint32_t get32BigEndian(const size_t offset) const {
-    if (offset < len() - 3) {
+    if (offset + 3 < len()) {  // GHSA-q637-p6hv-6rgq
       return _buf->buf[offset+3] | (_buf->buf[offset+2] << 8) |
             (_buf->buf[offset+1] << 16) | (_buf->buf[offset] << 24);
     }
     return 0;
   }
   int32_t get32IBigEndian(const size_t offset) const {
-    if (offset < len() - 3) {
+    if (offset + 3 < len()) {  // GHSA-q637-p6hv-6rgq
       return _buf->buf[offset+3] | (_buf->buf[offset+2] << 8) |
             (_buf->buf[offset+1] << 16) | (_buf->buf[offset] << 24);
     }
     return 0;
   }
   uint64_t get64(const size_t offset) const {
-    if (offset < len() - 7) {
+    if (offset + 7 < len()) {  // GHSA-q637-p6hv-6rgq
       return (uint64_t)_buf->buf[offset]          | ((uint64_t)_buf->buf[offset+1] <<  8) |
             ((uint64_t)_buf->buf[offset+2] << 16) | ((uint64_t)_buf->buf[offset+3] << 24) |
             ((uint64_t)_buf->buf[offset+4] << 32) | ((uint64_t)_buf->buf[offset+5] << 40) |
