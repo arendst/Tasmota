@@ -2026,6 +2026,12 @@ void CmndGpio(void) {
   // Gpio 10      - Show configured GPIOs in module like {"GPIO2":{"Relay1":224},...
   // Gpio 11      - Show configured GPIOs in module like {"GPIO":[[2,224,"Relay1"],...
   // Gpio 12      - Show configured GPIOs in module like {"GPIO":[[2,224],...
+  // Gpio 20      - Show configured GPIOs in template like {"GPIO2":{"Relay1":224},...
+  // Gpio 21      - Show configured GPIOs in template like {"GPIO":[[2,224,"Relay1"],...
+  // Gpio 22      - Show configured GPIOs in template like {"GPIO":[[2,224],...
+  // Gpio 250     - Show configured GPIOs in template and module like {"GPIO2":{"Relay1":224},...
+  // Gpio 251     - Show configured GPIOs in template and module like {"GPIO":[[2,224,"Relay1"],...
+  // Gpio 252     - Show configured GPIOs in template and module like {"GPIO":[[2,224],...
   // Gpio 255     - Show all GPIOs available in template configuration
   // Gpio2 224    - Set a single GPIO. GPIO2 as Relay1
   // Gpio {"GPIO":[32,0,448,0,224,225,0,0,0,1792,1824,0,0,0]} - Set all module GPIOs
@@ -2063,14 +2069,30 @@ void CmndGpio(void) {
     bool jsflg1 = false;
     bool jsflg2 = false;
     bool show_sensor_type_only = false;
+    bool show_template_only = false;
+    bool show_template_and_module = false;
     if ((XdrvMailbox.payload >= 10) && (XdrvMailbox.payload <= 12)) {
       XdrvMailbox.payload -= 10;
       show_sensor_type_only = true;
     }
+    if ((XdrvMailbox.payload >= 20) && (XdrvMailbox.payload <= 22)) {
+      XdrvMailbox.payload -= 20;
+      show_sensor_type_only = true;
+      show_template_and_module = true;
+      show_template_only = true;
+    }
+    if ((XdrvMailbox.payload >= 250) && (XdrvMailbox.payload <= 252)) {
+      XdrvMailbox.payload -= 250;
+      show_sensor_type_only = true;
+      show_template_and_module = true;
+    }
+    if (255 == XdrvMailbox.payload) {
+      show_template_and_module = true;
+    }
     for (uint32_t i = 0; i < nitems(Settings->my_gp.io); i++) {
-      if (ValidGPIO(i, template_gp.io[i]) || ((255 == XdrvMailbox.payload) && !FlashPin(i))) {
+      if (ValidGPIO(i, template_gp.io[i]) || (show_template_and_module && !FlashPin(i))) {
         uint32_t sensor_type = Settings->my_gp.io[i];
-        if (!ValidGPIO(i, template_gp.io[i])) {
+        if (show_template_only || !ValidGPIO(i, template_gp.io[i])) {
           sensor_type = template_gp.io[i];
           if (AGPIO(GPIO_USER) == sensor_type) {     // A user GPIO equals a not connected (=GPIO_NONE) GPIO here
             sensor_type = GPIO_NONE;
