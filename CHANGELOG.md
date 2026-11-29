@@ -34,6 +34,7 @@ All notable changes to this project will be documented in this file.
 - TasMesh do not publish the log of a node as MQTT (#25349)
 - TasMesh do not run on the broker a command that is too long for its node (#25351)
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
+- ESP32 Shutter compilation without `USE_ENERGY_SENSOR`
 
 ### Removed
 

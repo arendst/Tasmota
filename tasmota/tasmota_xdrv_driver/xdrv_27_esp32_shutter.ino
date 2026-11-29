@@ -1303,6 +1303,7 @@ void ShutterUpdatePosition(void)
         next_possible_stop_position, Shutter[i].target_position, velocity_change_per_step_max, Shutter[i].direction,Shutter[i].tilt_real_pos, Shutter[i].tilt_target_pos,
          Shutter[i].tiltmoving, Shutter[i].pwm_value);
 
+#ifdef USE_ENERGY_SENSOR
       // Check calibration mode and energy information
       // only execute every second step to remove some stress from the current sensor.
       if (ShutterGlobal.callibration_run && Shutter[i].time%2 == 0) {
@@ -1324,6 +1325,7 @@ void ShutterUpdatePosition(void)
           ShutterGlobal.stopp_armed = 0;
         }
       }
+#endif  // USE_ENERGY_SENSOR
       // Check if shutter reached its target position or if the speed falls below the minimum value
       if ( ((Shutter[i].real_position * Shutter[i].direction >= Shutter[i].target_position * Shutter[i].direction &&  Shutter[i].tiltmoving==0) ||
            ((int16_t)Shutter[i].tilt_real_pos * Shutter[i].direction * Shutter[i].tilt_config[2] >= (int16_t)Shutter[i].tilt_target_pos * Shutter[i].direction * Shutter[i].tilt_config[2] && Shutter[i].tiltmoving==1))
@@ -2115,6 +2117,7 @@ void CmndShutterSetTilt(void)
 }
 
 void CmndShutterSetup(void) {
+#ifdef USE_ENERGY_SENSOR
   uint8_t  index_no;
   char     time_chr[10];
   uint32_t new_opentime;
@@ -2171,6 +2174,9 @@ void CmndShutterSetup(void) {
     // print out help instructions
     // will only work without TILT configuration
   }
+#else
+  ResponseCmndIdxChar(PSTR("Energy sensor support required"));
+#endif  // USE_ENERGY_SENSOR
   return;
 }
 
