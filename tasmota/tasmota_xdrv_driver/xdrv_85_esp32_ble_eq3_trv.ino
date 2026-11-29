@@ -893,8 +893,23 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
         if (pos > ServiceDataLength) break;
         AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec ADV Connected: %u", addrStr(addr), ServiceData[pos - 1]);
         break;
+      case 0x00: // Event packet ID
+        pos += 2;
+        if (pos > ServiceDataLength) break;
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Event packet ID: 0x%02X", addrStr(addr), ServiceData[pos - 1]);
+        break;
+      case 0x3A: // Button event
+        pos += 2;
+        if (pos > ServiceDataLength) break;
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Button event: 0x%02X", addrStr(addr), ServiceData[pos - 1]);
+        break;
+      case 0x3C: // Wheel event
+        pos += 3;
+        if (pos > ServiceDataLength) break;
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Wheel event: 0x%02X 0x%02X", addrStr(addr), ServiceData[pos - 2], ServiceData[pos - 1]);
+        break;
       default:
-        AddLog(LOG_LEVEL_INFO, "EQ3: %s: Rec unhandled ADV %02X", addrStr(addr), ServiceData[pos]);
+        AddLog(LOG_LEVEL_INFO, "EQ3: %s: Rec unhandled ADV 0x%02X", addrStr(addr), ServiceData[pos]);
         pos ++;
         break;
     }
