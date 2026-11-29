@@ -45,6 +45,8 @@ and cannot reach its network, its retries disturb the AP and, depending on WifiC
 the WiFi manager replaces it.
 With the station and Ethernet both up, client traffic can leave through WiFi: this
 driver does not choose the outgoing interface.
+Command RgxEthernet 0 stops using Ethernet as the uplink (default 1). Turning it off
+restarts the device.
 
 
 An example full static configuration:
@@ -110,7 +112,12 @@ const char kDrvRgxCommands[] PROGMEM = "Rgx|" // Prefix
                                        "|"
                                        "Address"
                                        "|"
-                                       "Subnet";
+                                       "Subnet"
+#if defined(ESP32) && defined(USE_ETHERNET)
+                                       "|"
+                                       "Ethernet"
+#endif
+                                       ;
 
 void (*const DrvRgxCommand[])(void) PROGMEM = {
     &CmndRgxState,
@@ -123,6 +130,9 @@ void (*const DrvRgxCommand[])(void) PROGMEM = {
     &CmndRgxClients,
     &CmndRgxAddresses,
     &CmndRgxAddresses,
+#if defined(ESP32) && defined(USE_ETHERNET)
+    &CmndRgxEthernet,
+#endif
 };
 
 #ifdef USE_WIFI_RANGE_EXTENDER_NAPT
@@ -169,7 +179,7 @@ bool RgxApUp()
 // EthernetHasIPv4() returns false when Ethernet is not compiled in
 bool RgxEthernetUp(void)
 {
-  return EthernetHasIPv4() && !TasmotaGlobal.global_state.eth_down;
+  return !Settings->sbflag1.range_extender_no_eth && EthernetHasIPv4() && !TasmotaGlobal.global_state.eth_down;
 }
 
 // Uplink available for the AP clients: WiFi station connected or, on ESP32 with USE_ETHERNET, Ethernet up
@@ -182,7 +192,7 @@ bool RgxUplinkUp(void)
 uint32_t RgxUplinkIP(void)
 {
 #if defined(ESP32) && defined(USE_ETHERNET)
-  if (Wifi.status != WL_CONNECTED) { return (uint32_t)EthernetLocalIP(); }
+  if ((Wifi.status != WL_CONNECTED) && !Settings->sbflag1.range_extender_no_eth) { return (uint32_t)EthernetLocalIP(); }
 #endif
   return (uint32_t)WiFi.localIP();
 }
@@ -257,6 +267,24 @@ void CmndRgxState(void)
   }
   ResponseCmndStateText(Settings->sbflag1.range_extender);
 }
+
+#if defined(ESP32) && defined(USE_ETHERNET)
+void CmndRgxEthernet(void)
+{
+  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= 1))
+  {
+    if (Settings->sbflag1.range_extender_no_eth == XdrvMailbox.payload)  // Stored inverted: equal means changed
+    {
+      Settings->sbflag1.range_extender_no_eth = !XdrvMailbox.payload;
+      if (0 == XdrvMailbox.payload)
+      { // Turn off: the AP may be running on Ethernet, restart as RgxState does
+        TasmotaGlobal.restart_flag = 2;
+      }
+    }
+  }
+  ResponseCmndStateText(!Settings->sbflag1.range_extender_no_eth);
+}
+#endif
 
 void CmndRgxAddresses(void)
 {
