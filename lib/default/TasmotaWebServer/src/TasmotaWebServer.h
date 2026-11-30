@@ -37,6 +37,16 @@ public:
   void endChunked(void) {
     if (_chunked) { sendContent(emptyString); }
   }
+  // Persistent HTTP/1.1 connection for the current response (Discussion #25361).
+  // Needs a core with keepAlive(): it is reset for every request and ignored for
+  // HTTP/1.0 or when the client sent "Connection: close".
+#ifdef ESP8266WEBSERVER_KEEPALIVE
+  void setKeepAlive(bool keep) { keepAlive(keep); }
+  bool isKeepAlive(void) const { return keepAlive(); }
+#else
+  void setKeepAlive(bool) {}
+  bool isKeepAlive(void) const { return false; }
+#endif  // ESP8266WEBSERVER_KEEPALIVE
 };
 #endif // ESP8266
 
@@ -71,6 +81,9 @@ public:
       len -= n;
     }
   }
+  // Persistent connections are not supported on ESP32: the response always closes
+  void setKeepAlive(bool) {}
+  bool isKeepAlive(void) const { return false; }
 
   // Basic authentication only. These hide WebServer::authenticate() and
   // WebServer::requestAuthentication(), which also implement Digest auth.
