@@ -38,6 +38,7 @@ All notable changes to this project will be documented in this file.
 - TasMesh do not run on the broker a command that is too long for its node (#25351)
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
 - ESP32 Shutter compilation without `USE_ENERGY_SENSOR` (#25356)
+- MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet`
 
 ### Removed
 
