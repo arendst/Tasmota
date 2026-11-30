@@ -21,6 +21,9 @@ static const uint8_t RX = 59;
 static const uint8_t SDA = 2;
 static const uint8_t SCL = 3;
 
+static const uint8_t DAC1 = 4;
+static const uint8_t DAC2 = 5;
+
 static const uint8_t SS = 37;
 static const uint8_t MOSI = 38;
 static const uint8_t MISO = 39;
