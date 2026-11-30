@@ -883,6 +883,12 @@ bool WSClientWrite(WiFiClient &client, const uint8_t *buf, size_t len) {
 void WSContentBegin(int code, int ctype) {
   Webserver->client().flush();
   WSHeaderSend();
+#ifdef USE_WEBSERVER_KEEPALIVE
+  // Keep the connection open for the next request (#25361, ESP8266 core with keepAlive()).
+  // GET only, so no request body is left unread. Not for event streams, which end with the
+  // connection, nor in WifiManager mode (captive portal clients)
+  Webserver->setKeepAlive((HTTP_GET == Webserver->method()) && (CT_STREAM != ctype) && !WifiIsInManagerMode());
+#endif  // USE_WEBSERVER_KEEPALIVE
   Webserver->setContentLength(CONTENT_LENGTH_UNKNOWN);
   WSSend(code, ctype, "");                         // Signal start of chunked content
   Web.chunk_buffer = "";
@@ -892,6 +898,7 @@ void WSContentBegin(int code, int ctype) {
 
 void _WSContentSend(const char* content, size_t size) {  // Lowest level sendContent for all core versions
   if (0 == size) { return; }                       // Empty content would end a chunked response, WSContentEnd() owns that
+  if (Webserver->isKeepAlive() && !Webserver->isChunked()) { return; }  // Persistent response already ended, content would corrupt the next one
   Webserver->sendContent(content, size);
 
   SHOW_FREE_MEM(PSTR("WSContentSend"));
@@ -1254,6 +1261,11 @@ void WSContentEnd(void) {
     delay(5);                                      // ESP32 stop() closes at once, ESP8266 stop() already waits for ACK
 #endif  // ESP32
   }
+
+  // Persistent connection: the response is complete, the core serves the next request on
+  // this connection. Unread data now belongs to that request, so it must not be discarded.
+  // A failed write cleared keep-alive and closed the client in the core.
+  if (Webserver->isKeepAlive() && Webserver->client().connected()) { return; }
 
   // Discard unread request data (e.g. a CRLF after a POST body). lwIP sends a RST instead
   // of a FIN when closing with unread received data, and the client then drops the end
