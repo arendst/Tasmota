@@ -1471,8 +1471,7 @@ miel_hvac_temp2deg(bool temp_type, uint8_t temp)
 		return (31 - temp);
 	else
 	{
-		temp -= 128;
-		return ((float)temp / 2);
+		return (((int)temp - 128) / 2.0f);
 	}
 }
 
@@ -1483,16 +1482,15 @@ miel_hvac_roomtemp2deg(bool temp_type, uint8_t roomtemp)
 		return ((unsigned int)roomtemp + 10);
 	else
 	{
-		roomtemp -= 128;
-		return ((float)roomtemp / 2);
+		return (((int)roomtemp - 128) / 2.0f);
 	}
 }
 
 static inline float
 miel_hvac_outdoortemp2deg(uint8_t outdoortemp)
 {
-	outdoortemp -= 128;
-	return ((float)outdoortemp / 2);
+	/* int, not uint8_t: below 0 C the raw byte is under 128 and must go negative */
+	return (((int)outdoortemp - 128) / 2.0f);
 }
 
 static inline uint8_t
