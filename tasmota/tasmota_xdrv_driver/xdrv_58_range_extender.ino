@@ -37,6 +37,17 @@ If you want to support NAPT (removing the need for routes on a core router):
 
 List AP clients (MAC, IP and RSSI) with command RgxClients on ESP32
 
+On ESP32 built with USE_ETHERNET, Ethernet can be the uplink: the AP also starts when
+the WiFi station is not connected. A connected station keeps priority for the DNS
+server and for the RgxPort address.
+With Ethernet as the uplink, turn the station off with command Wifi 0. If it stays on
+and cannot reach its network, its retries disturb the AP and, depending on WifiConfig,
+the WiFi manager replaces it.
+With the station and Ethernet both up, client traffic can leave through WiFi: this
+driver does not choose the outgoing interface.
+Command RgxEthernet 0 stops using Ethernet as the uplink (default 1). Turning it off
+restarts the device.
+
 
 An example full static configuration:
 #define USE_WIFI_RANGE_EXTENDER
@@ -101,7 +112,12 @@ const char kDrvRgxCommands[] PROGMEM = "Rgx|" // Prefix
                                        "|"
                                        "Address"
                                        "|"
-                                       "Subnet";
+                                       "Subnet"
+#if defined(ESP32) && defined(USE_ETHERNET)
+                                       "|"
+                                       "Ethernet"
+#endif
+                                       ;
 
 void (*const DrvRgxCommand[])(void) PROGMEM = {
     &CmndRgxState,
@@ -114,6 +130,9 @@ void (*const DrvRgxCommand[])(void) PROGMEM = {
     &CmndRgxClients,
     &CmndRgxAddresses,
     &CmndRgxAddresses,
+#if defined(ESP32) && defined(USE_ETHERNET)
+    &CmndRgxEthernet,
+#endif
 };
 
 #ifdef USE_WIFI_RANGE_EXTENDER_NAPT
@@ -153,6 +172,29 @@ TRgxSettings RgxSettings;
 bool RgxApUp()
 {
   return RgxSettings.status == RGX_CONFIGURED || RgxSettings.status == RGX_SETUP_NAPT;
+}
+
+// Ethernet is usable as uplink when it has an IPv4 address AND the link is up. With a static IP address
+// EthernetHasIPv4() is true even without a cable, so also check eth_down (set until ETH_GOT_IP and on disconnect)
+// EthernetHasIPv4() returns false when Ethernet is not compiled in
+bool RgxEthernetUp(void)
+{
+  return !Settings->sbflag1.range_extender_no_eth && EthernetHasIPv4() && !TasmotaGlobal.global_state.eth_down;
+}
+
+// Uplink available for the AP clients: WiFi station connected or, on ESP32 with USE_ETHERNET, Ethernet up
+bool RgxUplinkUp(void)
+{
+  return (Wifi.status == WL_CONNECTED) || RgxEthernetUp();
+}
+
+// IPv4 address of the uplink. WiFi station has priority, so nothing changes when it is connected
+uint32_t RgxUplinkIP(void)
+{
+#if defined(ESP32) && defined(USE_ETHERNET)
+  if ((Wifi.status != WL_CONNECTED) && !Settings->sbflag1.range_extender_no_eth) { return (uint32_t)EthernetLocalIP(); }
+#endif
+  return (uint32_t)WiFi.localIP();
 }
 
 // Check the current configuration is complete, updating RgxSettings.status
@@ -226,6 +268,24 @@ void CmndRgxState(void)
   ResponseCmndStateText(Settings->sbflag1.range_extender);
 }
 
+#if defined(ESP32) && defined(USE_ETHERNET)
+void CmndRgxEthernet(void)
+{
+  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= 1))
+  {
+    if (Settings->sbflag1.range_extender_no_eth == XdrvMailbox.payload)  // Stored inverted: equal means changed
+    {
+      Settings->sbflag1.range_extender_no_eth = !XdrvMailbox.payload;
+      if (0 == XdrvMailbox.payload)
+      { // Turn off: the AP may be running on Ethernet, restart as RgxState does
+        TasmotaGlobal.restart_flag = 2;
+      }
+    }
+  }
+  ResponseCmndStateText(!Settings->sbflag1.range_extender_no_eth);
+}
+#endif
+
 void CmndRgxAddresses(void)
 {
   char network_address[22];
@@ -292,7 +352,7 @@ void CmndRgxNAPT(void)
 // CmndRgxPort helper: Do port map and set response if successful
 void CmndRgxPortMap(uint8_t proto, uint16_t gw_port, uint32_t dst_ip, uint16_t dst_port)
 {
-  uint32_t gw_ip = (uint32_t)WiFi.localIP();
+  uint32_t gw_ip = RgxUplinkIP();
   if (ip_portmap_add(proto, gw_ip, gw_port, dst_ip, dst_port))
   {
     Response_P(PSTR("OK %s %_I:%u -> %_I:%u"),
@@ -400,12 +460,23 @@ void rngxSetup()
 #endif // ESP8266
 #ifdef ESP32
   esp_err_t err;
-  esp_netif_t* esp_netif_STA = get_esp_interface_netif(ESP_IF_WIFI_STA);
+  esp_netif_t* esp_netif_uplink = get_esp_interface_netif(ESP_IF_WIFI_STA);
+  if (Wifi.status != WL_CONNECTED) {
+    // Wired uplink: take the DNS from Ethernet
+    esp_netif_t* esp_netif_ETH = esp_netif_get_handle_from_ifkey("ETH_DEF");
+    if (esp_netif_ETH) { esp_netif_uplink = esp_netif_ETH; }
+  }
   esp_netif_t* esp_netif_AP = get_esp_interface_netif(ESP_IF_WIFI_AP);
+  if (NULL == esp_netif_AP) {
+    // Ethernet uplink with the WiFi off: the AP interface does not exist yet (the WiFi driver destroys it
+    // when switched off), so the DNS below would be lost. softAPConfig() creates it and waits until it started.
+    WiFi.softAPConfig(Settings->ipv4_rgx_address, Settings->ipv4_rgx_address, Settings->ipv4_rgx_subnetmask);
+    esp_netif_AP = get_esp_interface_netif(ESP_IF_WIFI_AP);
+  }
   esp_netif_dns_info_t ip_dns;
 
   err = esp_netif_dhcps_stop(esp_netif_AP);
-  err = esp_netif_get_dns_info(esp_netif_STA, ESP_NETIF_DNS_MAIN, &ip_dns);
+  err = esp_netif_get_dns_info(esp_netif_uplink, ESP_NETIF_DNS_MAIN, &ip_dns);
   err = esp_netif_set_dns_info(esp_netif_AP, ESP_NETIF_DNS_MAIN, &ip_dns);
   dhcps_offer_t opt_val = OFFER_DNS; // supply a dns server via dhcps
   err = esp_netif_dhcps_option(esp_netif_AP, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &opt_val, 1);
@@ -494,10 +565,12 @@ bool Xdrv58(uint32_t function)
       break;
     case FUNC_EVERY_SECOND:
       // AddLog(LOG_LEVEL_INFO, PSTR("RGX: XXX DEBUG: Wifi.status: %d, WiFi.getMode(): %d, RgxSettings.status: %d, link_count: %d"), Wifi.status, WiFi.getMode(), RgxSettings.status, Wifi.link_count);
-      if (RgxSettings.status == RGX_NOT_CONFIGURED && Wifi.status == WL_CONNECTED)
+      if (RgxSettings.status == RGX_NOT_CONFIGURED && RgxUplinkUp())
       {
-        // Setup only if WiFi in STA only mode
-        if (WiFi.getMode() == WIFI_STA)
+        AddLog(LOG_LEVEL_DEBUG, PSTR("RGX: Uplink up (WiFi %d, Ethernet %d), WiFi mode %d"),
+               Wifi.status == WL_CONNECTED, RgxEthernetUp(), WiFi.getMode());
+        // Setup only if WiFi in STA only mode (or off when the uplink is Ethernet)
+        if ((WiFi.getMode() == WIFI_STA) || (WiFi.getMode() == WIFI_OFF))
         {
           // Connecting for the first time, setup WiFi
           rngxSetup();
@@ -507,7 +580,7 @@ bool Xdrv58(uint32_t function)
           RgxSettings.status = RGX_CONFIGURED;
         }
       }
-      else if (RgxSettings.status == RGX_FORCE_CONFIGURE && Wifi.status == WL_CONNECTED)
+      else if (RgxSettings.status == RGX_FORCE_CONFIGURE && RgxUplinkUp())
       {
         rngxSetup();
       }
