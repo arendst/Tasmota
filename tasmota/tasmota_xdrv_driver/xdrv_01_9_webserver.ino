@@ -3638,8 +3638,17 @@ void HandleUploadLoop(void) {
   static bool upload_error_signalled;
 
   if (!WebAuthenticate()) { return; }
-  if (!HttpCheckPriviledgedAccess(false)) { return; }
+  HTTPUpload& upload = Webserver->upload();
+  // Always clean up an aborted upload as its referer no longer matches once Wi-Fi is lost
+  if ((UPLOAD_FILE_ABORTED != upload.status) && !HttpCheckPriviledgedAccess(false)) { return; }
   if (UPL_NONE == Web.upload_file_type) { return; }  // Invalid or no file type so bail out
+
+  if (UPLOAD_FILE_START == upload.status) {
+    // Clear error and update left by a previous upload that never reached HandleUploadDone
+    Web.upload_error = 0;
+    upload_error_signalled = false;
+    if (Update.isRunning()) { Update.end(); }
+  }
 
   if (Web.upload_error) {
     if (!upload_error_signalled) {
@@ -3655,12 +3664,8 @@ void HandleUploadLoop(void) {
     return;
   }
 
-  HTTPUpload& upload = Webserver->upload();
-
   // ***** Step1: Start upload file
   if (UPLOAD_FILE_START == upload.status) {
-    Web.upload_error = 0;
-    upload_error_signalled = false;
     char tmp[16];
     
     WebGetArg("fsz", tmp, sizeof(tmp));                    // filesize
