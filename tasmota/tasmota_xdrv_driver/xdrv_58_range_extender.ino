@@ -477,6 +477,15 @@ void rngxSetup()
 
   err = esp_netif_dhcps_stop(esp_netif_AP);
   err = esp_netif_get_dns_info(esp_netif_uplink, ESP_NETIF_DNS_MAIN, &ip_dns);
+  // The AP DHCP server only offers IPv4: an IPv6 main DNS would reach the clients as its first 4 bytes
+  if ((ESP_OK != err) || (ESP_IPADDR_TYPE_V4 != ip_dns.ip.type) || (0 == ip_dns.ip.u_addr.ip4.addr)) {
+    esp_netif_ip_info_t ip_uplink;
+    uint32_t dns4 = (Wifi.status == WL_CONNECTED) ? Settings->ipv4_address[3] : Settings->eth_ipv4_address[3];
+    if ((0 == dns4) && (ESP_OK == esp_netif_get_ip_info(esp_netif_uplink, &ip_uplink))) { dns4 = ip_uplink.gw.addr; }
+    AddLog(LOG_LEVEL_INFO, PSTR("RGX: Main DNS is not IPv4 (type %d), offering %_I to the AP clients"), ip_dns.ip.type, dns4);
+    ip_dns.ip.type = ESP_IPADDR_TYPE_V4;
+    ip_dns.ip.u_addr.ip4.addr = dns4;
+  }
   err = esp_netif_set_dns_info(esp_netif_AP, ESP_NETIF_DNS_MAIN, &ip_dns);
   dhcps_offer_t opt_val = OFFER_DNS; // supply a dns server via dhcps
   err = esp_netif_dhcps_option(esp_netif_AP, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &opt_val, 1);
