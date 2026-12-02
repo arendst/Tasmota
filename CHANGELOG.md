@@ -39,6 +39,7 @@ All notable changes to this project will be documented in this file.
 - TasMesh do not run on the broker a command that is too long for its node (#25351)
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
 - ESP32 Shutter compilation without `USE_ENERGY_SENSOR` (#25356)
+- WebUI upload refused after a previous upload was cut off
 - MiEL HVAC temperatures below 0 C wrapping to about 127 C (#25368)
 
 
