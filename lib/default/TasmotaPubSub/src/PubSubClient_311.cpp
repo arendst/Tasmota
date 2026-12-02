@@ -698,13 +698,20 @@ boolean PubSubClient::beginPublish(const char* topic, unsigned int plength, bool
             return false;
         }
 
-        uint16_t rc = _client->write(this->buffer+(MQTT_MAX_HEADER_SIZE-hlen),length-(MQTT_MAX_HEADER_SIZE-hlen));
+        const uint16_t expected = length-(MQTT_MAX_HEADER_SIZE-hlen);
+        uint16_t rc = _client->write(this->buffer+(MQTT_MAX_HEADER_SIZE-hlen),expected);
 
         if (rc > 0) {
            lastOutActivity = millis();
+           if (rc != expected) {
+               // Part of the header is on the wire: the next packet would be read as its
+               // continuation. A zero-byte write sent nothing and keeps the connection.
+               // See https://github.com/arendst/Tasmota/issues/25319
+               abortPartialWrite();
+           }
         }
 
-        return (rc == (length-(MQTT_MAX_HEADER_SIZE-hlen)));
+        return (rc == expected);
     }
     return false;
 }
@@ -792,16 +799,36 @@ boolean PubSubClient::write(uint8_t header, uint8_t* buf, uint16_t length) {
         bytesRemaining -= rc;
         writeBuf += rc;
     }
+    // A short chunk after any accepted byte of this packet leaves it incomplete on the wire
+    if (!result && (bytesRemaining < (uint16_t)(length+hlen))) {
+        abortPartialWrite();
+    }
     return result;
 #else
     rc = _client->write(buf+(MQTT_MAX_HEADER_SIZE-hlen),length+hlen);
 
     if (rc != 0) {
         lastOutActivity = millis();
+        if (rc != hlen+length) {
+            // Same rule as beginPublish(): close once part of the packet is on the wire
+            abortPartialWrite();
+        }
     }
 
     return (rc == hlen+length);
 #endif
+}
+
+// A short write left an incomplete control packet on the wire. Any later packet would be
+// parsed by the broker as its continuation (malformed packet), so the connection must not
+// be reused. No DISCONNECT is sent since it would be appended to the broken stream.
+// stop() also flushes on ESP8266. Tasmota reconnects on the next MqttCheck().
+void PubSubClient::abortPartialWrite(void) {
+    _state = MQTT_CONNECTION_LOST;
+    if (_client != nullptr) {
+        _client->stop();
+    }
+    pingOutstanding = 0;
 }
 
 boolean PubSubClient::subscribe(const char* topic) {

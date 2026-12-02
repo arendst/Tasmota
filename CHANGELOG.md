@@ -41,7 +41,7 @@ All notable changes to this project will be documented in this file.
 - ESP32 Shutter compilation without `USE_ENERGY_SENSOR` (#25356)
 - WebUI upload refused after a previous upload was cut off
 - MiEL HVAC temperatures below 0 C wrapping to about 127 C (#25368)
-
+- MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet`
 
 ### Removed
 
