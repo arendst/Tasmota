@@ -10188,6 +10188,9 @@ void script_upload_start(void) {
 
   //AddLog(LOG_LEVEL_INFO, PSTR("HTP: file upload execute"));
 
+  if (!WebAuthenticate()) { return; }  // GHSA-8j9h-69fw-jf9h
+  if (!HttpCheckPriviledgedAccess(false)) { return; }
+
   HTTPUpload& upload = Webserver->upload();
   if (upload.status == UPLOAD_FILE_START) {
     //AddLog(LOG_LEVEL_INFO, PSTR("HTP: upload start"));
