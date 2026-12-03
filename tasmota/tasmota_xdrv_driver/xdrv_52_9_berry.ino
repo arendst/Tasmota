@@ -152,7 +152,7 @@ int32_t callBerryEventDispatcher(const char *type, const char *cmd, int32_t idx,
       be_pushstring(vm, cmd != nullptr ? cmd : "");
       be_pushint(vm, idx);
       be_pushstring(vm, payload != nullptr ? payload : "");  // empty json
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       if (data_len > 0) {
         be_pushbytes(vm, payload, data_len);    // if data_len is set, we also push raw bytes
         ret = be_pcall(vm, 6);   // 6 arguments
@@ -160,7 +160,7 @@ int32_t callBerryEventDispatcher(const char *type, const char *cmd, int32_t idx,
       } else {
         ret = be_pcall(vm, 5);   // 5 arguments
       }
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       if (ret != 0) {
         be_error_pop_all(berry.vm);             // clear Berry stack
         return ret;
@@ -207,12 +207,12 @@ static void callBerryTasmotaFunc(const char * method_name) {
   if (be_getglobal(vm, "tasmota")) {
     if (be_getmethod(vm, -1, method_name)) {
       be_pushvalue(vm, -2); // add instance as first arg
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       int32_t ret = be_pcall(vm, 1);
       if (ret != 0) {
         be_error_pop_all(berry.vm);             // clear Berry stack
       }
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       be_pop(vm, 1);
     }
     be_pop(vm, 1);  // remove method
@@ -471,12 +471,13 @@ void BrLoad(const char * script_name) {
   if (!be_isnil(berry.vm, -1)) {
     be_pushstring(berry.vm, script_name);
 
-    BrTimeoutStart();
-    if (be_pcall(berry.vm, 1) != 0) {
+    bool br_outermost = BrTimeoutStart();
+    int32_t ret = be_pcall(berry.vm, 1);
+    BrTimeoutEnd(br_outermost);
+    if (ret != 0) {
       be_error_pop_all(berry.vm);             // clear Berry stack
       return;
     }
-    BrTimeoutReset();
     bool loaded = be_tobool(berry.vm, -2);  // did it succeed?
     be_pop(berry.vm, 2);
     if (loaded) {
@@ -519,9 +520,9 @@ void CmndBrRun(void) {
     }
     if (0 != ret_code) break;
 
-    BrTimeoutStart();
+    bool br_outermost = BrTimeoutStart();
     ret_code = be_pcall(berry.vm, 0);     // execute code
-    BrTimeoutReset();
+    BrTimeoutEnd(br_outermost);
   } while (0);
 
   if (0 == ret_code) {
@@ -564,9 +565,9 @@ void BrREPLRun(char * cmd) {
       // AddLog(LOG_LEVEL_INFO, PSTR(">>>> be_loadbuffer cmd1 '%s', ret=%i"), cmd, ret_code);
     }
     if (0 == ret_code) {    // code is ready to run
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       ret_code = be_pcall(berry.vm, 0);     // execute code
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       // AddLog(LOG_LEVEL_INFO, PSTR(">>>> be_pcall ret=%i"), ret_code);
       if (0 == ret_code) {
         if (!be_isnil(berry.vm, 1)) {
