@@ -15,13 +15,11 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking Changed
 
-
 ### Changed
 - ESP32 compile NimBLE lib only when needed (#25330)
 - Modify command args in settings.json for upload port
 - GPIO pin definitions for new camera models
 - BLE EQ3-TRV handle button and wheel events (#25358)
-
 
 ### Fixed
 - Removed migration steps from v9.1.0 to v9.5.0.9 as regression from v16.0.0.3 (#25286)
@@ -39,9 +37,9 @@ All notable changes to this project will be documented in this file.
 - TasMesh do not run on the broker a command that is too long for its node (#25351)
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
 - ESP32 Shutter compilation without `USE_ENERGY_SENSOR` (#25356)
-- WebUI upload refused after a previous upload was cut off
+- WebUI upload refused after a previous upload was cut off (#25367)
 - MiEL HVAC temperatures below 0 C wrapping to about 127 C (#25368)
-- MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet`
+- MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet` (#25364)
 
 ### Removed
 
