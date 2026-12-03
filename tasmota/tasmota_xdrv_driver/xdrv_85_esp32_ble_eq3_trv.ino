@@ -327,6 +327,7 @@ struct eq3_device_t {
   uint32_t cryptState       : 1;  // Bit 12
   uint32_t BTHomeAdvert     : 1;  // Bit 13
   uint32_t Changed          : 1;  // Bit 14
+  int16_t wheelEvent;        // 2 Bytes
   union {                    // 1 Byte
     uint8_t Status2;
     struct {
@@ -349,6 +350,9 @@ struct eq3_device_t {
   uint8_t holidayEndDay;     // 1 Byte
   uint8_t holidayEndHour;    // 1 Byte
   uint8_t holidayEndMinute;  // 1 Byte
+  uint8_t lastEventPktID;    // 1 Byte
+  uint8_t sentEventPktID;    // 1 Byte
+  uint8_t buttonEvent[3];    // 3 Bytes
   uint8_t addr[6];           // 6 Bytes
 };
 
@@ -803,6 +807,7 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
 
   uint32_t pos = 1;
   bool firstTemp = true;
+  uint8_t buttonIdx = 0;
   float floatVal;
   while (pos < ServiceDataLength) {
     switch (ServiceData[pos]) {
@@ -896,17 +901,20 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
       case 0x00: // Event packet ID
         pos += 2;
         if (pos > ServiceDataLength) break;
-        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Event packet ID: 0x%02X", addrStr(addr), ServiceData[pos - 1]);
+        eq3->lastEventPktID = ServiceData[pos - 1];
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Event packet ID: 0x%02X", addrStr(addr), eq3->lastEventPktID);
         break;
       case 0x3A: // Button event
         pos += 2;
         if (pos > ServiceDataLength) break;
-        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Button event: 0x%02X", addrStr(addr), ServiceData[pos - 1]);
+        eq3->buttonEvent[buttonIdx++] = ServiceData[pos - 1];
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Button event: 0x%02X", addrStr(addr), eq3->buttonEvent[buttonIdx - 1]);
         break;
       case 0x3C: // Wheel event
         pos += 3;
         if (pos > ServiceDataLength) break;
-        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Wheel event: 0x%02X 0x%02X", addrStr(addr), ServiceData[pos - 2], ServiceData[pos - 1]);
+        eq3->wheelEvent = (int16_t)ServiceData[pos - 1] * (ServiceData[pos - 2] * 2 - 3);
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Wheel event: %d", addrStr(addr), eq3->wheelEvent);
         break;
       default:
         AddLog(LOG_LEVEL_INFO, "EQ3: %s: Rec unhandled ADV 0x%02X", addrStr(addr), ServiceData[pos]);
@@ -1011,10 +1019,18 @@ void EQ3EverySecond(void) {
       AddLog(LOG_LEVEL_INFO, "EQ3: %s: Timed out -> removed", addrStr(device.addr));
       device = eq3_device_t{};
     }
-    if (device.Changed) {
+    if (device.Changed || device.lastEventPktID != device.sentEventPktID) {
       AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Value changed -> publish update", addrStr(device.addr));
       Response_P("{");
       EQ3publishMain(&device);
+      if (device.sentEventPktID != device.lastEventPktID) {
+        uint8_t i = 0;
+        for (auto button : device.buttonEvent) {
+          ResponseAppend_P(",\"Btn%d\":%d", ++i, button);
+        }
+        ResponseAppend_P(",\"Wheel\":%d", device.wheelEvent);
+        device.sentEventPktID = device.lastEventPktID;
+      }
       ResponseJsonEnd();
       MqttPublish(topicPrefix((int)STAT, device.addr, BLE_ESP32::getAlias(device.addr)), false);
       device.Changed = false;
