@@ -175,6 +175,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Function `subStr()` possible buffer overflow
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
 - TuyaV1 and TuyaV2 out-of-bounds accessing `tuya_fnid_map[]` [#25222](https://github.com/arendst/Tasmota/issues/25222)
+- QPC settings erase did not remove LastKnownGood file
 - Boot loop when using a literal WIFI_DEFAULT_HOSTNAME [#25205](https://github.com/arendst/Tasmota/issues/25205)
 - Configure Wi-Fi page hang when the Wi-Fi scan cannot start [#25267](https://github.com/arendst/Tasmota/issues/25267)
 - WifiManager name the setup AP as it is turned on [#25169](https://github.com/arendst/Tasmota/issues/25169)
