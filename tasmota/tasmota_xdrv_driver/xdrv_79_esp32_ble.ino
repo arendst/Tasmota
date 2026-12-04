@@ -431,7 +431,7 @@ static uint8_t BLEEnableMask = 1;
 static int BLEInitState = 0;
 static int BLERunningScan = 0;
 static uint32_t BLEScanCount = 0;
-static uint8_t BLEScanActiveMode = 0;
+static bool BLEScanActiveMode = false;
 static uint32_t BLELoopCount = 0;
 static uint32_t BLEOpCount = 0;
 
@@ -1968,7 +1968,7 @@ int BLETaskStartScan(int time){
   AddLog(BLELogLevel[LOG_LEVEL_DEBUG], PSTR("BLE: BLETask: Startscan"));
 #endif
   //vTaskDelay(500/ portTICK_PERIOD_MS);
-  ble32Scan->setActiveScan(BLEScanActiveMode ? 1: 0);
+  ble32Scan->setActiveScan(BLEScanActiveMode);
   // we read the results dynamically as they come in.
   ble32Scan->setMaxResults(0);
 
@@ -1982,8 +1982,8 @@ int BLETaskStartScan(int time){
   }
 
   // note: this is documented as being seconds.  However, experience and Apache docs tells us ms.
-  time = time * 1000;
-  ble32Scan->start(time, false); // 20s scans, restarted when then finish
+  time *= 1000;
+  BLERunningScan = ble32Scan->start(time, false); // 20s scans, restarted when then finish
   
   //vTaskDelay(500/ portTICK_PERIOD_MS);
   return 0;
@@ -2947,17 +2947,14 @@ void CmndBLEAddrFilter(void){
 // BLEScan1 -> do a scan now if BLEMode == BLEModeScanByCommand
 // BLEScan1 <timesec> -> do a scan now if BLEMode == BLEModeScanByCommand for timesec seconds
 // more options could be added...
-void CmndBLEScan(void){
-  switch(XdrvMailbox.index){
-    case 0:{
+void CmndBLEScan(void) {
+  switch(XdrvMailbox.index) {
+    case 0:
       if (XdrvMailbox.data_len > 0) {
         BLEScanActiveMode = XdrvMailbox.payload;
-        ResponseCmndNumber(BLEScanActiveMode);
-      } else {
-        ResponseCmndChar("Invalid");
       }
-    } break;
-
+      ResponseCmndIdxNumber(BLEScanActiveMode);
+      break;
     case 1: // do a manual scan now
       switch (BLEMode){
         case BLEModeScanByCommand: {
@@ -2968,18 +2965,18 @@ void CmndBLEScan(void){
             if (time > 40) time = 40;
           }
           BLETriggerScan = time;
-          ResponseCmndNumber(time); // -ve for fail for a few reasons
+          ResponseCmndIdxNumber(time); // -ve for fail for a few reasons
         } break;
         case BLEModeDisabled:
-          ResponseCmndChar("BLEDisabled");
+          ResponseCmndIdxChar("BLEDisabled");
           break;
         case BLEModeRegularScan:
-          ResponseCmndChar("BLEActive");
+          ResponseCmndIdxChar("BLEActive");
           break;
       }
       break;
     default:
-      ResponseCmndChar("Invalid");
+      ResponseCmndError();
       break;
   }
 }
@@ -3712,7 +3709,7 @@ static void BLEDiag()
   uint32_t deviceCount = seenDevices.size();
 #ifdef BLE_ESP32_DEBUG
 //  AddLog(LOG_LEVEL_INFO, PSTR("BLE: BLELogLevel[LOG_LEVEL_NONE]: %d, BLELogLevel[LOG_LEVEL_ERROR]: %d, BLELogLevel[LOG_LEVEL_INFO]: %d, BLELogLevel[LOG_LEVEL_DEBUG]: %d, BLELogLevel[LOG_LEVEL_DEBUG_MORE]: %d"), BLELogLevel[LOG_LEVEL_NONE], BLELogLevel[LOG_LEVEL_ERROR], BLELogLevel[LOG_LEVEL_INFO], BLELogLevel[LOG_LEVEL_DEBUG], BLELogLevel[LOG_LEVEL_DEBUG_MORE]);
-  AddLog(BLELogLevel[LOG_LEVEL_INFO], PSTR("BLE: scans:%u,advertisements:%u,devices:%u,resets:%u,BLEStop:%d,BLERunning:%d,BLERunningScan:%d,BLELoopCount:%u,BLEOpCount:%u"), BLEScanCount, totalCount, deviceCount, BLEResets, BLEStop, BLERunning, BLERunningScan, BLELoopCount, BLEOpCount);
+  AddLog(BLELogLevel[LOG_LEVEL_INFO], PSTR("BLE: scans:%u,advertisements:%u,devices:%u,resets:%u,BLEStop:%d,BLERunning:%d,BLERunningScan:%d(%d),BLELoopCount:%u,BLEOpCount:%u"), BLEScanCount, totalCount, deviceCount, BLEResets, BLEStop, BLERunning, BLERunningScan, ble32Scan ? ble32Scan->isScanning() : 0, BLELoopCount, BLEOpCount);
 #endif
 }
 
@@ -3841,7 +3838,7 @@ void HandleBleConfiguration(void)
     AddLog(LOG_LEVEL_DEBUG, PSTR("BLE: SETTINGS SAVE"));
 #endif
     Settings->flag5.mi32_enable = Webserver->hasArg("e0");  //
-    BLEScanActiveMode = (Webserver->hasArg("e1")?1:0);  //
+    BLEScanActiveMode = Webserver->hasArg("e1");  //
 
     SettingsSaveAll();
     HandleConfiguration();
@@ -3858,8 +3855,8 @@ void HandleBleConfiguration(void)
   WSContentSend_P(HTTP_FIELDSET_LEGEND, PSTR(D_BLE_PARAMETERS));
   WSContentSend_P(HTTP_FORM_GET_ACTION, PSTR(WEB_HANDLE_BLE));
   WSContentSend_P(HTTP_FORM_BLE,
-    (Settings->flag5.mi32_enable) ? " checked" : "",
-    (BLEScanActiveMode) ? " checked" : ""
+    Settings->flag5.mi32_enable ? " checked" : "",
+    BLEScanActiveMode ? " checked" : ""
     );
   WSContentSend_P(HTTP_FORM_END);
 
