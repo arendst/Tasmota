@@ -165,6 +165,8 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Allow larger AsyncHttpClientLight response bodies [#25291](https://github.com/arendst/Tasmota/issues/25291)
 - BLE EQ3-TRV avoid sending of empty status [#25182](https://github.com/arendst/Tasmota/issues/25182)
 - BLE EQ3-TRV handle button and wheel events [#25358](https://github.com/arendst/Tasmota/issues/25358)
+- BLE EQ3-TRV publish button and wheel events [#25379](https://github.com/arendst/Tasmota/issues/25379)
+- BLE improve scan state handling and command responses [#25378](https://github.com/arendst/Tasmota/issues/25378)
 - Matter cluster and device type revisions aligned with Matter 1.6.1, fixed ReachableChanged for MQTT [#25292](https://github.com/arendst/Tasmota/issues/25292)
 
 ### Fixed
