@@ -3087,7 +3087,7 @@ void CmndBatteryPercent(void) {
 void CmndVirtualRelay(void) {
   static uint8_t hw_devices = TasmotaGlobal.devices_present;
   if (XdrvMailbox.payload >= 0) {
-    TasmotaGlobal.devices_present = tmin(hw_devices + XdrvMailbox.payload, POWER_SIZE);
+    UpdateDevicesPresent(tmin(hw_devices + XdrvMailbox.payload, POWER_SIZE) - TasmotaGlobal.devices_present);
   }
   ResponseCmndNumber(TasmotaGlobal.devices_present - hw_devices);
 }
