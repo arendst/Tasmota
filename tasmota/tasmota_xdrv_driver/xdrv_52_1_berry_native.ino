@@ -104,8 +104,16 @@ extern "C" {
 /*********************************************************************************************\
  * Manage timeout for Berry code
  *
+ * Each call from C into Berry is wrapped as:
+ *   bool br_outermost = BrTimeoutStart();
+ *   be_pcall(...);
+ *   BrTimeoutEnd(br_outermost);
+ *
+ * Calls can be nested (Berry -> tasmota.cmd() -> Berry command or rule).
+ * Only the outermost call arms and removes the timeout. A nested call shares
+ * the deadline of the enclosing call, which only `tasmota.yield()` extends.
 \*********************************************************************************************/
-void BrTimeoutStart(void)  {
+void BrTimeoutArm(void)  {
   berry.timeout = millis() + USE_BERRY_TIMEOUT;
   if (0 == berry.timeout) {
     berry.timeout = 1;    // rare case when value accidentally computes to zero
@@ -113,14 +121,31 @@ void BrTimeoutStart(void)  {
   yield();
 }
 
+// returns `true` if this is the outermost call, to be passed to BrTimeoutEnd()
+bool BrTimeoutStart(void)  {
+  bool outermost = (0 == berry.timeout);
+  if (outermost) {
+    BrTimeoutArm();       // outermost call: arm the timeout (calls yield())
+  } else {
+    yield();              // nested call: keep the timeout of the enclosing call
+  }
+  return outermost;
+}
+
+// `tasmota.yield()`: always feed the loop watchdog, re-arm the timeout only if armed
 void BrTimeoutYield(void) {
   if (0 != berry.timeout) {
-    BrTimeoutStart();
+    BrTimeoutArm();
+  } else {
+    yield();
   }
 }
 
-void BrTimeoutReset(void)  {
-  berry.timeout = 0;      // remove timer
+void BrTimeoutEnd(bool outermost)  {
+  if (outermost) {
+    berry.timeout = 0;    // outermost call ends: remove timer
+  }
+  // nested call: keep the deadline, possibly extended by tasmota.yield() in the nested code
 }
 
 #endif  // USE_BERRY
