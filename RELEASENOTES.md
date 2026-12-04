@@ -165,6 +165,8 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Allow larger AsyncHttpClientLight response bodies [#25291](https://github.com/arendst/Tasmota/issues/25291)
 - BLE EQ3-TRV avoid sending of empty status [#25182](https://github.com/arendst/Tasmota/issues/25182)
 - BLE EQ3-TRV handle button and wheel events [#25358](https://github.com/arendst/Tasmota/issues/25358)
+- BLE EQ3-TRV publish button and wheel events [#25379](https://github.com/arendst/Tasmota/issues/25379)
+- BLE improve scan state handling and command responses [#25378](https://github.com/arendst/Tasmota/issues/25378)
 - Matter cluster and device type revisions aligned with Matter 1.6.1, fixed ReachableChanged for MQTT [#25292](https://github.com/arendst/Tasmota/issues/25292)
 
 ### Fixed
@@ -173,10 +175,13 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Function `subStr()` possible buffer overflow
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
 - TuyaV1 and TuyaV2 out-of-bounds accessing `tuya_fnid_map[]` [#25222](https://github.com/arendst/Tasmota/issues/25222)
-- WebUI incomplete or corrupt HTTP responses after a short TCP write [#25335](https://github.com/arendst/Tasmota/issues/25335)
+- QPC settings erase did not remove LastKnownGood file
 - Boot loop when using a literal WIFI_DEFAULT_HOSTNAME [#25205](https://github.com/arendst/Tasmota/issues/25205)
 - Configure Wi-Fi page hang when the Wi-Fi scan cannot start [#25267](https://github.com/arendst/Tasmota/issues/25267)
 - WifiManager name the setup AP as it is turned on [#25169](https://github.com/arendst/Tasmota/issues/25169)
+- MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet` [#25364](https://github.com/arendst/Tasmota/issues/25364)
+- WebUI incomplete or corrupt HTTP responses after a short TCP write [#25335](https://github.com/arendst/Tasmota/issues/25335)
+- WebUI upload refused after a previous upload was cut off [#25367](https://github.com/arendst/Tasmota/issues/25367)
 - Filelog correct filesystem use and checks if both flash and SDCard is present [#25208](https://github.com/arendst/Tasmota/issues/25208)
 - SDCard detection on systems using berry to control SDCard power supply [#25208](https://github.com/arendst/Tasmota/issues/25208)
 - VEML7700 lux/white rounding, add new command [#25150](https://github.com/arendst/Tasmota/issues/25150)

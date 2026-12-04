@@ -908,6 +908,7 @@ void SettingsErase(uint8_t type) {
   else if (3 == type) {    // QPC Reached = QPC and Tasmota and SDK parameter area (0x0F3xxx - 0x0FFFFF)
 #ifdef USE_UFILESYS
     TfsDeleteFile(TASM_FILE_SETTINGS);
+    TfsDeleteFile(TASM_FILE_SETTINGS_LKG);  // Remove LastKnownGood too
 #endif
     EsptoolErase(SETTINGS_LOCATION - CFG_ROTATES, SETTINGS_LOCATION +1);
     _sectorStart = EEPROM_LOCATION;
