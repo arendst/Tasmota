@@ -21,13 +21,16 @@ extern int l_publish_rule(bvm *vm);
 extern int l_cmd(bvm *vm);
 extern int l_getoption(bvm *vm);
 extern int l_millis(bvm *vm);
+extern int l_micros(bvm *vm);
 extern int l_timereached(bvm *vm);
 extern int l_rtc(bvm *vm);
 extern int l_rtc_utc(bvm *vm);
+extern int l_rtc_utc_ms(bvm *vm);
 extern int l_time_dump(bvm *vm);
 extern int l_strftime(bvm *vm);
 extern int l_strptime(bvm *vm);
 extern int l_memory(bvm *vm);
+extern int l_heapmap(bvm *vm);
 extern int l_wifi(bvm *vm);
 extern int l_eth(bvm *vm);
 extern int l_hostname(bvm *vm);
@@ -68,12 +71,11 @@ extern int l_i2cenabled(bvm *vm);
 extern int tasm_find_op(bvm *vm);
 extern int tasm_apply_str_op(bvm *vm);
 
+extern int32_t l_wakeup_cause(bvm *vm);
+
 // tasmota.version() -> int
 extern int32_t be_Tasmota_version(void);
 BE_FUNC_CTYPE_DECLARE(be_Tasmota_version, "i", "-");
-
-extern bbool BerryBECLoader(const char * url);
-BE_FUNC_CTYPE_DECLARE(BerryBECLoader, "b", "s")
 
 #include "solidify/solidified_tasmota_class.h"
 #include "solidify/solidified_rule_matcher.h"
@@ -86,9 +88,12 @@ class be_class_tasmota (scope: global, name: Tasmota) {
     _fl, var                            // list of active fast-loop object (faster than drivers)
     _rules, var                         // list of active rules
     _timers, var                        // list of active timers
+    _defer, var                         // list of deferred functions to be called at next millisecond
     _crons, var                         // list of active crons
     _ccmd, var                          // list of active Tasmota commands implemented in Berry
     _drivers, var                       // list of active drivers
+    _ext, var                           // list of active extensions
+    _wnu, var                           // list of closures to call when network is connected
     wire1, var                          // Tasmota I2C Wire1
     wire2, var                          // Tasmota I2C Wire2
     cmd_res, var                        // store the command result, nil if disables, true if capture enabled, contains return value
@@ -105,20 +110,23 @@ class be_class_tasmota (scope: global, name: Tasmota) {
     init, closure(class_Tasmota_init_closure)
 
     get_free_heap, func(l_getFreeHeap)
-    arch, func(l_arch)
+    arch, static_func(l_arch)
     publish, func(be_mqtt_publish)
     publish_result, func(l_publish_result)
     publish_rule, func(l_publish_rule)
     _cmd, func(l_cmd)
     get_option, func(l_getoption)
-    millis, func(l_millis)
+    millis, static_func(l_millis)
+    micros, static_func(l_micros)
     time_reached, func(l_timereached)
     rtc, static_func(l_rtc)
     rtc_utc, func(l_rtc_utc)
+    rtc_utc_ms, static_func(l_rtc_utc_ms)
     time_dump, func(l_time_dump)
     strftime, func(l_strftime)
     strptime, func(l_strptime)
     memory, static_func(l_memory)
+    heapmap, static_func(l_heapmap), USE_HEAP_MAP
     wifi, static_func(l_wifi)
     eth, static_func(l_eth)
     hostname, func(l_hostname)
@@ -167,11 +175,14 @@ class be_class_tasmota (scope: global, name: Tasmota) {
     find_list_i, closure(class_Tasmota_find_list_i_closure)
     find_op, closure(class_Tasmota_find_op_closure)
     add_rule, closure(class_Tasmota_add_rule_closure)
+    add_rule_once, closure(class_Tasmota_add_rule_once_closure)
     remove_rule, closure(class_Tasmota_remove_rule_closure)
     try_rule, closure(class_Tasmota_try_rule_closure)
     exec_rules, closure(class_Tasmota_exec_rules_closure)
     exec_tele, closure(class_Tasmota_exec_tele_closure)
     set_timer, closure(class_Tasmota_set_timer_closure)
+    run_timers, closure(class_Tasmota_run_timers_closure)
+    defer, closure(class_Tasmota_defer_closure)
     run_deferred, closure(class_Tasmota_run_deferred_closure)
     remove_timer, closure(class_Tasmota_remove_timer_closure)
     add_cmd, closure(class_Tasmota_add_cmd_closure)
@@ -179,15 +190,20 @@ class be_class_tasmota (scope: global, name: Tasmota) {
     exec_cmd, closure(class_Tasmota_exec_cmd_closure)
     gc, closure(class_Tasmota_gc_closure)
     event, closure(class_Tasmota_event_closure)
+    is_network_up, closure(class_Tasmota_is_network_up_closure)
+    when_network_up, closure(class_Tasmota_when_network_up_closure)
+    run_network_up, closure(class_Tasmota_run_network_up_closure)
     add_driver, closure(class_Tasmota_add_driver_closure)
     remove_driver, closure(class_Tasmota_remove_driver_closure)
+    add_extension, closure(class_Tasmota_add_extension_closure)
+    read_extension_manifest, closure(class_Tasmota_read_extension_manifest_closure)
+    unload_extension, closure(class_Tasmota_unload_extension_closure)
     load, closure(class_Tasmota_load_closure)
     compile, closure(class_Tasmota_compile_closure)
     wire_scan, closure(class_Tasmota_wire_scan_closure)
     time_str, closure(class_Tasmota_time_str_closure)
     urlfetch, closure(class_Tasmota_urlfetch_closure)
     urlfetch_cmd, closure(class_Tasmota_urlfetch_cmd_closure)
-    urlbecload, static_ctype_func(BerryBECLoader)
 
     add_cron, closure(class_Tasmota_add_cron_closure)
     run_cron, closure(class_Tasmota_run_cron_closure)
@@ -204,5 +220,7 @@ class be_class_tasmota (scope: global, name: Tasmota) {
     set_light, closure(class_Tasmota_set_light_closure)
 
     Rule_Matcher, class(be_class_Rule_Matcher)
+
+    wakeup_cause, func(l_wakeup_cause)
 }
 @const_object_info_end */

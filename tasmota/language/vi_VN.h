@@ -1,8 +1,8 @@
 /*
   vi-VN.h - localization for Vietnam for Tasmota
 
-  Copyright (C) 2021  Tâm.NT
-
+  Copyright (C) 2021  Tâm.NT, LeChungDung
+  
   This program is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
   the Free Software Foundation, either version 3 of the License, or
@@ -52,42 +52,49 @@
 
 // Common
 #define D_ABSOLUTE_HUMIDITY "Abs Humidity"
+#define D_ADDRESS "Địa chỉ"
 #define D_ADMIN "Quản trị"
 #define D_AIR_QUALITY "Chất lượng không khí"
 #define D_AP "Mạng wifi"                    // Access Point
-#define D_AS "với tên gọi"
+#define D_AS "là"
 #define D_AT "at"
 #define D_AUTO "AUTO"
-#define D_BATTERY "Battery"
+#define D_AUTO_UPDATE "Cập nhật tự động"
+#define D_AUTOMATIC "Tự động"
 #define D_BATT "Batt"                // Short for Battery
-#define D_BATTERY_CHARGE "Charge"   // Battery charge in %
+#define D_BATTERY "Battery"
+#define D_BATTERY_CHARGE "Sạc"   // Battery charge in %
 #define D_BLINK "Blink"
 #define D_BLINKOFF "BlinkOff"
+#define D_BOOST "Boost"
 #define D_BOOT_COUNT "Số lần khởi động"
 #define D_BRIGHTLIGHT "Bright"
 #define D_BSSID "BSSId"
 #define D_BUTTON "Nút"
-#define D_BY "bởi"                    // Written by me
+#define D_BY "do"                    // Written by me
 #define D_BYTES "Bytes"
 #define D_CELSIUS "Độ C"
 #define D_CHANNEL "Kênh"
+#define D_CHILD_LOCK "Child Lock"
 #define D_CO2 "Khí CO2"
 #define D_CODE "code"                // Button code
 #define D_COLDLIGHT "Lạnh"
+#define D_COLOR "Color"
 #define D_COMMAND "Dòng Lệnh"
 #define D_CONNECTED "Đã kết nối"
 #define D_CORS_DOMAIN "CORS Domain"
-#define D_COLOR "Color"
 #define D_COUNT "Đếm"
 #define D_COUNTER "Bộ đếm"
 #define D_CT_POWER "CT Power"
 #define D_CURRENT "Dòng điện"          // As in Voltage and Current
 #define D_CURRENT_NEUTRAL "Current Neutral"
-#define D_DATA "Dữ liệu"
 #define D_DARKLIGHT "Tối"
+#define D_DATA "Dữ liệu"
 #define D_DEBUG "Tìm lỗi"
+#define D_DECRYPTION "Decryption"
 #define D_DEWPOINT "Điểm sương"
 #define D_DISABLED "Vô hiệu hóa"
+#define D_DISCONNECTED "Disconnected"
 #define D_DISTANCE "Khoảng cách"
 #define D_DNS_SERVER "Máy chủ DNS"
 #define D_DO "Disolved Oxygen"
@@ -110,31 +117,37 @@
 #define D_FRAGMENTATION "frag."      // Lower case abbreviated version of fragmentation used in "memory fragmentation"
 #define D_FRAME_RATE "Frame rate"
 #define D_FREE_MEMORY "Bộ nhớ trống"
-#define D_PSR_MAX_MEMORY "Bộ nhớ PS-RAM"
-#define D_PSR_FREE_MEMORY "Bộ nhớ PS-RAM trống"
 #define D_FREQUENCY "Tần số"
 #define D_GAS "Khí"
 #define D_GATEWAY "Cổng kết nối"
 #define D_GROUP "Nhóm"
-#define D_HOST "Máy chủ"
 #define D_HALL_EFFECT "Hall Effect"
+#define D_HCHO "Formaldehyde"
 #define D_HEATINDEX "Heat index"
+#define D_HOLIDAY "Holiday"
+#define D_HOST "Máy chủ"
 #define D_HOSTNAME "Tên máy chủ"
 #define D_HUMIDITY "Độ ẩm"
 #define D_ILLUMINANCE "Độ sáng"
 #define D_IMMEDIATE "ngay lập tức"      // Button immediate
 #define D_INDEX "Chỉ mục"
+#define D_AIRQUALITY "Chất lượng không khí"
+#define D_IAQ_CALIBRATING "(hiệu chuẩn đường cơ sở, giữ không khí trong sạch)"
 #define D_INFO "Thông tin"
 #define D_INFRARED "Hồng ngoại"
 #define D_INITIALIZED "Khởi tạo"
 #define D_IP_ADDRESS "Địa chỉ IP"
 #define D_LIGHT "Đèn"
-#define D_LWT "LWT"
+#define D_LOW "Low"
 #define D_LQI "LQI"                  // Zigbee Link Quality Index
+#define D_LWT "LWT"
+#define D_MANUAL "Manual"
 #define D_MODULE "Mô đun"
 #define D_MOISTURE "Hơi ẩm"
+#define D_MQ "MQ"
 #define D_MQTT "MQTT"
 #define D_MULTI_PRESS "bấm nhiều lần"
+#define D_NA "N/A"
 #define D_NOISE "Nhiễu"
 #define D_NONE "Không"
 #define D_NOX "NOx"
@@ -145,10 +158,9 @@
 #define D_ON "Bật"
 #define D_ONLINE "Trực tuyến"
 #define D_ORP "ORP"
+#define D_PARTITION "Partition"      // As in flash and firmware partition
 #define D_PASSWORD "Mật khẩu"
 #define D_PH "pH"
-#define D_MQ "MQ"
-#define D_PARTITION "Partition"      // As in flash and firmware partition
 #define D_PORT "Cổng"
 #define D_POWER_FACTOR "Hệ số công suất"
 #define D_POWERUSAGE "Công suất"
@@ -161,27 +173,31 @@
 #define D_PROGRAM_FLASH_SIZE "Kích thước chương trình Flash"
 #define D_PROGRAM_SIZE "Kích thước chương trình"
 #define D_PROJECT "Dự án"
+#define D_PSR_FREE_MEMORY "Bộ nhớ PS-RAM trống"
+#define D_PSR_MAX_MEMORY "Bộ nhớ PS-RAM"
 #define D_RAIN "Mưa"
 #define D_RANGE "Khoảng"
 #define D_RECEIVED "Đã nhận"
 #define D_RESTART "Khởi động lại"
-#define D_RESTARTING "Đang khởi động"
 #define D_RESTART_REASON "Lý do khởi động lại"
-#define D_RETAINED "lưu giữ"
-#define D_RULE "Quy luật"
+#define D_RESTARTING "Đang khởi động"
+#define D_RETAINED "được giữ lại"
+#define D_RULE "Luật"
 #define D_SAVE "Lưu"
 #define D_SENSOR "Cảm biến"
+#define D_SOC "State of Charge"
+#define D_SOH "State of Health"
 #define D_SSID "Tên Wifi"
 #define D_START "Bắt đầu"
 #define D_STD_TIME "STD"
 #define D_STOP "Dừng lại"
 #define D_SUBNET_MASK "Subnet Mask"
 #define D_SUBSCRIBE_TO "Đăng ký với"
-#define D_UNSUBSCRIBE_FROM "Hủy đăng ký từ "
 #define D_SUCCESSFUL "Thành công"
 #define D_SUNRISE "Mặt trời mọc"
 #define D_SUNSET "Mặt trời lặn"
 #define D_TEMPERATURE "Nhiệt độ"
+#define D_TIME_OF_DAY "Thời gian"
 #define D_TO "tới"
 #define D_TOGGLE "Bật Tắt"
 #define D_TOPIC "Chủ đề"
@@ -192,6 +208,7 @@
 #define D_TWILIGHT_ASTRONOMICAL "Astronomical"
 #define D_TWILIGHT_CIVIL "Civil"
 #define D_TWILIGHT_NAUTICAL "Nautical"
+#define D_UNSUBSCRIBE_FROM "Hủy đăng ký từ "
 #define D_UPLOAD "Tải lên"
 #define D_UPTIME "Thời gian chạy"
 #define D_USED "used"
@@ -211,12 +228,11 @@
 #define D_VOC "VOC"
 #define D_VOLTAGE "Điện áp"
 #define D_VOLUME "Volume"
-#define D_WEIGHT "Cân nặng"
 #define D_WARMLIGHT "Ấm"
-#define D_WEB_SERVER "Máy chủ Web"
-#define D_SOC "State of Charge"
-#define D_SOH "State of Health"
 #define D_WATER_DEPTH "Độ sâu nước"
+#define D_WEB_SERVER "Máy chủ Web"
+#define D_WEIGHT "Cân nặng"
+#define D_WINDOW_OPEN "Cửa sổ đang mở"
 
 // tasmota.ino
 #define D_WARNING_MINIMAL_VERSION "Cảnh báo phiên bản này không hỗ trợ các cài đặt vĩnh viễn"
@@ -227,7 +243,7 @@
 
 #define D_SET_BAUDRATE_TO "Đặt Baudrate bằng"
 #define D_RECEIVED_TOPIC "Received Topic"
-#define D_DATA_SIZE "Kích thước data"
+#define D_DATA_SIZE "Kích thước dữ liệu"
 #define D_ANALOG_INPUT "Analog"
 
 // support.ino
@@ -241,8 +257,8 @@
 #define D_IN_MODE "in mode"
 #define D_CONNECT_FAILED_NO_IP_ADDRESS "Kết nối thất bại do không được cấp địa chỉ IP"
 #define D_CONNECT_FAILED_AP_NOT_REACHED "Kết nối thất bại do không tìm thấy điểm truy cập"
-#define D_CONNECT_FAILED_WRONG_PASSWORD "Kết nối thất bại"
-#define D_CONNECT_FAILED_AP_TIMEOUT "Kết nối đến điểm truy cập thất bại do quá thời hạn"
+#define D_CONNECT_FAILED_WRONG_PASSWORD "Kết nối thất bại do sai mật khẩu"
+#define D_CONNECT_FAILED_AP_TIMEOUT "Kết nối đến điểm truy cập thất bại do quá thời gian"
 #define D_ATTEMPTING_CONNECTION "Đang thử kết nối..."
 #define D_CHECKING_CONNECTION "Đang kiểm tra kết nối..."
 #define D_QUERY_DONE "Hoàn thành truy vấn. Đã tìm thấy dịch vụ MQTT"
@@ -287,16 +303,16 @@
 #define D_CONFIGURE_DOMOTICZ "Cấu hình Domoticz"
 #define D_CONFIGURE_LOGGING "Cấu hình ghi chép dữ liệu"
 #define D_CONFIGURE_OTHER "Cấu hình khác"
-#define D_CONFIRM_RESET_CONFIGURATION "Xác nhận khôi xóa cấu hình"
+#define D_CONFIRM_RESET_CONFIGURATION "Xác nhận xóa cấu hình"
 #define D_RESET_CONFIGURATION "Xóa cấu hình"
 #define D_BACKUP_CONFIGURATION "Tạo bản lưu cấu hình"
 #define D_RESTORE_CONFIGURATION "Khôi phục cấu hình"
-#define D_START_RESTORE "Start restore"
+#define D_START_RESTORE "Bắt đầu khôi phục"
 #define D_MAIN_MENU "Màn hình chính"
 
 #define D_MODULE_PARAMETERS "Các thông số mô đun"
 #define D_MODULE_TYPE "Loại mô đun"
-#define D_PULLUP_ENABLE "Không nút bấm/Công tắc pull-up"
+#define D_PULLUP_ENABLE "Nút bấm/Công tắc có điện trở kéo lên"
 #define D_ADC "ADC"
 #define D_GPIO "GPIO"
 #define D_SERIAL_IN "Serial In"
@@ -344,6 +360,7 @@
 
 #define D_OTHER_PARAMETERS "Các thông số khác"
 #define D_TEMPLATE "Mẫu"
+#define D_TEMPLATE_WRONG_ARCH "Reset to correct chip type"
 #define D_ACTIVATE "Kích hoạt"
 #define D_DEVICE_NAME "Tên thiết bị"
 #define D_WEB_ADMIN_PASSWORD "Mật khẩu quản trị Web"
@@ -367,9 +384,10 @@
 #define D_CONFIGURATION_SAVED "Cấu hình đã được lưu"
 #define D_CONFIGURATION_RESET "Xóa cấu hình"
 
-#define D_PROGRAM_VERSION "Phiên bản trương chình"
+#define D_PROGRAM_VERSION "Phiên bản chương trình"
 #define D_BUILD_DATE_AND_TIME "Ngày giờ tạo"
 #define D_CORE_AND_SDK_VERSION "Phiên bản lõi SDK "
+#define D_HOSTED_MCU "Hosted MCU"
 #define D_FLASH_WRITE_COUNT "Số lần ghi Flash"
 #define D_MAC_ADDRESS "Địa chỉ MAC"
 #define D_MQTT_HOST "Máy chủ MQTT"
@@ -379,13 +397,13 @@
 #define D_MQTT_TOPIC "MQTT Topic"
 #define D_MQTT_GROUP_TOPIC "MQTT Group Topic"
 #define D_MQTT_FULL_TOPIC "MQTT Full Topic"
-#define D_MQTT_NO_RETAIN "Không lưu giữ MQTT"
+#define D_MQTT_NO_RETAIN "Không giữ lại MQTT"
 #define D_MDNS_DISCOVERY "Khám phá mDNS"
 #define D_MDNS_ADVERTISE "Thông báo mDNS"
 #define D_ESP_CHIP_ID "ESP Chip Id"
 #define D_FLASH_CHIP_ID "Flash Chip Id"
-#define D_FLASH_CHIP_SIZE "Kích thước bộ nhớ Flash"
-#define D_FREE_PROGRAM_SPACE "Bộ nhớ chưa sử dụng"
+#define D_FLASH_CHIP_SIZE "Dung lượng bộ nhớ Flash"
+#define D_FREE_PROGRAM_SPACE "Dung lượng chương trình còn trống"
 
 #define D_UPGRADE_BY_WEBSERVER "Nâng cấp thông qua máy chủ web"
 #define D_OTA_URL "Đường dẫn OTA"
@@ -398,11 +416,11 @@
 #define D_UPLOAD_TRANSFER "Tải lên và truyền tải"
 #define D_TRANSFER_STARTED "Bắt đầu truyền tải"
 #define D_UPLOAD_ERR_1 "Không có tệp được chọn"
-#define D_UPLOAD_ERR_2 "Không đủ bộ nhớ"
+#define D_UPLOAD_ERR_2 "Không đủ dung lượng bộ nhớ"
 #define D_UPLOAD_ERR_3 "Invalid file signature"
-#define D_UPLOAD_ERR_4 "Chương trình nâng cấp kích thước lớn hơn bộ nhớ thực tế"
+#define D_UPLOAD_ERR_4 "Dung lượng chương trình lớn hơn dung lượng bộ nhớ"
 #define D_UPLOAD_ERR_5 "Bộ nhớ đệm tải lên không đủ"
-#define D_UPLOAD_ERR_6 "Tải lên thất bại. Bật bản ghi hệ thống mức 3"
+#define D_UPLOAD_ERR_6 "Tải lên thất bại. Bật nhật ký hệ thống ở mức 3"
 #define D_UPLOAD_ERR_7 "Hủy tải lên"
 #define D_UPLOAD_ERR_8 "Không đúng loại tệp"
 #define D_UPLOAD_ERR_9 "Dung lượng file quá lớn"
@@ -429,7 +447,7 @@
 #define D_MULTICAST_DISABLED "Vô hiệu hóa Multicast"
 #define D_MULTICAST_REJOINED "Đã kết nối lại vào Multicast"
 #define D_MULTICAST_JOIN_FAILED "Kết nối Multicast Thất bại"
-#define D_FAILED_TO_SEND_RESPONSE "Thất bại khi gửi phản hồi"
+#define D_FAILED_TO_SEND_RESPONSE "Gửi phản hồi thất bại"
 
 #define D_WEMO "WeMo"
 #define D_WEMO_BASIC_EVENT "Sự kiên WeMo cơ bản"
@@ -450,6 +468,8 @@
 #define D_DOMOTICZ_IDX "Idx"
 #define D_DOMOTICZ_KEY_IDX "Key idx"
 #define D_DOMOTICZ_SWITCH_IDX "Switch idx"
+#define D_DOMOTICZ_KEY "Key"
+#define D_DOMOTICZ_SWITCH "Switch"
 #define D_DOMOTICZ_SENSOR_IDX "Sensor idx"
   #define D_DOMOTICZ_TEMP "Temp"
   #define D_DOMOTICZ_TEMP_HUM "Temp,Hum"
@@ -468,7 +488,6 @@
 #define D_TIMER_PARAMETERS "Các thông số hẹn giờ"
 #define D_TIMER_ENABLE "Kích hoạt hẹn giờ"
 #define D_TIMER_ARM "Kích hoạt"
-#define D_TIMER_TIME "Thời gian"
 #define D_TIMER_DAYS "Ngày"
 #define D_TIMER_REPEAT "Lặp lại"
 #define D_TIMER_OUTPUT "Ngõ ra"
@@ -479,7 +498,7 @@
 #define D_KNX_PARAMETERS "Thông số KNX "
 #define D_KNX_GENERAL_CONFIG "Thông thường"
 #define D_KNX_PHYSICAL_ADDRESS "Địa chỉ vật lý"
-#define D_KNX_PHYSICAL_ADDRESS_NOTE "( Phải là duy nhât trong mạng KNX)"
+#define D_KNX_PHYSICAL_ADDRESS_NOTE "( Phải là duy nhất trong mạng KNX)"
 #define D_KNX_ENABLE "Enable KNX"
 #define D_KNX_GROUP_ADDRESS_TO_WRITE "Dữ liệu gửi đến địa chỉ nhóm"
 #define D_ADD "Thêm"
@@ -535,6 +554,10 @@
 #define D_ENERGY_TODAY "Năng lượng tiêu thụ hôm nay"
 #define D_ENERGY_YESTERDAY "Năng lượng tiêu thụ hôm qua"
 #define D_ENERGY_TOTAL "Tổng năng lượng tiêu thụ"
+
+// xdrv_92_vid6608.ino
+#define D_VID6608_F "VID6608 F"
+#define D_VID6608_CW "VID6608 CW"
 
 // xsns_100_ina3221.ino
 #define  D_UNIT_CHARGE                    "Ah"
@@ -749,6 +772,13 @@
 #define D_SENSOR_SDIO_D1       "SDIO D1"
 #define D_SENSOR_SDIO_D2       "SDIO D2"
 #define D_SENSOR_SDIO_D3       "SDIO D3"
+#define D_SENSOR_HSDIO_CMD     "HSDIO CMD"
+#define D_SENSOR_HSDIO_CLK     "HSDIO CLK"
+#define D_SENSOR_HSDIO_RST     "HSDIO RST"
+#define D_SENSOR_HSDIO_D0      "HSDIO D0"
+#define D_SENSOR_HSDIO_D1      "HSDIO D1"
+#define D_SENSOR_HSDIO_D2      "HSDIO D2"
+#define D_SENSOR_HSDIO_D3      "HSDIO D3"
 #define D_SENSOR_BACKLIGHT    "Backlight"
 #define D_SENSOR_PMS5003_TX    "PMS5003 Tx"
 #define D_SENSOR_PMS5003_RX    "PMS5003 Rx"
@@ -776,6 +806,8 @@
 #define D_SENSOR_SDM630_RX     "SDM630 Rx"
 #define D_SENSOR_WE517_TX      "WE517 Tx"
 #define D_SENSOR_WE517_RX      "WE517 Rx"
+#define D_SENSOR_LD2402_TX     "LD2402 Tx"
+#define D_SENSOR_LD2402_RX     "LD2402 Rx"
 #define D_SENSOR_LD2410_TX     "LD2410 Tx"
 #define D_SENSOR_LD2410_RX     "LD2410 Rx"
 #define D_SENSOR_LD2410S_TX     "LD2410S Tx"
@@ -951,6 +983,9 @@
 #define D_SENSOR_IEM3000_RX    "iEM3000 RX"
 #define D_SENSOR_MIEL_HVAC_TX  "MiEl HVAC Tx"
 #define D_SENSOR_MIEL_HVAC_RX  "MiEl HVAC Rx"
+#define D_SENSOR_MIEL_HVAC_MB_TX  "MiEl HVAC MB Tx"
+#define D_SENSOR_MIEL_HVAC_MB_RX  "MiEl HVAC MB Rx"
+#define D_SENSOR_MIEL_HVAC_MB_TXEN  "MiEl HVAC MB DE"
 #define D_SENSOR_PROJECTOR_CTRL_TX  "DLP Tx"
 #define D_SENSOR_PROJECTOR_CTRL_RX  "DLP Rx"
 #define D_SENSOR_SHELLY_DIMMER_BOOT0 "SHD Boot 0"
@@ -1021,6 +1056,10 @@
 #define D_SENSOR_LOX_O2_RX     "LoxO2 RX"
 #define D_GPIO_MAGIC_SWITCH    "MagicSwitch"
 #define D_SENSOR_WOOLIIS_RX    "Wooliis Rx"
+#define D_SENSOR_C8_CO2_5K_RX  "C8-CO2-5K Rx"
+#define D_SENSOR_C8_CO2_5K_TX  "C8-CO2-5K Tx"
+#define D_SENSOR_MKSKYBLU_TX   "MkSkyBlu Tx"
+#define D_SENSOR_MKSKYBLU_RX   "MkSkyBlu Rx"
 
 // Units
 #define D_UNIT_AMPERE "A"
@@ -1097,9 +1136,9 @@
 //SOLAXX1
 #define D_PV1_VOLTAGE     "Điện áp PV1"
 #define D_PV1_CURRENT     "Dòng PV1"
-#define D_PV1_POWER       "Nguồn PV1 "
+#define D_PV1_POWER       "Nguồn PV1"
 #define D_PV2_VOLTAGE     "Điện áp PV2"
-#define D_PV2_CURRENT     "Dòng PV2 "
+#define D_PV2_CURRENT     "Dòng PV2"
 #define D_PV2_POWER       "Nguồn PV2"
 #define D_SOLAR_POWER     "Nguồn năng lượng mặt trời"
 #define D_INVERTER_POWER  "Nguồn Inverter"
@@ -1108,14 +1147,14 @@
 #define D_SOLAX_MODE_1    "Đang kiểm tra"
 #define D_SOLAX_MODE_2    "Đang làm việc"
 #define D_SOLAX_MODE_3    "Bị lỗi"
-#define D_SOLAX_MODE_4    "Permanent Failure"  // to be translated
-#define D_SOLAX_MODE_5    "Software Update"  // to be translated
-#define D_SOLAX_MODE_6    "Selftest"  // to be translated
+#define D_SOLAX_MODE_4    "Lỗi vĩnh viễn"  
+#define D_SOLAX_MODE_5    "Cập nhật phần mềm"  
+#define D_SOLAX_MODE_6    "Tự kiểm tra"  
 #define D_SOLAX_ERROR_0   "Không có mã lỗi"
 #define D_SOLAX_ERROR_1   "Lỗi mất lưới điện"
 #define D_SOLAX_ERROR_2   "Điện áp điện lưới bị lỗi"
 #define D_SOLAX_ERROR_3   "Tần số điện lưới bị lỗi"
-#define D_SOLAX_ERROR_4   "Điện áp Pv lỗi "
+#define D_SOLAX_ERROR_4   "Điện áp Pv lỗi"
 #define D_SOLAX_ERROR_5   "Lỗi cách ly"
 #define D_SOLAX_ERROR_6   "Lỗi quá nhiệt"
 #define D_SOLAX_ERROR_7   "Lỗi quạt"
@@ -1158,8 +1197,8 @@
 #define D_AS3935_ABOVE "đèn phía trên"
 #define D_AS3935_NOISE "phát hiện nhiễu"
 #define D_AS3935_DISTDET "phát hiện nhiễu"
-#define D_AS3935_INTNOEV "Interrupt with no Event!"
-#define D_AS3935_FLICKER "IRQ Pin flicker!"
+#define D_AS3935_INTNOEV "Ngắt nhưng không có sự kiện!"
+#define D_AS3935_FLICKER "Chân IRQ bị rung!"
 #define D_AS3935_POWEROFF "Tắt nguồn"
 #define D_AS3935_NOMESS "đang lắng nghe..."
 #define D_AS3935_ON "Bật"
@@ -1167,7 +1206,7 @@
 #define D_AS3935_INDOORS "Trong nhà"
 #define D_AS3935_OUTDOORS "Ngoài trời"
 #define D_AS3935_CAL_FAIL "hiệu chỉnh thất bại"
-#define D_AS3935_CAL_OK "hiệu chỉnh thiết lập về giá trị:"
+#define D_AS3935_CAL_OK "hiệu chỉnh đặt lại thành giá trị:"
 
 //xsns_68_opentherm.ino
 #define D_SENSOR_BOILER_OT_RX   "OpenTherm RX"
@@ -1225,8 +1264,8 @@
 
 // xsns_96_flowratemeter.ino
 #define D_FLOWRATEMETER_NAME "Flowrate"
-#define D_FLOWRATEMETER_AMOUNT_TODAY "Amount Today"
-#define D_FLOWRATEMETER_DURATION_TODAY "Duration Today"
+#define D_FLOWRATEMETER_AMOUNT_TODAY "Lượng hôm nay"
+#define D_FLOWRATEMETER_DURATION_TODAY "Thời lượng hôm nay"
 
 // xsns_83_neopool.ino
 #define D_NEOPOOL_MACH_NONE               "NeoPool"           // Machine names
@@ -1285,8 +1324,8 @@
 #define D_NEOPOOL_LOW                     "Low"
 #define D_NEOPOOL_FLOW1                   "FL1"
 #define D_NEOPOOL_FLOW2                   "FL2"
-#define D_NEOPOOL_PH_HIGH                 "too high"          // ph Alarms
-#define D_NEOPOOL_PH_LOW                  "too low"
+#define D_NEOPOOL_PH_HIGH                 "quá cao"          // ph Alarms
+#define D_NEOPOOL_PH_LOW                  "quá thấp"
 #define D_NEOPOOL_PUMP_TIME_EXCEEDED      "pump time exceeded"
 
 // xsns_106_gdk101.ino
@@ -1311,5 +1350,20 @@
 #define D_EXPORT                          "Export"
 #define D_CHARGING                        "Charging"
 #define D_CAPACITY                        "Capacity"
+
+// xnrg_25_v9240.ino
+#define D_SENSOR_V9240_TX "V9240 TX"
+#define D_SENSOR_V9240_RX "V9240 RX"
+
+#define D_SENSOR_MBS_RX_ENA    "ModBr Rx Ena"
+
+// xdrv_94_modbus_relay.ino
+#define D_MODBUSRELAY_TX         "MbsRelay TX"
+#define D_MODBUSRELAY_TX_ENA     "MbsRelay TX Ena"
+#define D_MODBUSRELAY_RX         "MbsRelay RX"
+#define D_MODBUSRELAY_RX_ENA     "MbsRelay RX Ena"
+
+// xdrv_89_esp32_shelly_emulation.ino
+#define D_SHELLY                 "Shelly"
 
 #endif  // _LANGUAGE_VI_VN_H_

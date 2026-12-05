@@ -31,31 +31,62 @@
  * Supported commands:
  * WcInterrupt     = Control streaming, 0 = stop, 1 = start
  * WcResolution = Set resolution
- 0 = FRAMESIZE_96X96,    // 96x96
- 1 = FRAMESIZE_QQVGA,    // 160x120
- 2 = FRAMESIZE_QCIF,     // 176x144
- 3 = FRAMESIZE_HQVGA,    // 240x176
- 4 = FRAMESIZE_240X240,  // 240x240
- 5 = FRAMESIZE_QVGA,     // 320x240
- 6 = FRAMESIZE_CIF,      // 400x296
- 7 = FRAMESIZE_HVGA,     // 480x320
- 8 = FRAMESIZE_VGA,      // 640x480
- 9 = FRAMESIZE_SVGA,     // 800x600
+ **** Pre v14.4.0 ****
+  0 = FRAMESIZE_96X96,    // 96x96
+  1 = FRAMESIZE_QQVGA,    // 160x120
+  2 = FRAMESIZE_QCIF,     // 176x144
+  3 = FRAMESIZE_HQVGA,    // 240x176
+  4 = FRAMESIZE_240X240,  // 240x240
+  5 = FRAMESIZE_QVGA,     // 320x240
+  6 = FRAMESIZE_CIF,      // 400x296
+  7 = FRAMESIZE_HVGA,     // 480x320
+  8 = FRAMESIZE_VGA,      // 640x480
+  9 = FRAMESIZE_SVGA,     // 800x600
  10 = FRAMESIZE_XGA,      // 1024x768
  11 = FRAMESIZE_HD,       // 1280x720
  12 = FRAMESIZE_SXGA,     // 1280x1024
  13 = FRAMESIZE_UXGA,     // 1600x1200
- // 3MP Sensors above this no yet supported with this driver
+      // 3MP Sensors above this no yet supported with this driver
  14 = FRAMESIZE_FHD,      // 1920x1080
  15 = FRAMESIZE_P_HD,     //  720x1280
  16 = FRAMESIZE_P_3MP,    //  864x1536
  17 = FRAMESIZE_QXGA,     // 2048x1536
- // 5MP Sensors
+      // 5MP Sensors
  18 = FRAMESIZE_QHD,      // 2560x1440
  19 = FRAMESIZE_WQXGA,    // 2560x1600
  20 = FRAMESIZE_P_FHD,    // 1080x1920
  21 = FRAMESIZE_QSXGA,    // 2560x1920
  22 = FRAMESIZE_INVALID
+
+ **** Post v14.4.0 ****
+  0 = FRAMESIZE_96X96,    // 96x96
+  1 = FRAMESIZE_QQVGA,    // 160x120
+  2 = FRAMESIZE_128X128,  // 128x128
+  3 = FRAMESIZE_QCIF,     // 176x144
+  4 = FRAMESIZE_HQVGA,    // 240x176
+  5 = FRAMESIZE_240X240,  // 240x240
+  6 = FRAMESIZE_QVGA,     // 320x240
+  7 = FRAMESIZE_320X320,  // 320x320 (Known not to work. See https://github.com/espressif/arduino-esp32/pull/10814)
+  8 = FRAMESIZE_CIF,      // 400x296
+  9 = FRAMESIZE_HVGA,     // 480x320
+ 10 = FRAMESIZE_VGA,      // 640x480
+ 11 = FRAMESIZE_SVGA,     // 800x600
+ 12 = FRAMESIZE_XGA,      // 1024x768
+ 13 = FRAMESIZE_HD,       // 1280x720
+ 14 = FRAMESIZE_SXGA,     // 1280x1024
+ 15 = FRAMESIZE_UXGA,     // 1600x1200
+      // 3MP Sensors
+ 16 = FRAMESIZE_FHD,      // 1920x1080
+ 17 = FRAMESIZE_P_HD,     //  720x1280
+ 18 = FRAMESIZE_P_3MP,    //  864x1536
+ 19 = FRAMESIZE_QXGA,     // 2048x1536
+      // 5MP Sensors
+ 20 = FRAMESIZE_QHD,      // 2560x1440
+ 21 = FRAMESIZE_WQXGA,    // 2560x1600
+ 22 = FRAMESIZE_P_FHD,    // 1080x1920
+ 23 = FRAMESIZE_QSXGA,    // 2560x1920
+ 24 = FRAMESIZE_5MP,      // 2592x1944
+ 25 = FRAMESIZE_INVALID
 
  * WcMirror     = Mirror picture, 0 = no, 1 = yes
  * WcFlip       = Flip picture, 0 = no, 1 = yes
@@ -126,7 +157,7 @@ SemaphoreHandle_t WebcamMutex = nullptr;
 
 #ifndef USE_WEBCAM_SETUP_ONLY
 bool HttpCheckPriviledgedAccess(bool);
-extern ESP8266WebServer *Webserver;
+extern TasmotaWebServer *Webserver;
 
 // use mutex like:
 // TasAutoMutex localmutex(&WebcamMutex, "somename");
@@ -161,7 +192,7 @@ struct {
   uint8_t  stream_active;
 #ifndef USE_WEBCAM_SETUP_ONLY
   WiFiClient client;
-  ESP8266WebServer *CamServer;
+  TasmotaWebServer *CamServer;
   struct PICSTORE picstore[MAX_PICSTORE];
 #ifdef ENABLE_RTSPSERVER
   WiFiServer *rtspp;
@@ -183,6 +214,19 @@ struct {
   uint32_t clientfail = 0;
   char name[7] = "Webcam";
 } WcStats;
+
+/*********************************************************************************************/
+
+int32_t WcResolutionSetting(int32_t resolution = -1);
+int32_t WcResolutionSetting(int32_t resolution) {
+  if (resolution > -1) {
+    Settings->webcam_config.resolution = resolution & 0xF;
+    Settings->webcam_config2.resolution = resolution >> 4 & 0x1;
+  }
+  return Settings->webcam_config2.resolution << 4 | Settings->webcam_config.resolution;
+}
+
+static_assert(FRAMESIZE_INVALID == 25, "Number of supported frame sizes has changed in tools/esp32-arduino-libs sensor.h. If over 31 redesign WcResolutionSetting()");
 
 /*********************************************************************************************/
 
@@ -229,6 +273,7 @@ void WcFeature(int32_t value) {
   TasAutoMutex localmutex(&WebcamMutex, "WcFeature");
   sensor_t * wc_s = esp_camera_sensor_get();
   if (!wc_s) { return; }
+  if (wc_s->id.PID != OV2640_PID) { return; }   // We currently only support OV2460 features
 
   if (value != 1) {
       // CLKRC: Set Clock Divider to 0 = fullspeed
@@ -341,13 +386,14 @@ uint32_t WcSetup(int32_t fsiz) {
   TasAutoMutex localmutex(&WebcamMutex, "WcSetup");
 
   AddLog(LOG_LEVEL_DEBUG, PSTR("CAM: WcSetup"));
-  if (fsiz >= FRAMESIZE_FHD) { fsiz = FRAMESIZE_FHD - 1; }
+  if (fsiz >= FRAMESIZE_INVALID) { fsiz = FRAMESIZE_INVALID - 1; }
 
   int stream_active = Wc.stream_active;
   Wc.stream_active = 0;
 
   if (fsiz < 0) {
     if (Wc.up){    
+      esp_camera_return_all();
       esp_camera_deinit();
       AddLog(LOG_LEVEL_DEBUG, PSTR("CAM: Deinit fsiz %d"), fsiz);
       Wc.up = 0;
@@ -356,6 +402,7 @@ uint32_t WcSetup(int32_t fsiz) {
   }
 
   if (Wc.up) {
+    esp_camera_return_all();
     esp_camera_deinit();
     AddLog(LOG_LEVEL_DEBUG, PSTR("CAM: Deinit"));
     //return Wc.up;
@@ -436,8 +483,13 @@ uint32_t WcSetup(int32_t fsiz) {
   bool psram = UsePSRAM();
   if (psram) {
     config.frame_size = FRAMESIZE_UXGA;
+#ifndef USE_WEBCAM_SETUP_ONLY
     config.jpeg_quality = 10;
     config.fb_count = 2;
+#else
+    config.jpeg_quality = 4; // start on the quality side for post processing
+    config.fb_count = 1; // we do not really want to stream in pure Berry
+#endif
     AddLog(LOG_LEVEL_DEBUG, PSTR("CAM: PSRAM found"));
   } else {
     config.frame_size = FRAMESIZE_VGA;
@@ -454,6 +506,7 @@ uint32_t WcSetup(int32_t fsiz) {
 
     if (err != ESP_OK) {
       AddLog(LOG_LEVEL_INFO, PSTR("CAM: InitErr 0x%x try %d"), err, (i+1));
+      esp_camera_return_all();
       esp_camera_deinit();
     } else {
       if (i){
@@ -1023,7 +1076,7 @@ uint32_t WcSetStreamserver(uint32_t flag) {
   if (flag) {
     if (!Wc.CamServer) {
       Wc.stream_active = 0;
-      Wc.CamServer = new ESP8266WebServer(81);
+      Wc.CamServer = new TasmotaWebServer(81);
       Wc.CamServer->on("/", HandleWebcamRoot);
       Wc.CamServer->on("/cam.mjpeg", HandleWebcamMjpeg);
       Wc.CamServer->on("/cam.jpg", HandleWebcamMjpeg);
@@ -1048,7 +1101,7 @@ void WcInterruptControl() {
 
   WcSetStreamserver(Settings->webcam_config.stream);
   if(Wc.up == 0) {
-    WcSetup(Settings->webcam_config.resolution);
+    WcSetup((int32_t)WcResolutionSetting());
   }
 
 }
@@ -1131,7 +1184,7 @@ void WcShowStream(void) {
 void WcInit(void) {
   if (!Settings->webcam_config.data) {
     Settings->webcam_config.stream = 1;
-    Settings->webcam_config.resolution = FRAMESIZE_QVGA;
+    WcResolutionSetting(FRAMESIZE_QVGA);
     WcSetDefaults(0);
   }
   // previous webcam driver had only a small subset of possible config vars
@@ -1230,7 +1283,7 @@ void CmndWebcam(void) {
   ",\"" D_CMND_RTSP "\":%d"
 #endif // ENABLE_RTSPSERVER
   "}}"),
-    Settings->webcam_config.stream, Settings->webcam_config.resolution, Settings->webcam_config.mirror,
+    Settings->webcam_config.stream, WcResolutionSetting(), Settings->webcam_config.mirror,
     Settings->webcam_config.flip,
     Settings->webcam_config.saturation -2, Settings->webcam_config.brightness -2, Settings->webcam_config.contrast -2,
     Settings->webcam_config2.special_effect, Settings->webcam_config.awb, Settings->webcam_config2.wb_mode,
@@ -1258,11 +1311,11 @@ void CmndWebcamStream(void) {
 }
 
 void CmndWebcamResolution(void) {
-  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload < FRAMESIZE_FHD)) {
-    Settings->webcam_config.resolution = XdrvMailbox.payload;
-    WcSetOptions(0, Settings->webcam_config.resolution);
+  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload < FRAMESIZE_INVALID)) {
+    WcResolutionSetting(XdrvMailbox.payload);
+    WcSetOptions(0, WcResolutionSetting());
   }
-  ResponseCmndNumber(Settings->webcam_config.resolution);
+  ResponseCmndNumber(WcResolutionSetting());
 }
 
 void CmndWebcamMirror(void) {
@@ -1465,7 +1518,7 @@ void CmndWebcamClock(void){
 }
 
 void CmndWebcamInit(void) {
-  WcSetup(Settings->webcam_config.resolution);
+  WcSetup((int32_t)WcResolutionSetting());
   WcInterruptControl();
   ResponseCmndDone();
 }
@@ -1544,8 +1597,10 @@ bool Xdrv81(uint32_t function) {
      break;
     case FUNC_EVERY_SECOND:
       WcUpdateStats();
+      break;
     case FUNC_JSON_APPEND:
       WcSensorStats();
+      break;
     case FUNC_WEB_SENSOR:
       WcStatsShow();
       break;
@@ -1556,7 +1611,7 @@ bool Xdrv81(uint32_t function) {
       WcInit();
       break;
     case FUNC_INIT:
-      if(Wc.up == 0) WcSetup(Settings->webcam_config.resolution);
+      if(Wc.up == 0) WcSetup((int32_t)WcResolutionSetting());
       break;
     case FUNC_ACTIVE:
       result = true;

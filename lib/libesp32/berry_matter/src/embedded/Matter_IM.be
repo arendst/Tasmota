@@ -31,8 +31,9 @@ class Matter_IM
   var send_queue                      # list of IM_Message queued for sending as part of exchange-id
 
   var read_request_solo               # instance of ReadRequestMessage_solo to optimize single reads
-  var invoke_request_solo             # instance of InvokeRequestMessage_solo to optimize single reads
+  var invoke_request_solo             # instance of InvokeRequestMessage_solo to optimize single invoke requests
   var tlv_solo                        # instance of Matter_TLV_item for simple responses
+  var timed_exchanges                 # map: exchange_id -> expiration_millis for timed interactions
   
   def init(device)
     self.device = device
@@ -41,6 +42,7 @@ class Matter_IM
     self.read_request_solo = matter.ReadRequestMessage_solo()
     self.invoke_request_solo = matter.InvokeRequestMessage_solo()
     self.tlv_solo = matter.TLV.Matter_TLV_item()
+    self.timed_exchanges = {}
   end
 
   def process_incoming(msg)
@@ -55,6 +57,8 @@ class Matter_IM
         # log(f"MTR: process_incoming {read_request_solo=}")
         return self.process_read_request_solo(msg, read_request_solo)
       end
+    elif opcode == 0x03   # Subscribe Request, avoids keeping DataVersionFilters in memory
+      return self.process_subscribe_request_raw(msg)
     elif opcode == 0x08   # Invoke Request
       var invoke_request_solo = self.invoke_request_solo.from_raw(msg.raw, msg.app_payload_idx)
       # log(f"MTR: {invoke_request_solo=} {msg.raw[msg.app_payload_idx .. ].tohex()} {msg.app_payload_idx=} {msg.raw.tohex()}")
@@ -76,9 +80,6 @@ class Matter_IM
     elif opcode == 0x02   # Read Request
       self.send_ack_now(msg)
       return self.process_read_request_pull(msg, val)
-    elif opcode == 0x03   # Subscribe Request
-      self.send_ack_now(msg)
-      return self.subscribe_request(msg, val)
     elif opcode == 0x04   # Subscribe Response
       # return self.subscribe_response(msg, val)
       return false                                    # not implemented for Matter device
@@ -126,7 +127,7 @@ class Matter_IM
   #############################################################
   # send Ack response now and don't enqueue it
   #
-  # returns `true` if packet could be sent
+  # send an encrypted Ack for msg now, without queuing it
   def send_ack_now(msg)
     if msg == nil   return  end
     msg.session._message_handler.send_encrypted_ack(msg, false #-not reliable-#)
@@ -171,7 +172,7 @@ class Matter_IM
   end
 
   #############################################################
-  # find in send_queue by exchangeid
+  # remove all send_queue entries with this exchangeid
   #
   def remove_sendqueue_by_exchangeid(exchange_id)
     if exchange_id == nil    return end
@@ -212,9 +213,13 @@ class Matter_IM
   def process_status_response(msg, val)
     var status = val.findsubval(0, 0xFF)
     var message = self.find_sendqueue_by_exchangeid(msg.exchange_id)
-    if status == matter.SUCCESS
+    if status == 0x00 #-matter.SUCCESS-#
       if message
-        return message.status_ok_received(msg)         # re-arm the sending of next packets for the same exchange
+        var ret = message.status_ok_received(msg)     # re-arm the sending of next packets for the same exchange
+        if message.finished
+          self.remove_sendqueue_by_exchangeid(msg.exchange_id)
+        end
+        return ret
       else
         log(format("MTR: >OK        (%6i) exch=%i not found", msg.session.local_session_id, msg.exchange_id), 4)      # don't show 'SUCCESS' to not overflow logs with non-information
       end
@@ -239,11 +244,11 @@ class Matter_IM
   #
   # `pi` is the plugin object
   #      if `pi` is nil, just report the status for ctx.status
-  # `ctx` is the context with endpoint/cluster/attribute, `cts.status` is non-nil for direct request and contains the error message to show
+  # `ctx` is the context with endpoint/cluster/attribute, `ctx.status` is non-nil for direct request and contains the error message to show
   # `session` is the current session
   # `force_log` is false, then don't log normal values - typically used to not log wildcard requests
   #
-  # return `true` if 
+  # return the encoded bytes() (a list of bytes() if too big), or nil if nothing to report
   def read_single_attribute_to_bytes(pi, ctx, session, force_log)
     var TLV = matter.TLV
     var attr_name 
@@ -301,7 +306,7 @@ class Matter_IM
         self.attributestatus2raw(ret_raw_or_list, ctx, ctx.status)
 
         if tasmota.loglevel(3)
-          log(format("MTR: >Read_Attr (%6i) %s%s - STATUS: 0x%02X %s", session.local_session_id, str(ctx), attr_name, ctx.status, ctx.status == matter.UNSUPPORTED_ATTRIBUTE ? "UNSUPPORTED_ATTRIBUTE" : ""), 3)
+          log(format("MTR: >Read_Attr (%6i) %s%s - STATUS: 0x%02X %s", session.local_session_id, str(ctx), attr_name, ctx.status, ctx.status == 0x86 #-matter.UNSUPPORTED_ATTRIBUTE-# ? "UNSUPPORTED_ATTRIBUTE" : ""), 3)
         end
       end
     end
@@ -354,7 +359,7 @@ class Matter_IM
       raw.add(ctx.cluster, 4)
     end
     # add attribute
-    if ctx.attribute <= 0xFF       # cluster is 32 bits max
+    if ctx.attribute <= 0xFF       # attribute is 32 bits max
       raw.add(0x2404, -2)          # add 2404
       raw.add(ctx.attribute, 1)
     elif ctx.attribute <= 0xFFFF
@@ -426,7 +431,7 @@ class Matter_IM
   end
 
   #############################################################
-  # attributedata2raw
+  # attributestatus2raw
   #
   # generate a raw version of AttributeStatusIB
   #
@@ -490,7 +495,7 @@ class Matter_IM
   end
 
   #############################################################
-  # attributedata2raw
+  # invokeresponse2raw
   #
   # generate a raw version of InvokeResponseIB()
   # Typical answer
@@ -540,7 +545,7 @@ class Matter_IM
   def invokeresponse2raw(raw, ctx, val)
     raw.add(0x15, 1)                    # add 15
     if val == nil
-      raw.add(0x3501, -2)                 # add 3500
+      raw.add(0x3501, -2)                 # add 3501
     else
       raw.add(0x3500, -2)                 # add 3500
     end
@@ -564,8 +569,8 @@ class Matter_IM
       raw.add(0x2601, -2)         # add 2601
       raw.add(ctx.cluster, 4)
     end
-    # add attribute
-    if ctx.command <= 0xFF       # cluster is 32 bits max
+    # add command
+    if ctx.command <= 0xFF       # command is 32 bits max
       raw.add(0x2402, -2)          # add 2402
       raw.add(ctx.command, 1)
     elif ctx.command <= 0xFFFF
@@ -580,7 +585,7 @@ class Matter_IM
     # either value or statuc
     if val == nil
       var status = ctx.status
-      if status == nil  status = matter.SUCCESS end
+      if status == nil  status = 0x00 #-matter.SUCCESS-# end
       raw.add(0x3501, -2)         # add 3501
       raw.add(0x2400, -2)         # add 2400
       raw.add(ctx.status, 1)      # add status:1
@@ -755,7 +760,7 @@ class Matter_IM
   # or raises an exception
   def process_read_request_solo(msg, ctx)
     # prepare fallback error
-    ctx.status = matter.INVALID_ACTION
+    ctx.status = 0x80 #-matter.INVALID_ACTION-#
     ctx.msg = msg
 
     # find pi for this endpoint/cluster/attribute
@@ -764,7 +769,7 @@ class Matter_IM
 
     var raw                      # this is the bytes() block we need to add to response (or nil)
     if pi != nil
-      ctx.status = matter.UNSUPPORTED_ATTRIBUTE    # new fallback error
+      ctx.status = 0x86 #-matter.UNSUPPORTED_ATTRIBUTE-#    # new fallback error
       res = pi.read_attribute(msg.session, ctx, self.tlv_solo)
     end
 
@@ -787,8 +792,8 @@ class Matter_IM
 
       self.attributedata2raw(raw, ctx, res)
 
-      # add suffix 1824FF0118
-      raw.add(0x1824FF01, -4)        # add 1824FF01
+      # add InteractionModelRevision 13 suffix
+      raw.add(0x1824FF0D, -4)        # InteractionModelRevision 13
       raw.add(0x18, 1)               # add 18
 
     elif ctx.status != nil
@@ -801,8 +806,8 @@ class Matter_IM
 
       self.attributestatus2raw(raw, ctx, ctx.status)
       
-      # add suffix 1824FF0118
-      raw.add(0x1824FF01, -4)        # add 1824FF01
+      # add InteractionModelRevision 13 suffix
+      raw.add(0x1824FF0D, -4)        # InteractionModelRevision 13
       raw.add(0x18, 1)               # add 18
 
     else
@@ -818,9 +823,11 @@ class Matter_IM
     msg_raw.clear()
     resp.encode_frame(raw, msg_raw)    # payload in cleartext
     resp.encrypt()
+#if USE_BERRY_DEBUG
     if tasmota.loglevel(4)
       log(format("MTR: <snd       (%6i) id=%i exch=%i rack=%s", resp.session.local_session_id, resp.message_counter, resp.exchange_id, resp.ack_message_counter), 4)
     end
+#endif
 
     responder.send_response_frame(resp)
 
@@ -841,7 +848,7 @@ class Matter_IM
       #   log(f"MTR:            {raw=}", 3)    # TODO remove before flight
       # end
     elif ctx.status != nil
-      var unsupported_attribute = (ctx.status == matter.UNSUPPORTED_ATTRIBUTE ? "UNSUPPORTED_ATTRIBUTE" : "")
+      var unsupported_attribute = (ctx.status == 0x86 #-matter.UNSUPPORTED_ATTRIBUTE-# ? "UNSUPPORTED_ATTRIBUTE" : "")
       if tasmota.loglevel(3)
         log(f"MTR: >Read_Attr1({msg.session.local_session_id:6i}) {ctx}{attr_name} - STATUS: 0x{ctx.status:02X} {unsupported_attribute}", 3)
       end
@@ -858,14 +865,28 @@ class Matter_IM
   end
 
   #############################################################
+  # process IM 0x03 Subscribe Request from the raw frame
+  #
+  # Same order as the generic path: parse, ACK, then typed decode
+  def process_subscribe_request_raw(msg)
+    var parsed = matter.SubscribeRequestMessage.parse_raw(msg.raw, msg.app_payload_idx)
+    self.send_ack_now(msg)
+    return self.subscribe_request(msg, parsed[0], parsed[1])
+  end
+
+  #############################################################
   # process IM 0x03 Subscribe Request
   #
-  def subscribe_request(msg, val)
+  # `versions_idx` (optional) is the raw offset of DataVersionFilters not included in `val`
+  def subscribe_request(msg, val, versions_idx)
     var query = matter.SubscribeRequestMessage().from_TLV(val)
+    if versions_idx != nil
+      matter.SubscribeRequestMessage.validate_raw_filters(msg.raw, versions_idx)
+    end
 
     if !query.keep_subscriptions
       # log(f"MTR: remove all subscriptions for session {msg.session}", 3)
-      self.subs_shop.remove_by_session(msg.session)      # if `keep_subscriptions`, kill all subscriptions from current session
+      self.subs_shop.remove_by_session(msg.session)      # if keep_subscriptions is false, remove all subscriptions of the current session
     end
 
     var sub = self.subs_shop.new_subscription(msg.session, query)
@@ -904,12 +925,19 @@ class Matter_IM
   # or raises an exception
   def process_invoke_request(msg, val)
     # import debug
-    # structure is `ReadRequestMessage` 10.6.2 p.558
+    # structure is `InvokeRequestMessage` 10.6.2 p.558
     # log("MTR: IM:invoke_request processing start", 4)
     var ctx = matter.Path()
     ctx.msg = msg
 
     var query = matter.InvokeRequestMessage().from_TLV(val)
+
+    # enforce timed interaction (§8.4)
+    if !self.check_timed_request(msg, query.timed_request)
+      self.send_status(msg, 0xC9 #-matter.TIMED_REQUEST_MISMATCH-#)
+      return true
+    end
+
     if query.invoke_requests != nil
       # prepare the response
       var ret = matter.InvokeResponseMessage()
@@ -920,19 +948,25 @@ class Matter_IM
         ctx.endpoint = q.command_path.endpoint
         ctx.cluster = q.command_path.cluster
         ctx.command = q.command_path.command
-        ctx.status = matter.UNSUPPORTED_COMMAND   #default error if returned `nil`
+        ctx.status = 0x81 #-matter.UNSUPPORTED_COMMAND-#   #default error if returned `nil`
 
         var cmd_name = matter.get_command_name(ctx.cluster, ctx.command)
         var ctx_str = str(ctx)                    # keep string before invoking, it is modified by response
-        var res = self.device.invoke_request(msg.session, q.command_fields, ctx)
+        var res
+        if !query.timed_request && self.command_needs_timed(ctx)
+          ctx.status = 0xC6 #-matter.NEEDS_TIMED_INTERACTION-#
+          ctx.log = "needs timed invoke"
+        else
+          res = self.device.invoke_request(msg.session, q.command_fields, ctx)
+        end
         var params_log = (ctx.log != nil) ? "(" + str(ctx.log) + ") " : ""
         log(format("MTR: >Command   (%6i) %s %s %s", msg.session.local_session_id, ctx_str, cmd_name ? cmd_name : "", params_log), 3)
         # log("MTR: Perf/Command = " + str(debug.counters()), 4)
         ctx.log = nil
         var raw = bytes(32)
         # var a1 = matter.InvokeResponseIB()
-        if res == true || ctx.status == matter.SUCCESS      # special case, just respond ok
-          ctx.status = matter.SUCCESS
+        if res == true || ctx.status == 0x00 #-matter.SUCCESS-#      # special case, just respond ok
+          ctx.status = 0x00 #-matter.SUCCESS-#
           self.invokeresponse2raw(raw, ctx, nil)
           ret.invoke_responses.push(raw)
           if tasmota.loglevel(3)
@@ -973,17 +1007,32 @@ class Matter_IM
   #############################################################
   # process IM 0x08 Invoke Request
   #
-  # val is the TLV structure
+  # ctx is the decoded InvokeRequestMessage_solo (endpoint, cluster, command, command_fields)
   # returns `true` if processed, `false` if silently ignored,
   # or raises an exception
   def process_invoke_request_solo(msg, ctx)
     # import debug
     ctx.msg = msg
-    ctx.status = matter.UNSUPPORTED_COMMAND   #default error if returned `nil`
+
+    # enforce timed interaction (§8.4)
+    if ctx.TimedRequest
+      if !self.check_timed_request(msg, true)
+        self.send_status(msg, 0xC9 #-matter.TIMED_REQUEST_MISMATCH-#)
+        return true
+      end
+    end
+
+    ctx.status = 0x81 #-matter.UNSUPPORTED_COMMAND-#   #default error if returned `nil`
 
     var cmd_name = matter.get_command_name(ctx.cluster, ctx.command)
     var ctx_str = str(ctx)                    # keep string before invoking, it is modified by response
-    var res = self.device.invoke_request(msg.session, ctx.command_fields, ctx)
+    var res
+    if !ctx.TimedRequest && self.command_needs_timed(ctx)
+      ctx.status = 0xC6 #-matter.NEEDS_TIMED_INTERACTION-#
+      ctx.log = "needs timed invoke"
+    else
+      res = self.device.invoke_request(msg.session, ctx.command_fields, ctx)
+    end
     var params_log = (ctx.log != nil) ? "(" + str(ctx.log) + ") " : ""
     if tasmota.loglevel(3)
       log(format("MTR: >Command1  (%6i) %s %s %s", msg.session.local_session_id, ctx_str, cmd_name ? cmd_name : "", params_log), 3)
@@ -995,8 +1044,8 @@ class Matter_IM
     # prefix 1528003601
     raw.add(0x15280036, -4)       # add 15280036
     raw.add(0x01, 1)              # add 01
-    if res == true || ctx.status == matter.SUCCESS      # special case, just respond ok
-      ctx.status = matter.SUCCESS
+    if res == true || ctx.status == 0x00 #-matter.SUCCESS-#      # special case, just respond ok
+      ctx.status = 0x00 #-matter.SUCCESS-#
       self.invokeresponse2raw(raw, ctx, nil)
 
       if tasmota.loglevel(3)
@@ -1022,8 +1071,8 @@ class Matter_IM
       # ignore if content is nil and status is undefined
       return false
     end
-    # add suffix 1824FF0118
-    raw.add(0x1824FF01, -4)       # add 1824FF01
+    # add InteractionModelRevision 13 suffix
+    raw.add(0x1824FF0D, -4)       # InteractionModelRevision 13
     raw.add(0x18, 1)              # add 18
 
     # log(f"MTR: raw={raw.tohex()}", 3)
@@ -1064,7 +1113,7 @@ class Matter_IM
   # and a status, and completes the WriteResponseMessage (in ret)
   #
   # `ret` is the array WriteResponseMessage.write_responses
-  # `ctx` is the context with endpoint/cluster/attribute, `cts.status` is non-nil for direct request and contains the error message to show
+  # `ctx` is the context with endpoint/cluster/attribute, `ctx.status` is non-nil for direct request and contains the error message to show
   # `write_data` the data written, only for logging
   #
   def write_single_attribute_status_to_bytes(ret, ctx, write_data)
@@ -1083,7 +1132,7 @@ class Matter_IM
       a1.status.status = ctx.status
 
       ret.write_responses.push(a1)
-      log(format("MTR: >Write_Attr%s%s - %s STATUS: 0x%02X %s", str(ctx), attr_name, write_data, ctx.status, ctx.status == matter.SUCCESS ? "SUCCESS" : ""), (ctx.endpoint != 0) ? 2 : 3)
+      log(format("MTR: >Write_Attr%s%s - %s STATUS: 0x%02X %s", str(ctx), attr_name, write_data, ctx.status, ctx.status == 0x00 #-matter.SUCCESS-# ? "SUCCESS" : ""), (ctx.endpoint != 0) ? 2 : 3)
     elif tasmota.loglevel(3)
       log(format("MTR: >Write_Attr%s%s - IGNORED", str(ctx), attr_name), 3)
       # ignore if content is nil and status is undefined
@@ -1099,8 +1148,13 @@ class Matter_IM
     var ctx_log = matter.Path()         # pre-allocate object for logging
 
     var suppress_response = query.suppress_response
-    # var timed_request = query.timed_request   # TODO not supported
-    # var more_chunked_messages = query.more_chunked_messages # TODO not supported
+    var timed_request = query.timed_request
+
+    # enforce timed interaction (§8.4)
+    if !self.check_timed_request(msg, timed_request)
+      self.send_status(msg, 0xC9 #-matter.TIMED_REQUEST_MISMATCH-#)
+      return true
+    end
 
     if query.write_requests != nil
       # prepare the response
@@ -1109,14 +1163,32 @@ class Matter_IM
       ret.write_responses = []
       var generator = matter.PathGenerator(self.device)
 
+      # List updates may be split into an empty whole-list replacement followed
+      # by one or more ListIndex=NULL appends.  Let plugins stage those updates
+      # for the lifetime of this WriteRequest.
+      for plugin : self.device.plugins
+        plugin.begin_write_request(msg)
+      end
+
+      # Track the last operation for each expanded list path in this message.
+      # The plugin can commit on that operation unless another message follows.
+      var write_counts = {}
+      for q : query.write_requests
+        var count_path = q.path
+        var count_key = str(count_path.endpoint) + "/" + str(count_path.cluster) + "/" + str(count_path.attribute)
+        write_counts[count_key] = write_counts.find(count_key, 0) + 1
+      end
+
       for q:query.write_requests      # q is AttributeDataIB
         var write_path = q.path
         var write_data = q.data
+        var write_key = str(write_path.endpoint) + "/" + str(write_path.cluster) + "/" + str(write_path.attribute)
+        write_counts[write_key] = write_counts[write_key] - 1
         ctx_log.copy(write_path)          # copy endpoint/cluster/attribute in ctx_log for pretty logging
         
         # return an error if the expansion is illegal
         if write_path.cluster == nil || write_path.attribute == nil
-          ctx_log.status = matter.INVALID_ACTION
+          ctx_log.status = 0x80 #-matter.INVALID_ACTION-#
           self.write_single_attribute_status_to_bytes(ret, ctx_log, nil)
           continue
         end
@@ -1132,22 +1204,30 @@ class Matter_IM
         var ctx
         while (ctx := generator.next_attribute())
           ctx.msg = msg                     # enrich with message
+          ctx.list_index = write_path.list_index
+          ctx.list_index_present = write_path.list_index_present
+          ctx.list_index_is_null = write_path.list_index_is_null
+          ctx.list_write_final = write_counts[write_key] == 0 && !query.more_chunked_messages
+          ctx.write_tlv = q.data_tlv
           if ctx.status != nil              # no match, return error because it was direct
-            ctx.status = nil                # remove status to silence output
             self.write_single_attribute_status_to_bytes(ret, ctx, write_data)
 
           else                              #  ctx.status is nil, it exists
 
             var pi = generator.get_pi()
-            ctx.status = matter.UNSUPPORTED_WRITE
-            #   ctx.status = matter.UNSUPPORTED_WRITE
+            ctx.status = 0x88 #-matter.UNSUPPORTED_WRITE-#
+            #   ctx.status = 0x88 #-matter.UNSUPPORTED_WRITE-#
             var res = (pi != nil) ? pi.write_attribute(msg.session, ctx, write_data) : nil
-            if (res)    ctx.status = matter.SUCCESS   end     # if the cb returns true, the request was processed
+            if (res)    ctx.status = 0x00 #-matter.SUCCESS-#   end     # if the cb returns true, the request was processed
 
             self.write_single_attribute_status_to_bytes(ret, ctx, write_data)
           end
         end
 
+      end
+
+      for plugin : self.device.plugins
+        plugin.end_write_request(msg, query.more_chunked_messages)
       end
 
       # send the reponse that may need to be chunked if too large to fit in a single UDP message
@@ -1184,10 +1264,58 @@ class Matter_IM
     # log("MTR: received TimedRequestMessage=" + str(query), 3)
 
     log(format("MTR: >Command   (%6i) TimedRequest=%i", msg.session.local_session_id, query.timeout), 3)
-    
-    # Send success status report
-    self.send_status(msg, matter.SUCCESS)
 
+    # record the exchange and expiration for timed interaction enforcement (§8.4)
+    self.timed_exchanges[msg.exchange_id] = tasmota.millis() + query.timeout
+
+    # Send success status report
+    self.send_status(msg, 0x00 #-matter.SUCCESS-#)
+
+    return true
+  end
+
+  #############################################################
+  # command_needs_timed
+  #
+  # Returns true if the concrete command path in `ctx` requires a Timed
+  # Invoke (access quality `T`) and exists on the target endpoint.
+  # Only timed commands implemented by Tasmota plugins are listed; an
+  # unknown endpoint/cluster falls through to the normal UNSUPPORTED_* path.
+  #
+  # Called with a non-timed Invoke Request; the caller then answers
+  # NEEDS_TIMED_INTERACTION (0xC6) for this command path.
+  def command_needs_timed(ctx)
+    var cluster = ctx.cluster
+    var timed = false
+    if   cluster == 0x0104              # Closure Control
+      timed = (ctx.command == 0x01)     # MoveTo (O T)
+    end
+    if timed
+      var pi = self.device.find_plugin_by_endpoint(ctx.endpoint)
+      timed = (pi != nil) && pi.contains_cluster(cluster)
+    end
+    return timed
+  end
+
+  #############################################################
+  # check_timed_request
+  #
+  # Validates timed interaction for Write/Invoke requests (§8.4)
+  # If timed_request flag is set, verifies a matching TimedRequest
+  # was received on the same exchange and hasn't expired.
+  # Returns true if ok to proceed, false if mismatch.
+  def check_timed_request(msg, is_timed_request)
+    if !is_timed_request  return true end   # not a timed request, always ok
+    var expiry = self.timed_exchanges.find(msg.exchange_id)
+    self.timed_exchanges.remove(msg.exchange_id)  # one-shot, consume it
+    if expiry == nil
+      log(format("MTR: >Timed     (%6i) TIMED_REQUEST_MISMATCH no prior TimedRequest", msg.session.local_session_id), 3)
+      return false
+    end
+    if tasmota.time_reached(expiry)
+      log(format("MTR: >Timed     (%6i) TIMED_REQUEST_MISMATCH timeout expired", msg.session.local_session_id), 3)
+      return false
+    end
     return true
   end
 
@@ -1223,7 +1351,7 @@ class Matter_IM
   end
   
   #############################################################
-  # send regular update for data subscribed
+  # send a subscription heartbeat (empty ReportData, no attribute data)
   #
   def send_subscribe_heartbeat(sub)
     var session = sub.session
@@ -1245,9 +1373,21 @@ class Matter_IM
   end
 
   #############################################################
-  # placeholder, nothing to run for now
+  # every second: expire queued messages and timed exchanges
   def every_second()
     self.expire_sendqueue()
+    # clean up expired timed exchanges
+    if size(self.timed_exchanges) > 0
+      var to_remove = []
+      for exchange_id : self.timed_exchanges.keys()
+        if tasmota.time_reached(self.timed_exchanges[exchange_id])
+          to_remove.push(exchange_id)
+        end
+      end
+      for exchange_id : to_remove
+        self.timed_exchanges.remove(exchange_id)
+      end
+    end
   end
 
   #############################################################
@@ -1258,11 +1398,3 @@ class Matter_IM
 
 end
 matter.IM = Matter_IM
-
-#-
-
-# Unit tests
-
-
--#
-

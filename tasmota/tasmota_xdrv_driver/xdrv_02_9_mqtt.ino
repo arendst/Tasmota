@@ -40,6 +40,8 @@ WiFiClient EspClient;                     // Wifi Client - non-TLS
   int httpsClientReturn;
 #endif // USE_MQTT_AZURE_DPS_SCOPEID
   #include <base64.hpp>
+  #include <libb64/cencode.h>
+  extern "C" int base64_encode_chars(const char* plaintext_in, int length_in, char* code_out);
   #include <t_bearssl.h>
   #include <JsonParser.h>
 #endif  // USE_MQTT_AZURE_IOT
@@ -57,7 +59,7 @@ const char kMqttCommands[] PROGMEM = "|"  // No prefix
   D_CMND_MQTTFINGERPRINT "|"
 #endif
   D_CMND_MQTTUSER "|" D_CMND_MQTTPASSWORD "|" D_CMND_MQTTKEEPALIVE "|" D_CMND_MQTTTIMEOUT "|" D_CMND_MQTTWIFITIMEOUT "|"
-#if defined(USE_MQTT_TLS) && defined(USE_MQTT_AWS_IOT)
+#if defined(USE_MQTT_TLS) && defined(USE_MQTT_CLIENT_CERT)
   D_CMND_TLSKEY "|"
 #endif
 #ifdef USE_MQTT_FILE
@@ -84,7 +86,7 @@ void (* const MqttCommand[])(void) PROGMEM = {
   &CmndMqttFingerprint,
 #endif
   &CmndMqttUser, &CmndMqttPassword, &CmndMqttKeepAlive, &CmndMqttTimeout, &CmndMqttWifiTimeout,
-#if defined(USE_MQTT_TLS) && defined(USE_MQTT_AWS_IOT)
+#if defined(USE_MQTT_TLS) && defined(USE_MQTT_CLIENT_CERT)
   &CmndTlsKey,
 #endif
 #ifdef USE_MQTT_FILE
@@ -100,7 +102,7 @@ void (* const MqttCommand[])(void) PROGMEM = {
 struct MQTT {
   uint16_t connect_count = 0;            // MQTT re-connect count
   uint16_t retry_counter = 1;            // MQTT connection retry counter
-  uint16_t retry_counter_delay = 1;      // MQTT retry counter multiplier
+  uint16_t retry_counter_multiplier = 1; // MQTT retry counter multiplier
   uint8_t initial_connection_state = 2;  // MQTT connection messages state
   bool connected = false;                // MQTT virtual connection status
   bool allowed = false;                  // MQTT enabled and parameters valid
@@ -108,10 +110,39 @@ struct MQTT {
   bool disable_logging = false;          // Temporarly disable logging on some commands
 } Mqtt;
 
+#if MQTT_VERSION == MQTT_VERSION_5_0
+struct MqttCommandContext {
+  String response_topic;
+  uint8_t correlation_data[PubSubClient::MQTT_CORRELATION_DATA_MAX] = {};
+  uint8_t correlation_data_len = 0;
+  bool has_response_topic = false;
+  bool has_correlation_data = false;
+
+  bool active() const {
+    return has_response_topic;
+  }
+};
+
+class MqttCommandContextScope {
+ public:
+  explicit MqttCommandContextScope(const MqttCommandContext* context)
+      : previous_(XdrvMailbox.mqtt_context) {
+    XdrvMailbox.mqtt_context = context;
+  }
+
+  ~MqttCommandContextScope() {
+    XdrvMailbox.mqtt_context = previous_;
+  }
+
+ private:
+  const MqttCommandContext* previous_;
+};
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0
+
 #ifdef USE_MQTT_TLS
 
 // This part of code is necessary to store Private Key and Cert in Flash
-#ifdef USE_MQTT_AWS_IOT
+#if defined(USE_MQTT_CLIENT_CERT)
 #include <base64.hpp>
 
 const br_ec_private_key *AWS_IoT_Private_Key = nullptr;
@@ -134,7 +165,7 @@ public:
 
 tls_dir_t tls_dir;          // memory copy of tls_dir from flash
 
-#endif  // USE_MQTT_AWS_IOT
+#endif  // USE_MQTT_CLIENT_CERT
 
 // check whether the fingerprint is filled with a single value
 // Filled with 0x00 = accept any fingerprint and learn it for next time
@@ -202,8 +233,6 @@ void MqttNonTLSWarning(void) {
  * #define MQTT_MAX_PACKET_SIZE 1200     // Tasmota v8.1.0.8
 \*********************************************************************************************/
 
-#include <PubSubClient.h>
-
 PubSubClient MqttClient;
 
 void MqttSetClientTimeout(void) {
@@ -217,9 +246,34 @@ void MqttSetClientTimeout(void) {
 #endif
 }
 
+#if MQTT_VERSION == MQTT_VERSION_5_0 && defined(USE_MQTT_DETAILED_LOGGING_BINARY)
+// Raw wire dump of every MQTT packet the client reads from and writes to the transport.
+// Registered with PubSubClient as its WireLogCallback; called with the complete received
+// packet (tx == false) or the exact bytes about to be sent (tx == true). Emitted at
+// DEBUG_MORE as a single hex line: `%*_H` expands the whole packet to two hex chars per
+// byte into a heap buffer (freed here), so no large buffer is placed on the stack.
+void MqttLogWirePacket(bool tx, const uint8_t* data, uint32_t len) {
+  const uint32_t highest_loglevel = HighestLogLevel();
+  if ((LOG_LEVEL_DEBUG_MORE > highest_loglevel) ||
+      (TasmotaGlobal.masterlog_level > highest_loglevel)) {
+    return;
+  }
+  char* hex = ext_snprintf_malloc_P(PSTR("%*_H"), len, data);
+  if (hex != nullptr) {
+    AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_MQTT "%cx bin [%u]: %s"),
+           tx ? 'T' : 'R', (unsigned)len, hex);
+    free(hex);
+  }
+}
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0 && USE_MQTT_DETAILED_LOGGING_BINARY
+
 void MqttInit(void) {
   // Force buffer size since the #define may not be visible from Arduino lib
   MqttClient.setBufferSize(MQTT_MAX_PACKET_SIZE);
+  MqttClient.setMaxIncomingPacketSize(MQTT_MAX_PACKET_SIZE);
+#if MQTT_VERSION == MQTT_VERSION_5_0 && defined(USE_MQTT_DETAILED_LOGGING_BINARY)
+  MqttClient.setWireLogCallback(MqttLogWirePacket);
+#endif
 
 #ifdef USE_MQTT_AZURE_IOT
   Settings->mqtt_port = 8883;
@@ -250,7 +304,7 @@ void MqttInit(void) {
       static const char * alpn_mqtt = "mqtt";   // needs to be static
       tlsClient->setALPN(&alpn_mqtt, 1);         // need to set alpn to 'mqtt' for AWS IoT
     }
-#ifdef USE_MQTT_AWS_IOT
+#if defined(USE_MQTT_CLIENT_CERT)
     loadTlsDir();   // load key and certificate data from Flash
     if ((nullptr != AWS_IoT_Private_Key) && (nullptr != AWS_IoT_Client_Certificate)) {
       tlsClient->setClientECCert(AWS_IoT_Client_Certificate,
@@ -262,6 +316,7 @@ void MqttInit(void) {
     if (!Settings->flag5.tls_use_fingerprint) {
       tlsClient->setTrustAnchor(Tasmota_TA, nitems(Tasmota_TA));
     }
+    tlsClient->setECDSA(Settings->flag6.tls_use_ecdsa);
 
     MqttClient.setClient(*tlsClient);
   } else {
@@ -300,8 +355,8 @@ void MqttInit(void) {
     br_hmac_update(&hmac_context, dataToSignChar, sizeof(dataToSignChar)-1);
     br_hmac_out(&hmac_context, encryptedSignature);
 
-    // base64 decode the HMAC to a char
-    encode_base64(encryptedSignature, br_hmac_size(&hmac_context), encodedSignature);
+    // base64 encode the HMAC to a char
+    base64_encode_chars((const char*)encryptedSignature, br_hmac_size(&hmac_context), (char*)encodedSignature);
 
     // creating the real SAS Token
     AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "sha256 signature is '%s'"), String((char*)encodedSignature).c_str());
@@ -505,7 +560,33 @@ void MqttUnsubscribeLib(const char *topic) {
   MqttClient.loop();  // Solve LmacRxBlk:1 messages
 }
 
+#if MQTT_VERSION == MQTT_VERSION_5_0 && defined(USE_MQTT_DETAILED_LOGGING)
+// Emits the outbound "Tx" diagnostic for a PUBLISH the moment Tasmota hands it to the
+// transport. Only PUBLISH is logged (no PINGREQ/SUBSCRIBE/ACK/DISCONNECT), and the QoS
+// is taken straight from the publish request rather than decoded from a wire header, so
+// no cross-layer hook into the MQTT library is needed.
+void MqttLogTxPublish(const char* topic, const uint8_t* payload, unsigned int payload_len,
+                      uint8_t qos, const MqttMessageProperties* mqtt_properties);
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0 && USE_MQTT_DETAILED_LOGGING
+
+#if MQTT_VERSION == MQTT_VERSION_5_0
+// Arduino's sketch preprocessor can generate these prototypes outside the surrounding
+// MQTT_VERSION guard. Declare them explicitly here so MQTT5-only types never leak into
+// the generated MQTT 3.1.1 translation unit.
+static bool MqttMessagePropertiesEmpty(const MqttMessageProperties& properties);
+static bool MqttPublishLibSingle(const char* topic, const uint8_t* payload,
+                                 unsigned int plength, bool retained,
+                                 const MqttMessageProperties* properties);
+static void MqttPublishCorrelatedResponse(const uint8_t* payload,
+                                          unsigned int plength);
+bool MqttPublish5(const MqttPublishRequest& request, uint16_t* packet_id_out);
+
+static bool MqttPublishLibSingle(const char* topic, const uint8_t* payload,
+                                 unsigned int plength, bool retained,
+                                 const MqttMessageProperties* properties) {
+#else
 bool MqttPublishLib(const char* topic, const uint8_t* payload, unsigned int plength, bool retained) {
+#endif
   // If Prefix1 equals Prefix2 disable next MQTT subscription to prevent loop
   if (!strcmp(SettingsText(SET_MQTTPREFIX1), SettingsText(SET_MQTTPREFIX2))) {
     char *str = strstr(topic, SettingsText(SET_MQTTPREFIX1));
@@ -536,14 +617,26 @@ bool MqttPublishLib(const char* topic, const uint8_t* payload, unsigned int plen
   topic = topicString.c_str();
 #endif  // USE_MQTT_AZURE_IOT
 
-  if (!MqttClient.beginPublish(topic, plength, retained)) {
+#if MQTT_VERSION == MQTT_VERSION_5_0
+  const bool publish_started = (properties != nullptr)
+      ? MqttClient.beginPublishWithProperties(topic, plength, retained, *properties)
+      : MqttClient.beginPublish(topic, plength, retained);
+#else
+  const bool publish_started = MqttClient.beginPublish(topic, plength, retained);
+#endif
+  if (!publish_started) {
 //    AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "Connection lost or message too large"));
     return false;
   }
 
   uint32_t written = MqttClient.write(payload, plength);
   if (written != plength) {
-    AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "Message too large"));
+    // The fixed header (and possibly part of the payload) has already been sent
+    // by beginPublish()/write(). A short write leaves an incomplete MQTT control packet
+    // on the wire, so the connection is desynchronised and must not be reused. Drop it;
+    // Tasmota will reconnect on the next loop.
+    AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "Partial write (%u/%u), dropping connection"), written, plength);
+    MqttClient.disconnect();
     return false;
   }
 /*
@@ -566,13 +659,258 @@ bool MqttPublishLib(const char* topic, const uint8_t* payload, unsigned int plen
 
   MqttClient.endPublish();
 
+#if MQTT_VERSION == MQTT_VERSION_5_0 && defined(USE_MQTT_DETAILED_LOGGING)
+  // The streamed path (beginPublish/write/endPublish) is QoS 0 only.
+  MqttLogTxPublish(topic, payload, plength, 0, properties);
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0 && USE_MQTT_DETAILED_LOGGING
+
 //  yield();  // #3313
   delay(0);
   return true;
 }
 
+#if MQTT_VERSION == MQTT_VERSION_5_0
+static bool MqttMessagePropertiesEmpty(const MqttMessageProperties& properties) {
+  return !properties.hasPayloadFormat &&
+         (properties.contentType == nullptr) &&
+         (properties.responseTopic == nullptr) &&
+         (properties.correlationData == nullptr) &&
+         (properties.correlationDataLen == 0) &&
+         (properties.userPropertyCount == 0);
+}
+
+static void MqttPublishCorrelatedResponse(const uint8_t* payload,
+                                          unsigned int plength) {
+  const MqttCommandContext* context =
+      (MqttClient.protocolVersion() == MQTT_VERSION_5_0) ? XdrvMailbox.mqtt_context : nullptr;
+  if (context == nullptr) {
+    return;
+  }
+
+  MqttMessageProperties response_properties;
+  if (context->has_correlation_data) {
+    response_properties.correlationData = context->correlation_data;
+    response_properties.correlationDataLen = context->correlation_data_len;
+  }
+
+  // A command response is always a distinct QoS 0, non-retained publication. It carries
+  // only the request Correlation Data, even when its topic equals the primary topic.
+  if (!MqttPublishLibSingle(context->response_topic.c_str(), payload, plength, false,
+                            &response_properties)) {
+    AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "Unable to publish correlated response to %s"),
+           context->response_topic.c_str());
+  }
+}
+
+// Berry `mqtt.is_request()` support: true while an inbound MQTT 5.0 request (a message that
+// carried a Response Topic) is being handled synchronously.
+bool MqttIsRequest(void) {
+  return (MqttClient.protocolVersion() == MQTT_VERSION_5_0) &&
+         (XdrvMailbox.mqtt_context != nullptr);
+}
+
+// Berry `mqtt.respond(payload)` support: explicit reply to the request currently being
+// handled. Publishes `payload` to the request's Response Topic with its Correlation Data
+// echoed back, QoS 0 and non-retained. Uses the non-recursing single publish so it does not
+// itself re-trigger MqttPublishCorrelatedResponse. Returns false when no request is active.
+bool MqttRespond(const uint8_t* payload, unsigned int plength) {
+  const MqttCommandContext* context =
+      (MqttClient.protocolVersion() == MQTT_VERSION_5_0) ? XdrvMailbox.mqtt_context : nullptr;
+  if (context == nullptr) {
+    return false;
+  }
+  MqttMessageProperties response_properties;
+  if (context->has_correlation_data) {
+    response_properties.correlationData = context->correlation_data;
+    response_properties.correlationDataLen = context->correlation_data_len;
+  }
+  return MqttPublishLibSingle(context->response_topic.c_str(), payload, plength, false,
+                              &response_properties);
+}
+
+bool MqttPublishLib(const char* topic, const uint8_t* payload, unsigned int plength, bool retained) {
+  const bool published = MqttPublishLibSingle(topic, payload, plength, retained, nullptr);
+  MqttPublishCorrelatedResponse(payload, plength);
+  return published;
+}
+
+bool MqttPublish5(const MqttPublishRequest& request, uint16_t* packet_id_out) {
+  if (packet_id_out != nullptr) {
+    *packet_id_out = 0;
+  }
+  if (!Settings->flag.mqtt_enabled) {  // SetOption3 - Enable MQTT
+    return false;
+  }
+
+  MqttPublishRequest effective_request = request;
+  if (Settings->flag4.mqtt_no_retain) {  // SetOption104 - Disable retained messages
+    effective_request.retained = false;
+  }
+
+  if (MqttClient.protocolVersion() != MQTT_VERSION_5_0) {
+    if ((effective_request.qos != 0) ||
+        !MqttMessagePropertiesEmpty(effective_request.properties)) {
+      return false;
+    }
+    return MqttPublishLib(effective_request.topic, effective_request.payload,
+                          effective_request.plength, effective_request.retained);
+  }
+
+  const bool published = MqttClient.publish(effective_request, packet_id_out);
+#ifdef USE_MQTT_DETAILED_LOGGING
+  if (published) {
+    MqttLogTxPublish(effective_request.topic, effective_request.payload,
+                     effective_request.plength, effective_request.qos,
+                     &effective_request.properties);
+  }
+#endif  // USE_MQTT_DETAILED_LOGGING
+  MqttPublishCorrelatedResponse(effective_request.payload, effective_request.plength);
+  return published;
+}
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0
+
+#if MQTT_VERSION == MQTT_VERSION_5_0 && defined(USE_MQTT_DETAILED_LOGGING)
+void MqttLogTxPublish(const char* topic, const uint8_t* payload, unsigned int payload_len,
+                      uint8_t qos, const MqttMessageProperties* mqtt_properties) {
+  if (MqttClient.protocolVersion() != MQTT_VERSION_5_0) {
+    return;  // Detailed Tx diagnostics are an MQTT 5.0 feature; skip after level-4 fallback.
+  }
+  const uint32_t highest_loglevel = HighestLogLevel();
+  if ((LOG_LEVEL_DEBUG_MORE > highest_loglevel) ||
+      (TasmotaGlobal.masterlog_level > highest_loglevel)) {
+    return;
+  }
+
+  JsonGeneratorObject properties;
+  if (mqtt_properties != nullptr) {
+    if (mqtt_properties->correlationData != nullptr) {   // correlation data is always binary
+      properties.addHex("corr", mqtt_properties->correlationData, mqtt_properties->correlationDataLen);
+    }
+    if (mqtt_properties->responseTopic != nullptr) {
+      properties.addStr("respTopic", mqtt_properties->responseTopic);
+    }
+    if (mqtt_properties->hasPayloadFormat) {
+      properties.add("payloadFormat", (uint32_t)mqtt_properties->payloadFormat);
+    }
+    if (mqtt_properties->contentType != nullptr) {
+      properties.addStr("contentType", mqtt_properties->contentType);
+    }
+    if ((mqtt_properties->userPropertyKeys != nullptr) &&
+        (mqtt_properties->userPropertyValues != nullptr) &&
+        (mqtt_properties->userPropertyCount != 0)) {
+      JsonGeneratorArray user_props;
+      for (uint8_t i = 0; i < mqtt_properties->userPropertyCount; i++) {
+        const char* key = mqtt_properties->userPropertyKeys[i];
+        const char* value = mqtt_properties->userPropertyValues[i];
+        JsonGeneratorObject kv;
+        kv.addStr("key", (key != nullptr) ? key : "");
+        kv.addStr("value", (value != nullptr) ? value : "");
+        user_props.addStrRaw(kv.toString().c_str());
+      }
+      properties.addStrRaw("userProperties", user_props.toString().c_str());
+    }
+  }
+
+  String safe_topic = EscapeJSONString(topic);
+  String payload_str;
+  payload_str.concat((const char*)payload, payload_len);
+  String safe_payload = EscapeJSONString(payload_str.c_str());
+  // Single uniform format for every QoS so logs parse consistently: QoS is always shown,
+  // in parentheses right after "Tx".
+  AddLog(LOG_LEVEL_DEBUG_MORE,
+         PSTR(D_LOG_MQTT "Tx(%d) \"%s\" | \"%s\" | %s"),
+         qos, safe_topic.c_str(), safe_payload.c_str(), properties.toString().c_str());
+}
+
+void MqttLogReceivedMessage(const char* topic, const uint8_t* payload, unsigned int payload_len) {
+  const uint32_t highest_loglevel = HighestLogLevel();
+  if ((LOG_LEVEL_DEBUG_MORE > highest_loglevel) ||
+      (TasmotaGlobal.masterlog_level > highest_loglevel)) {
+    return;
+  }
+
+  struct MqttLogPropertyContext {
+    bool has_expiry = false;
+    uint32_t expiry = 0;
+    bool has_sub_ids = false;
+    JsonGeneratorArray sub_ids;
+    bool has_user_properties = false;
+    JsonGeneratorArray user_properties;
+  } context;
+  auto collect_property = [](const MqttPropertyView& property, void* raw_context) -> bool {
+    MqttLogPropertyContext* context = static_cast<MqttLogPropertyContext*>(raw_context);
+    if (property.id == 0x02) {  // Message Expiry Interval
+      context->has_expiry = true;
+      context->expiry = property.value;
+    } else if (property.id == 0x0B) {  // Subscription Identifier
+      context->sub_ids.add((uint32_t)property.value);
+      context->has_sub_ids = true;
+    } else if (property.id == MQTT_PROP_USER_PROPERTY) {
+      String key;
+      key.concat((const char*)property.data, property.len);
+      String value;
+      value.concat((const char*)property.data2, property.len2);
+      JsonGeneratorObject kv;
+      kv.addStr("key", key.c_str());
+      kv.addStr("value", value.c_str());
+      context->user_properties.addStrRaw(kv.toString().c_str());
+      context->has_user_properties = true;
+    }
+    return true;
+  };
+  const bool properties_ok = MqttClient.forEachInboundProperty(collect_property, &context);
+  const MqttInboundProperties& mqtt_properties = MqttClient.inboundProperties();
+
+  JsonGeneratorObject properties;
+  if (mqtt_properties.hasCorrelationData) {   // correlation data is always binary
+    properties.addHex("corr", mqtt_properties.correlationData, mqtt_properties.correlationDataLen);
+  }
+  if (mqtt_properties.responseTopic.present()) {
+    String resp_topic;
+    resp_topic.concat((const char*)mqtt_properties.responseTopic.data, mqtt_properties.responseTopic.len);
+    properties.addStr("respTopic", resp_topic.c_str());
+  }
+  if (context.has_expiry) {
+    properties.add("expiry", context.expiry);
+  }
+  if (mqtt_properties.hasPayloadFormat) {
+    properties.add("payloadFormat", (uint32_t)mqtt_properties.payloadFormat);
+  }
+  if (mqtt_properties.contentType.present()) {
+    String content_type;
+    content_type.concat((const char*)mqtt_properties.contentType.data, mqtt_properties.contentType.len);
+    properties.addStr("contentType", content_type.c_str());
+  }
+  if (mqtt_properties.topicAlias != 0) {
+    properties.add("topicAlias", (uint32_t)mqtt_properties.topicAlias);
+  }
+  if (context.has_sub_ids) {
+    properties.addStrRaw("subIds", context.sub_ids.toString().c_str());
+  }
+  if (context.has_user_properties) {
+    properties.addStrRaw("userProperties", context.user_properties.toString().c_str());
+  }
+  if (!properties_ok) {
+    properties.addStrRaw("propertiesError", "true");
+  }
+
+  String safe_topic = EscapeJSONString(topic);
+  String payload_str;
+  payload_str.concat((const char*)payload, payload_len);
+  String safe_payload = EscapeJSONString(payload_str.c_str());
+  AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_MQTT "Rx \"%s\" | \"%s\" | %s"),
+    safe_topic.c_str(), safe_payload.c_str(), properties.toString().c_str());
+}
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0 && USE_MQTT_DETAILED_LOGGING
+
 void MqttDataHandler(char* mqtt_topic, uint8_t* mqtt_data, unsigned int data_len) {
   SHOW_FREE_MEM(PSTR("MqttDataHandler"));
+
+#if MQTT_VERSION == MQTT_VERSION_5_0 && defined(USE_MQTT_DETAILED_LOGGING)
+  if (MqttClient.protocolVersion() == MQTT_VERSION_5_0) {
+    MqttLogReceivedMessage(mqtt_topic, mqtt_data, data_len);
+  }
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0 && USE_MQTT_DETAILED_LOGGING
 
   // Do not allow more data than would be feasable within stack space
   if (data_len >= MQTT_MAX_PACKET_SIZE) { return; }
@@ -647,6 +985,47 @@ void MqttDataHandler(char* mqtt_topic, uint8_t* mqtt_data, unsigned int data_len
 #endif  // ESP32
 #endif  // USE_TASMESH
 
+#if MQTT_VERSION == MQTT_VERSION_5_0
+  // Snapshot request/response metadata before command dispatch. PubSubClient's inbound
+  // views are reused by the next received PUBLISH, while command handling may call
+  // MqttClient.loop() recursively. Keeping capture local avoids Arduino generating an
+  // MQTT5-only type in an unguarded sketch prototype.
+  MqttCommandContext mqtt_context;
+  if (MqttClient.protocolVersion() == MQTT_VERSION_5_0) {
+    const MqttInboundProperties& properties = MqttClient.inboundProperties();
+    if (properties.valid) {
+      bool response_topic_valid = properties.responseTopic.present() &&
+                                  (properties.responseTopic.len != 0) &&
+                                  (properties.responseTopic.len < TOPSZ);
+      for (uint16_t i = 0; response_topic_valid && (i < properties.responseTopic.len); i++) {
+        response_topic_valid = (properties.responseTopic.data[i] != '\0') &&
+                               (properties.responseTopic.data[i] != '+') &&
+                               (properties.responseTopic.data[i] != '#');
+      }
+      if (response_topic_valid &&
+          mqtt_context.response_topic.reserve(properties.responseTopic.len) &&
+          mqtt_context.response_topic.concat(properties.responseTopic.data,
+                                             properties.responseTopic.len) &&
+          (mqtt_context.response_topic.length() == properties.responseTopic.len)) {
+        mqtt_context.has_response_topic = true;
+      }
+
+      if (properties.hasCorrelationData &&
+          (properties.correlationDataLen <= sizeof(mqtt_context.correlation_data))) {
+        if (properties.correlationDataLen != 0) {
+          memcpy(mqtt_context.correlation_data, properties.correlationData,
+                 properties.correlationDataLen);
+        }
+        mqtt_context.correlation_data_len = properties.correlationDataLen;
+        mqtt_context.has_correlation_data = true;
+      }
+    }
+  }
+  // Saving/restoring the mailbox pointer isolates nested MQTT callbacks, while nested
+  // synchronous commands inherit the current request for the rest of this command cycle.
+  MqttCommandContextScope mqtt_context_scope(mqtt_context.active() ? &mqtt_context : nullptr);
+#endif  // MQTT_VERSION == MQTT_VERSION_5_0
+
   // MQTT pre-processing
   XdrvMailbox.index = strlen(topic);
   XdrvMailbox.data_len = data_len;
@@ -689,6 +1068,9 @@ void MqttPublishLoggingAsync(bool refresh) {
   static uint32_t index = 1;
 
   if (!Settings->mqttlog_level || !Settings->flag.mqtt_enabled || !Mqtt.connected) { return; }  // SetOption3 - Enable MQTT
+#ifdef USE_TASMESH
+  if (MESHroleNode()) { return; }        // A node sends its mqtt messages as packets which are logged too: publishing the log would loop until out of memory
+#endif  // USE_TASMESH
   if (refresh && !NeedLogRefresh(Settings->mqttlog_level, index)) { return; }
 
   char* line;
@@ -700,7 +1082,8 @@ void MqttPublishLoggingAsync(bool refresh) {
   }
 }
 
-void MqttPublishPayload(const char* topic, const char* payload, uint32_t binary_length, bool retained) {
+void MqttPublishPayload(const char* topic, const char* payload, uint32_t binary_length = 0, bool retained = false, uint32_t log_level = LOG_LEVEL_INFO);
+void MqttPublishPayload(const char* topic, const char* payload, uint32_t binary_length, bool retained, uint32_t log_level) {
   // Publish <topic> payload string or binary when binary_length set with optional retained
   SHOW_FREE_MEM(PSTR("MqttPublishPayload"));
 
@@ -713,46 +1096,50 @@ void MqttPublishPayload(const char* topic, const char* payload, uint32_t binary_
     retained = false;                                    // Some brokers don't support retained, they will disconnect if received
   }
 
-  // To lower heap usage the payload is not copied to the heap but used directly
-  String log_data_topic;                                 // 20210420 Moved to heap to solve tight stack resulting in exception 2
-  if (Settings->flag.mqtt_enabled && MqttPublishLib(topic, (const uint8_t*)payload, binary_length, retained)) {  // SetOption3 - Enable MQTT
-#ifdef USE_TASMESH
-    log_data_topic = (MESHroleNode()) ? F("MSH: ") : F(D_LOG_MQTT);  // MSH: or MQT:
-#else
-    log_data_topic = F(D_LOG_MQTT);                      // MQT:
-#endif  // USE_TASMESH
-    log_data_topic += topic;                             // stat/tasmota/STATUS2
-  } else {
-    log_data_topic = F(D_LOG_RESULT);                    // RSL:
-    char *command = strrchr(topic, '/');                 // If last part of topic it is always the command
-    log_data_topic += (command == nullptr) ? topic : command +1;  // STATUS2
-    retained = false;                                    // Without MQTT enabled there is no retained message
+  bool published = (Settings->flag.mqtt_enabled && MqttPublishLib(topic, (const uint8_t*)payload, binary_length, retained));  // SetOption3 - Enable MQTT
+  if (log_level > LOG_LEVEL_NONE) {
+    // To lower heap usage the payload is not copied to the heap but used directly
+    String log_data_topic;                               // 20210420 Moved to heap to solve tight stack resulting in exception 2
+    if (published) {
+  #ifdef USE_TASMESH
+      log_data_topic = (MESHroleNode()) ? F("MSH: ") : F(D_LOG_MQTT);  // MSH: or MQT:
+  #else
+      log_data_topic = F(D_LOG_MQTT);                    // MQT:
+  #endif  // USE_TASMESH
+      log_data_topic += topic;                           // stat/tasmota/STATUS2
+    } else {
+      log_data_topic = F(D_LOG_RESULT);                  // RSL:
+      char *command = strrchr(topic, '/');               // If last part of topic it is always the command
+      log_data_topic += (command == nullptr) ? topic : command +1;  // STATUS2
+      retained = false;                                  // Without MQTT enabled there is no retained message
+    }
+    log_data_topic += F(" = ");                          // =
+    char* log_data_payload = (char*)payload;
+    String log_data_payload_b;
+    if (binary_data) {
+      log_data_payload_b = HexToString((uint8_t*)payload, binary_length);
+      log_data_payload = (char*)log_data_payload_b.c_str();
+    }
+    char* log_data_retained = nullptr;
+    String log_data_retained_b;
+    if (retained) {
+      log_data_retained_b = F(" (" D_RETAINED ")");      // (retained)
+      log_data_retained = (char*)log_data_retained_b.c_str();
+    }
+    AddLogData(log_level, log_data_topic.c_str(), log_data_payload, log_data_retained);  // MQT: stat/tasmota/STATUS2 = {"StatusFWR":{"Version":...
   }
-  log_data_topic += F(" = ");                            // =
-  char* log_data_payload = (char*)payload;
-  String log_data_payload_b;
-  if (binary_data) {
-    log_data_payload_b = HexToString((uint8_t*)payload, binary_length);
-    log_data_payload = (char*)log_data_payload_b.c_str();
-  }
-  char* log_data_retained = nullptr;
-  String log_data_retained_b;
-  if (retained) {
-    log_data_retained_b = F(" (" D_RETAINED ")");        // (retained)
-    log_data_retained = (char*)log_data_retained_b.c_str();
-  }
-  AddLogData(LOG_LEVEL_INFO, log_data_topic.c_str(), log_data_payload, log_data_retained);  // MQT: stat/tasmota/STATUS2 = {"StatusFWR":{"Version":...
 
   if (Settings->ledstate &0x04) {
     TasmotaGlobal.blinks++;
   }
 }
 
+/*
 void MqttPublishPayload(const char* topic, const char* payload) {
   // Publish <topic> payload string no retained
   MqttPublishPayload(topic, payload, 0, false);
 }
-
+*/
 void MqttPublish(const char* topic, bool retained) {
   // Publish <topic> default ResponseData string with optional retained
   MqttPublishPayload(topic, ResponseData(), 0, retained);
@@ -818,12 +1205,12 @@ void MqttPublishPayloadPrefixTopic_P(uint32_t prefix, const char* subtopic, cons
   free(romram);                         // Free 16k heap from 64 bytes
   MqttPublishPayload(stopic, payload, binary_length, retained);
 
-#if defined(USE_MQTT_AWS_IOT) || defined(USE_MQTT_AWS_IOT_LIGHT)
+#if defined(USE_MQTT_CLIENT_CERT) || defined(USE_MQTT_AWS_IOT_LIGHT)
   if ((prefix > 0) && (Settings->flag4.awsiot_shadow) && (Mqtt.connected)) {    // placeholder for SetOptionXX
     // compute the target topic
     char *topic = SettingsText(SET_MQTT_TOPIC);
     char topic2[strlen(topic)+1];       // save buffer onto stack
-    strcpy(topic2, topic);
+    strlcpy(topic2, topic, sizeof(topic2));
     // replace any '/' with '_'
     char *s = topic2;
     while (*s) {
@@ -844,7 +1231,7 @@ void MqttPublishPayloadPrefixTopic_P(uint32_t prefix, const char* subtopic, cons
     AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "Updated shadow: %s"), romram);
     yield();  // #3313
   }
-#endif // USE_MQTT_AWS_IOT
+#endif // USE_MQTT_CLIENT_CERT
 }
 
 void MqttPublishPayloadPrefixTopic_P(uint32_t prefix, const char* subtopic, const char* payload, uint32_t binary_length) {
@@ -978,6 +1365,10 @@ uint16_t MqttConnectCount(void) {
   return Mqtt.connect_count;
 }
 
+bool MqttTLSEnabled(void) {
+  return Mqtt.mqtt_tls;
+}
+
 void MqttDisconnected(int state) {
   /*
   // Possible values for state - PubSubClient.h
@@ -995,10 +1386,8 @@ void MqttDisconnected(int state) {
   */
   Mqtt.connected = false;
 
-  Mqtt.retry_counter = Settings->mqtt_retry * Mqtt.retry_counter_delay;
-  if ((Settings->mqtt_retry * Mqtt.retry_counter_delay) < 120) {
-    Mqtt.retry_counter_delay++;
-  }
+  Mqtt.retry_counter = Settings->mqtt_retry * Mqtt.retry_counter_multiplier;
+  if (Mqtt.retry_counter < 120) { Mqtt.retry_counter_multiplier++; }
 
   if (MqttClient.connected()) {
     MqttClient.disconnect();
@@ -1015,10 +1404,15 @@ void MqttConnected(void) {
   char stopic[TOPSZ];
 
   if (Mqtt.allowed) {
+#if MQTT_VERSION == MQTT_VERSION_5_0
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_MQTT D_CONNECTED " (MQTT %s)"),
+      (MqttClient.protocolVersion() == MQTT_VERSION_5_0) ? "5.0" : "3.1.1");
+#else
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_MQTT D_CONNECTED));
+#endif
     Mqtt.connected = true;
     Mqtt.retry_counter = 0;
-    Mqtt.retry_counter_delay = 1;
+    Mqtt.retry_counter_multiplier = 1;
     Mqtt.connect_count++;
 
     GetTopic_P(stopic, TELE, TasmotaGlobal.mqtt_topic, S_LWT);
@@ -1101,12 +1495,15 @@ void MqttConnected(void) {
   Mqtt.initial_connection_state = 0;
 
   TasmotaGlobal.global_state.mqtt_down = 0;
-  if (Settings->flag.mqtt_enabled) {  // SetOption3 - Enable MQTT
+  if (Mqtt.connected) {
     TasmotaGlobal.rules_flag.mqtt_connected = 1;
   }
 }
 
 void MqttReconnect(void) {
+  if (!strlen(TasmotaGlobal.mqtt_client)) {  // Do it here as it needs the MAC address from a possible hosted MCU available after WiFi connection
+    Format(TasmotaGlobal.mqtt_client, SettingsText(SET_MQTT_CLIENT), sizeof(TasmotaGlobal.mqtt_client));
+  }
   Mqtt.allowed = Settings->flag.mqtt_enabled && (TasmotaGlobal.restart_flag == 0);  // SetOption3 - Enable MQTT, and don't connect if restart in process
   if (Mqtt.allowed) {
 #if defined(USE_MQTT_AZURE_DPS_SCOPEID) && defined(USE_MQTT_AZURE_DPS_PRESHAREDKEY)
@@ -1139,7 +1536,7 @@ void MqttReconnect(void) {
 #endif  // USE_EMULATION
 
   Mqtt.connected = false;
-  Mqtt.retry_counter = Settings->mqtt_retry * Mqtt.retry_counter_delay;
+  Mqtt.retry_counter = Settings->mqtt_retry * Mqtt.retry_counter_multiplier;
   TasmotaGlobal.global_state.mqtt_down = 1;
 
 #ifdef FIRMWARE_MINIMAL
@@ -1189,19 +1586,21 @@ void MqttReconnect(void) {
     MqttClient.setClient(EspClient);
     MqttNonTLSWarning();
   }
-#ifdef USE_MQTT_AWS_IOT
-  // re-assign private keys in case it was updated in between
+#if defined(USE_MQTT_CLIENT_CERT)
+  // re-assign private key in case it was updated in between
   if (Mqtt.mqtt_tls) {
     if ((nullptr != AWS_IoT_Private_Key) && (nullptr != AWS_IoT_Client_Certificate)) {
-      // if private key is there, we remove user/pwd
-      mqtt_user = nullptr;
-      mqtt_pwd  = nullptr;
+      #ifdef USE_MQTT_AWS_IOT
+        // if private key is there, we remove user/pwd
+        mqtt_user = nullptr;
+        mqtt_pwd = nullptr;
+      #endif
       tlsClient->setClientECCert(AWS_IoT_Client_Certificate,
                                 AWS_IoT_Private_Key,
                                 0xFFFF /* all usages, don't care */, 0);
     }
   }
-#endif  // USE_MQTT_AWS_IOT
+#endif  // USE_MQTT_CLIENT_CERT
 #ifdef USE_MQTT_AZURE_IOT
   String azureMqtt_password = SettingsText(SET_MQTT_PWD);
   if (azureMqtt_password.indexOf("SharedAccessSignature") == -1) {
@@ -1264,16 +1663,15 @@ void MqttReconnect(void) {
 
         bool learned = false;
 
-        // If the fingerprint slot is marked for update, we'll do so.
-        // Otherwise, if the fingerprint slot had the magic trust-on-first-use
-        // value, we will save the current fingerprint there, but only if the other fingerprint slot
+        // If the fingerprint slot had the magic trust-on-first-use value, we will
+        // save the current fingerprint there, but only if the other fingerprint slot
         // *didn't* match it.
-        if (recv_fingerprint[20] & 0x1 || (learn_fingerprint1 && 0 != memcmp(recv_fingerprint, Settings->mqtt_fingerprint[1], 20))) {
+        if (learn_fingerprint1 && 0 != memcmp(recv_fingerprint, Settings->mqtt_fingerprint[1], 20)) {
           memcpy(Settings->mqtt_fingerprint[0], recv_fingerprint, 20);
           learned = true;
         }
         // As above, but for the other slot.
-        if (recv_fingerprint[20] & 0x2 || (learn_fingerprint2 && 0 != memcmp(recv_fingerprint, Settings->mqtt_fingerprint[0], 20))) {
+        if (learn_fingerprint2 && 0 != memcmp(recv_fingerprint, Settings->mqtt_fingerprint[0], 20)) {
           memcpy(Settings->mqtt_fingerprint[1], recv_fingerprint, 20);
           learned = true;
         }
@@ -1385,6 +1783,19 @@ void MqttReconnect(void) {
       120 : 376 : BR_ALERT_NO_APPLICATION_PROTOCOL
 */
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_MQTT "TLS connection error: %d"), tlsClient->getLastError());
+
+#if defined(ESP32) || (defined(ESP8266) && defined(USE_MQTT_TLS_ECDSA))
+      if (tlsClient->getLastError() == 296 /* BR_ALERT_HANDSHAKE_FAILURE */) {
+        if (!Settings->flag6.tls_use_ecdsa) {
+          // in this special case of cipher mismatch, we force enable ECDSA
+          // this would be the case for newer letsencrypt certificates now defaulting
+          // to EC certificates requiring ECDSA instead of RSA
+          Settings->flag6.tls_use_ecdsa = true;
+          tlsClient->setECDSA(Settings->flag6.tls_use_ecdsa);
+          AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_MQTT "TLS now enabling ECDSA 'SetOption165 1'"), tlsClient->getLastError());
+        }
+      }
+#endif // defined(ESP32) || (defined(ESP8266) && defined(USE_MQTT_TLS_ECDSA))
     }
 #endif
 /*
@@ -1402,6 +1813,17 @@ void MqttReconnect(void) {
 */
     MqttDisconnected(MqttClient.state());
   }
+#ifdef USE_MQTT_TLS
+  if (Mqtt.mqtt_tls && (tlsClient != NULL)) {
+    int32_t cipher_suite = tlsClient->getLastCipherSuite();
+    if ((cipher_suite >= 0xC02B) && (cipher_suite <= 0xC030)) {   // offered: 0xC02B/0xC02C ECDSA, 0xC02F/0xC030 RSA, odd = AES-128
+      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "TLS cipher suite: ECDHE_%s_AES_%s"),
+        (cipher_suite < 0xC02F) ? PSTR("ECDSA") : PSTR("RSA"), (cipher_suite & 1) ? PSTR("128_GCM_SHA256") : PSTR("256_GCM_SHA384"));
+    } else if (cipher_suite) {
+      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "TLS cipher suite: 0x%04X"), cipher_suite);
+    }
+  }
+#endif // USE_MQTT_TLS
 }
 
 void MqttCheck(void) {
@@ -1593,7 +2015,7 @@ void CmndPublish(void) {
       strlcpy(stemp1, mqtt_part, sizeof(stemp1));
       ReplaceChar(stemp1, '#', ' ');
       if ((payload_part != nullptr) && strlen(payload_part)) {
-        Response_P(payload_part);
+        Response_P(PSTR("%s"), payload_part);  // GHSA-mqvf-h9rf-m9j5 - remove possible format information resulting in exception
       } else {
         ResponseClear();
       }
@@ -1801,7 +2223,7 @@ void CmndStatusRetain(void) {
 /*********************************************************************************************\
  * TLS private key and certificate - store into Flash
 \*********************************************************************************************/
-#if defined(USE_MQTT_TLS) && defined(USE_MQTT_AWS_IOT)
+#if defined(USE_MQTT_TLS) && defined(USE_MQTT_CLIENT_CERT)
 
 #ifdef ESP32
 static uint8_t * tls_spi_start = nullptr;
@@ -2019,14 +2441,7 @@ void CmndTlsDump(void) {
 
 #define WEB_HANDLE_MQTT "mq"
 
-const char S_CONFIGURE_MQTT[] PROGMEM = D_CONFIGURE_MQTT;
-
-const char HTTP_BTN_MENU_MQTT[] PROGMEM =
-  "<p><form action='" WEB_HANDLE_MQTT "' method='get'><button>" D_CONFIGURE_MQTT "</button></form></p>";
-
 const char HTTP_FORM_MQTT1[] PROGMEM =
-  "<fieldset><legend><b>&nbsp;" D_MQTT_PARAMETERS "&nbsp;</b></legend>"
-  "<form method='get' action='" WEB_HANDLE_MQTT "'>"
   "<p><b>" D_HOST "</b> (" MQTT_HOST ")<br><input id='mh' placeholder=\"" MQTT_HOST "\" value=\"%s\"></p>"
   "<p><b>" D_PORT "</b> (" STR(MQTT_PORT) ")<br><input id='ml' placeholder='" STR(MQTT_PORT) "' value='%d'></p>"
 #ifdef USE_MQTT_TLS
@@ -2055,6 +2470,8 @@ void HandleMqttConfiguration(void)
 
   WSContentStart_P(PSTR(D_CONFIGURE_MQTT));
   WSContentSendStyle();
+  WSContentSend_P(HTTP_FIELDSET_LEGEND, PSTR(D_MQTT_PARAMETERS));
+  WSContentSend_P(HTTP_FORM_GET_ACTION, PSTR(WEB_HANDLE_MQTT));
   WSContentSend_P(HTTP_FORM_MQTT1,
     SettingsTextEscaped(SET_MQTT_HOST).c_str(),
     Settings->mqtt_port,
@@ -2105,11 +2522,22 @@ bool Xdrv02(uint32_t function)
 #ifdef USE_WEBSERVER
 #ifndef FIRMWARE_MINIMAL    // not needed in minimal/safeboot because of disabled feature and Settings are not saved anyways
       case FUNC_WEB_ADD_BUTTON:
-        WSContentSend_P(HTTP_BTN_MENU_MQTT);
+        WSContentSend_P(HTTP_FORM_BUTTON, PSTR(WEB_HANDLE_MQTT), PSTR(D_CONFIGURE_MQTT));
         break;
       case FUNC_WEB_ADD_HANDLER:
         WebServer_on(PSTR("/" WEB_HANDLE_MQTT), HandleMqttConfiguration);
         break;
+#ifdef USE_WEB_STATUS_LINE
+      case FUNC_WEB_STATUS_RIGHT:
+        if (MqttIsConnected()) {
+          if (MqttTLSEnabled()) {
+            WSContentStatusSticker(PSTR(D_MQTT_TLS_ENABLE));
+          } else {
+            WSContentStatusSticker(PSTR(D_MQTT));
+          }
+        }
+        break;
+#endif  // USE_WEB_STATUS_LINE
 #endif  // not FIRMWARE_MINIMAL
 #endif  // USE_WEBSERVER
       case FUNC_COMMAND:

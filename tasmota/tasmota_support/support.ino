@@ -21,6 +21,10 @@ extern "C" {
 extern struct rst_info resetInfo;
 }
 
+#ifdef ESP32 // ESP32 specific gpio driver defines
+#include "driver/gpio.h"
+#endif // ESP32
+
 /*********************************************************************************************\
  * ESP32 Watchdog
 \*********************************************************************************************/
@@ -37,7 +41,10 @@ void yield(void) {
 // patching delay(uint32_t ms)
 extern "C" void __real_delay(uint32_t ms);  // original function from Arduino Core
 
-extern "C" void __wrap_delay(uint32_t ms) {
+// Keep the linker-wrapped delay entry independent of neighboring LTO code.
+// With Xtensa GCC 15.3, LTO can otherwise place this symbol inside the tail
+// of SettingsText(), so calls to delay() enter the wrong instruction stream.
+extern "C" __attribute__((noipa, used, aligned(16))) void __wrap_delay(uint32_t ms) {
 #ifdef USE_ESP32_WDT
   if (ms) { feedLoopWDT(); }
   __real_delay(ms);
@@ -140,9 +147,8 @@ String GetResetReason(void) {
     char buff[32];
     strncpy_P(buff, PSTR(D_JSON_BLOCKED_LOOP), sizeof(buff));
     return String(buff);
-  } else {
-    return ESP_getResetReason();
   }
+  return ESP_getResetReason();
 }
 
 #ifdef ESP32
@@ -239,6 +245,15 @@ void TasAutoMutex::take() {
 /*********************************************************************************************\
  * Miscellaneous
 \*********************************************************************************************/
+
+void PowerOnDelay(uint32_t msecs) {
+//  if (ResetReasonPowerOn()) {
+    while (millis() < msecs) {
+      delay(1);
+    }
+//  }
+}
+
 /*
 String GetBinary(const void* ptr, size_t count) {
   uint32_t value = *(uint32_t*)ptr;
@@ -263,6 +278,33 @@ String GetBinary8(uint8_t value, size_t count) {
   }
   return result;
 }
+
+// Release the heap buffer of a String now, and leave it empty but valid.
+// Use it when a String may hold a large buffer (e.g. a downloaded HTTP body)
+// that must go back to the heap before the String object itself is destroyed.
+// Works for subclasses too, e.g. StreamString: only the String part is moved.
+//
+// Why the usual ways keep the memory on ESP32 (arduino-esp32 WString.cpp):
+// - `s.clear()` only sets the length to 0.
+// - `s = ""` calls copy(), which keeps the buffer when reserve() finds it
+//   large enough. An empty string always fits.
+// - `s = String()` is a move assignment. String::move() keeps the buffer of
+//   `s` when it is large enough for the new content (on purpose: it saves a
+//   realloc after a reserve()). Again, an empty string always fits.
+// - The function that actually frees the buffer, invalidate(), is protected.
+// In all cases the length goes to 0 but the whole allocation stays in place.
+//
+// Why this works:
+// - `String drop(std::move(s))` calls the move constructor, not the move
+//   assignment. It starts from an empty object with no buffer (init()), so
+//   String::move() cannot reuse a buffer: `drop` takes over the buffer of `s`
+//   without copying, then resets `s` with init(), i.e. empty, no heap memory.
+// - `drop` is a local variable: its destructor runs when the function returns
+//   and frees the buffer.
+// - On ESP8266, assignment already frees the old buffer; this is harmless there.
+void StringFree(String &s) {
+  String drop(std::move(s));    // drop takes over the buffer, s is left empty
+}                               // ~String() of drop frees the buffer here
 
 // Get span until single character in string
 size_t strchrspn(const char *str1, int character)
@@ -291,18 +333,22 @@ uint32_t ArgC(void) {
 }
 
 // Function to return a substring defined by a delimiter at an index
-char* subStr(char* dest, char* str, const char *delim, int index) {
+char* subStr(char* dest, int dest_len, char* str, const char *delim, int index) {
   char* write = dest;
   char* read = str;
   char ch = '.';
 
-  while (index && (ch != '\0')) {
+  while (index && dest_len && (ch != '\0')) {
     ch = *read++;
     if (strchr(delim, ch)) {
       index--;
-      if (index) { write = dest; }
+      if (index) { 
+        write = dest;
+        dest_len--;    // Prep for 0
+      }
     } else {
       *write++ = ch;
+      dest_len--;
     }
   }
   *write = '\0';
@@ -311,7 +357,7 @@ char* subStr(char* dest, char* str, const char *delim, int index) {
 }
 
 char* ArgV(char* dest, int index) {
-  return subStr(dest, XdrvMailbox.data, ",", index);
+  return subStr(dest, XdrvMailbox.data_len, XdrvMailbox.data, ",", index);
 }
 
 uint32_t ArgVul(uint32_t *args, uint32_t count) {
@@ -393,14 +439,12 @@ int TextToInt(char *str)
   return strtol(str, &p, radix);
 }
 
-char* dtostrfd(double number, unsigned char prec, char *s)
-{
+char* dtostrfd(double number, unsigned char prec, char *s) {
   if ((isnan(number)) || (isinf(number))) {  // Fix for JSON output (https://stackoverflow.com/questions/1423081/json-left-out-infinity-and-nan-json-status-in-ecmascript)
     strcpy_P(s, PSTR("null"));
     return s;
-  } else {
-    return dtostrf(number, 1, prec, s);
   }
+  return dtostrf(number, 1, prec, s);
 }
 
 char* Unescape(char* buffer, uint32_t* size)
@@ -716,8 +760,7 @@ char* NoAlNumToUnderscore(char* dest, const char* source)
   return dest;
 }
 
-char IndexSeparator(void)
-{
+char IndexSeparator(void) {
 /*
   // 20 bytes more costly !?!
   const char separators[] = { "-_" };
@@ -726,9 +769,8 @@ char IndexSeparator(void)
 */
   if (Settings->flag3.use_underscore) {  // SetOption64 - Enable "_" instead of "-" as sensor index separator
     return '_';
-  } else {
-    return '-';
   }
+  return '-';
 }
 
 void SetShortcutDefault(void)
@@ -1072,10 +1114,11 @@ uint32_t SqrtInt(uint32_t num)
   do {
     y = (x + num / x) / 2;
     if (y >= x) {
-      return x;
+      break;
     }
     x = y;
   } while (true);
+  return x;
 }
 
 uint32_t RoundSqrtInt(uint32_t num)
@@ -1222,10 +1265,9 @@ void ShowSource(uint32_t source)
   }
 }
 
-void WebHexCode(uint32_t i, const char* code)
-{
+void WebHexCode(uint32_t i, const char* code) {
+//  if (i >= COL_LAST) { return; }
   char scolor[10];
-
   strlcpy(scolor, code, sizeof(scolor));
   char* p = scolor;
   if ('#' == p[0]) { p++; }  // Skip
@@ -1240,46 +1282,18 @@ void WebHexCode(uint32_t i, const char* code)
   }
 
   uint32_t color = strtol(p, nullptr, 16);
-/*
-  if (3 == strlen(p)) {  // Convert 3 character to 6 character color code
-    uint32_t w = ((color & 0xF00) << 8) | ((color & 0x0F0) << 4) | (color & 0x00F);  // 00010203
-    color = w | (w << 4);                                                            // 00112233
-  }
-*/
-  uint32_t j = sizeof(Settings->web_color) / 3;          // First area contains j = 18 colors
-/*
-  if (i < j) {
-    Settings->web_color[i][0] = (color >> 16) & 0xFF;  // Red
-    Settings->web_color[i][1] = (color >> 8) & 0xFF;   // Green
-    Settings->web_color[i][2] = color & 0xFF;          // Blue
-  } else {
-    Settings->web_color2[i-j][0] = (color >> 16) & 0xFF;  // Red
-    Settings->web_color2[i-j][1] = (color >> 8) & 0xFF;   // Green
-    Settings->web_color2[i-j][2] = color & 0xFF;          // Blue
-  }
-*/
-  if (i >= j) {
-    // Calculate i to index in Settings->web_color2 - Dirty(!) but saves 128 bytes code
-    i += ((((uint8_t*)&Settings->web_color2 - (uint8_t*)&Settings->web_color) / 3) - j);
-  }
-  Settings->web_color[i][0] = (color >> 16) & 0xFF;  // Red
-  Settings->web_color[i][1] = (color >> 8) & 0xFF;   // Green
-  Settings->web_color[i][2] = color & 0xFF;          // Blue
+  uint32_t j = nitems(Settings->web_color);          // First area contains j = 18 colors
+  uint8_t* web_color = (i < j) ? (uint8_t*)Settings->web_color + (i * 3) : (uint8_t*)Settings->web_color2 + ((i - j) * 3);
+  *web_color++ = (color >> 16) & 0xFF;  // Red
+  *web_color++ = (color >> 8) & 0xFF;   // Green
+  *web_color = color & 0xFF;            // Blue
 }
 
-uint32_t WebColor(uint32_t i)
-{
-  uint32_t j = sizeof(Settings->web_color) / 3;          // First area contains j = 18 colors
-/*
-  uint32_t tcolor = (i<j)? (Settings->web_color[i][0] << 16) | (Settings->web_color[i][1] << 8) | Settings->web_color[i][2] :
-                           (Settings->web_color2[i-j][0] << 16) | (Settings->web_color2[i-j][1] << 8) | Settings->web_color2[i-j][2];
-*/
-  if (i >= j) {
-    // Calculate i to index in Settings->web_color2 - Dirty(!) but saves 128 bytes code
-    i += ((((uint8_t*)&Settings->web_color2 - (uint8_t*)&Settings->web_color) / 3) - j);
-  }
-  uint32_t tcolor = (Settings->web_color[i][0] << 16) | (Settings->web_color[i][1] << 8) | Settings->web_color[i][2];
-
+uint32_t WebColor(uint32_t i) {
+//  if (i >= COL_LAST) { return 0; }
+  uint32_t j = nitems(Settings->web_color);          // First area contains j = 18 colors
+  uint8_t* web_color = (i < j) ? (uint8_t*)Settings->web_color + (i * 3) : (uint8_t*)Settings->web_color2 + ((i - j) * 3);
+  uint32_t tcolor = (*web_color++ << 16) | (*web_color++ << 8) | *web_color;
   return tcolor;
 }
 
@@ -1507,19 +1521,6 @@ void TemplateConvert(uint8_t template8[], uint16_t template16[]) {
   }
   template16[(sizeof(mytmplt) / 2) -2] = Adc0Convert(template8[sizeof(mytmplt8285) -1]);
 }
-
-void ConvertGpios(void) {
-  if (Settings->gpio16_converted != 0xF5A0) {
-    // Convert 8-bit user template
-    TemplateConvert((uint8_t*)&Settings->ex_user_template8, (uint16_t*)&Settings->user_template);
-
-    for (uint32_t i = 0; i < sizeof(Settings->ex_my_gp8.io); i++) {
-      Settings->my_gp.io[i] = GpioConvert(Settings->ex_my_gp8.io[i]);
-    }
-    Settings->my_gp.io[(sizeof(myio) / 2) -1] = Adc0Convert(Settings->ex_my_adc0);
-    Settings->gpio16_converted = 0xF5A0;
-  }
-}
 #endif  // ESP8266
 
 int IRAM_ATTR Pin(uint32_t gpio, uint32_t index = 0) {
@@ -1714,7 +1715,7 @@ void TemplateGpios(myio *gp)
     j++;
 #endif  // ESP8266
 #ifdef ESP32
-#if CONFIG_IDF_TARGET_ESP32C2 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
+#if CONFIG_IDF_TARGET_ESP32C2 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32S31
     dest[i] = src[i];
 #elif CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3
     if (22 == i) { j = 33; }    // skip 22-32
@@ -1786,13 +1787,22 @@ bool FlashPin(uint32_t pin) {
   return (((pin > 10) && (pin < 12)) || ((pin > 13) && (pin < 18)));  // ESP32C3 has GPIOs 11-17 reserved for Flash, with some boards GPIOs 12 13 are useable
 #elif CONFIG_IDF_TARGET_ESP32C3
   return ((pin > 13) && (pin < 18));   // ESP32C3 has GPIOs 11-17 reserved for Flash, with some boards GPIOs 11 12 13 are useable
+#elif CONFIG_IDF_TARGET_ESP32C5
+  return ((pin > 15) && (pin < 23));   // ESP32C5 has GPIOs 16-22 reserved for Flash
 #elif CONFIG_IDF_TARGET_ESP32C6
   return ((pin == 24) || (pin == 25) || (pin == 27) || (pin == 29) || (pin == 30));  // ESP32C6 has GPIOs 24-30 reserved for Flash, with some boards GPIOs 26 28 are useable
+#elif CONFIG_IDF_TARGET_ESP32C61
+  return ((pin >= 14) && (pin <= 21)); // ESP32C61 has GPIOs 14-21 reserved for Flash/PSRAM
 #elif CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3
   return (pin > 21) && (pin < 33);     // ESP32S2 skip 22-32
+#elif CONFIG_IDF_TARGET_ESP32P4
+  return false;                        // ESP32P4 has no flash pins, but GPIOs 34-38 are strapping pins
+#elif CONFIG_IDF_TARGET_ESP32S31
+  return ((pin >= 26) && (pin <= 28)) ||
+         ((pin >= 30) && (pin <= 32)); // SPI flash pins; GPIO29 is unbonded
 #else
   return (pin >= 28) && (pin <= 31);   // ESP32 skip 28-31
-#endif  // ESP32C2/C3/C6 and S2/S3
+#endif  // ESP32C2/C3/C5/C6 and S2/S3
 #endif  // ESP32
 }
 
@@ -1805,10 +1815,18 @@ bool RedPin(uint32_t pin) {            // Pin may be dangerous to change, displa
   return (12 == pin) || (13 == pin);   // ESP32C2: GPIOs 12 13 are usually used for Flash (mode QIO/QOUT)
 #elif CONFIG_IDF_TARGET_ESP32C3
   return (11 == pin) || (12 == pin) || (13 == pin);  // ESP32C3: GPIOs 11 12 13 are usually used for Flash (mode QIO/QOUT)
+#elif CONFIG_IDF_TARGET_ESP32C5
+  return (2 == pin) || (7 == pin) || (25 == pin) || (27 == pin) || (28 == pin);  // ESP32C5: GPIO2,7,25,27,28 are strapping pins
 #elif CONFIG_IDF_TARGET_ESP32C6
   return (26 == pin) || (28 == pin);   // ESP32C6: GPIOs 26 28 are usually used for Flash (mode QIO/QOUT)
+#elif CONFIG_IDF_TARGET_ESP32C61
+  return (0 == pin) || (2 == pin) || (3 == pin) || (4 == pin) || (7 == pin) || (8 == pin) || (9 == pin);  // ESP32C61: GPIO0,2,3,4,7,8,9 are strapping pins
 #elif CONFIG_IDF_TARGET_ESP32S2
   return false;                        // No red pin on ESP32S3
+#elif  CONFIG_IDF_TARGET_ESP32P4
+  return (34 >= pin) && (38 <= pin);   // strapping pins on ESP32P4
+#elif CONFIG_IDF_TARGET_ESP32S31
+  return false;
 #elif CONFIG_IDF_TARGET_ESP32S3
   return (33 <= pin) && (37 >= pin);   // ESP32S3: GPIOs 33..37 are usually used for PSRAM
 #else   // ESP32 red pins are 6-11 for original ESP32, other models like PICO are not impacted if flash pins are condfigured
@@ -1819,6 +1837,11 @@ bool RedPin(uint32_t pin) {            // Pin may be dangerous to change, displa
 }
 
 uint32_t ValidPin(uint32_t pin, uint32_t gpio, uint8_t isTuya = false) {
+#if CONFIG_IDF_TARGET_ESP32S31
+  if (!GPIO_IS_VALID_GPIO(pin)) {
+    return GPIO_NONE;
+  }
+#endif
   if (FlashPin(pin)) {
     return GPIO_NONE;    // Disable flash pins GPIO6, GPIO7, GPIO8 and GPIO11
   }
@@ -1854,10 +1877,19 @@ bool ValidSpiPinUsed(uint32_t gpio) {
   return result;
 }
 
-bool JsonTemplate(char* dataBuf)
-{
+String ArchName(void) {
+  String arch = TASMOTA_ARCH;
+  arch.toUpperCase();
+  if (arch.equals("ESP32SOLO1")) {
+    arch = "ESP32";
+  }
+  return arch;
+}
+
+bool JsonTemplate(char* dataBuf) {
   // Old: {"NAME":"Shelly 2.5","GPIO":[56,0,17,0,21,83,0,0,6,82,5,22,156],"FLAG":2,"BASE":18}
   // New: {"NAME":"Shelly 2.5","GPIO":[320,0,32,0,224,193,0,0,640,192,608,225,3456,4736],"FLAG":0,"BASE":18}
+  // Newest: {"NAME":"Shelly 2.5","ARCH":"ESP8266","GPIO":[320,0,32,0,224,193,0,0,640,192,608,225,3456,4736],"FLAG":0,"BASE":18}
 
 //  AddLog(LOG_LEVEL_DEBUG, PSTR("TPL: |%s|"), dataBuf);
 
@@ -1865,10 +1897,16 @@ bool JsonTemplate(char* dataBuf)
 
   JsonParser parser((char*) dataBuf);
   JsonParserObject root = parser.getRootObject();
-  if (!root) { return false; }
+  if (!root) { return false; }                // Invalid JSON
 
   // All parameters are optional allowing for partial changes
-  JsonParserToken val = root[PSTR(D_JSON_NAME)];
+  JsonParserToken val = root[PSTR(D_JSON_ARCH)];
+  if (val) {
+    if (strcmp(val.getStr(), ArchName().c_str())) {
+      return false;                           // Bad architecture
+    }
+  }
+  val = root[PSTR(D_JSON_NAME)];
   if (val) {
     SettingsUpdateText(SET_TEMPLATE_NAME, val.getStr());
   }
@@ -1946,11 +1984,10 @@ bool JsonTemplate(char* dataBuf)
   return true;
 }
 
-void TemplateJson(void)
-{
+void TemplateJson(void) {
 //  AddLog(LOG_LEVEL_DEBUG, PSTR("TPL: Show %*_V"), sizeof(Settings->user_template) / 2, (uint8_t*)&Settings->user_template);
-
-  Response_P(PSTR("{\"" D_JSON_NAME "\":\"%s\",\"" D_JSON_GPIO "\":["), SettingsText(SET_TEMPLATE_NAME));
+  Response_P(PSTR("{\"" D_JSON_NAME "\":\"%s\",\"" D_JSON_ARCH "\":\"%s\",\"" D_JSON_GPIO "\":["),
+    SettingsText(SET_TEMPLATE_NAME), ArchName().c_str());
   for (uint32_t i = 0; i < nitems(Settings->user_template.gp.io); i++) {
     uint16_t gpio = Settings->user_template.gp.io[i];
     if (gpio == AGPIO(GPIO_USER)) {
@@ -2144,8 +2181,18 @@ void SetSerialSwap(void) {
 }
 #endif
 
+void SetTasmotaGlobalBaudrate(uint32_t baudrate) {
+  TasmotaGlobal.baudrate = baudrate;
+  if (Settings != nullptr) {              // May not have been initialized yet
+    Settings->baudrate = TasmotaGlobal.baudrate / 300;
+  }
+  if (74700 == TasmotaGlobal.baudrate) {  // 74880 / 300 = 249,6. 249 * 300 = 74700
+    TasmotaGlobal.baudrate = 74880;       // ESP8266 ROM baudrate
+  }
+}
+
 void SetSerialBegin(void) {
-  TasmotaGlobal.baudrate = Settings->baudrate * 300;
+  SetTasmotaGlobalBaudrate(Settings->baudrate * 300);
   AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_SERIAL "Set to %s %d bit/s"), GetSerialConfig().c_str(), TasmotaGlobal.baudrate);
   Serial.flush();
 #ifdef ESP8266
@@ -2168,7 +2215,7 @@ void SetSerialBegin(void) {
 }
 
 void SetSerialInitBegin(void) {
-  TasmotaGlobal.baudrate = Settings->baudrate * 300;
+  SetTasmotaGlobalBaudrate(Settings->baudrate * 300);
   if ((GetSerialBaudrate() != TasmotaGlobal.baudrate) || (TS_SERIAL_8N1 != Settings->serial_config)) {
     SetSerialBegin();
   }
@@ -2185,8 +2232,7 @@ void SetSerialConfig(uint32_t serial_config) {
 }
 
 void SetSerialBaudrate(uint32_t baudrate) {
-  TasmotaGlobal.baudrate = baudrate;
-  Settings->baudrate = TasmotaGlobal.baudrate / 300;
+  SetTasmotaGlobalBaudrate(baudrate);
   if (GetSerialBaudrate() != TasmotaGlobal.baudrate) {
     SetSerialBegin();
   }
@@ -2195,15 +2241,14 @@ void SetSerialBaudrate(uint32_t baudrate) {
 void SetSerial(uint32_t baudrate, uint32_t serial_config) {
   Settings->flag.mqtt_serial = 0;  // CMND_SERIALSEND and CMND_SERIALLOG
   Settings->serial_config = serial_config;
-  TasmotaGlobal.baudrate = baudrate;
-  Settings->baudrate = TasmotaGlobal.baudrate / 300;
+  SetTasmotaGlobalBaudrate(baudrate);
   SetSeriallog(LOG_LEVEL_NONE);
   SetSerialBegin();
 }
 
 void ClaimSerial(void) {
 #ifdef ESP32
-#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C5 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32C61 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32S31
 #ifdef USE_USB_CDC_CONSOLE
   if (!tasconsole_serial) {
     return;              // USB console does not use serial
@@ -2214,8 +2259,7 @@ void ClaimSerial(void) {
   TasmotaGlobal.serial_local = true;
   AddLog(LOG_LEVEL_INFO, PSTR("SNS: Hardware Serial"));
   SetSeriallog(LOG_LEVEL_NONE);
-  TasmotaGlobal.baudrate = GetSerialBaudrate();
-  Settings->baudrate = TasmotaGlobal.baudrate / 300;
+  SetTasmotaGlobalBaudrate(GetSerialBaudrate());
 }
 
 void SerialSendRaw(char *codes)
@@ -2398,6 +2442,10 @@ void SystemBusyDelayExecute(void) {
  *
 \*********************************************************************************************/
 
+void SetMinimumSeriallog(void) {
+  TasmotaGlobal.seriallog_level = (Settings->seriallog_level < LOG_LEVEL_INFO) ? (uint8_t)LOG_LEVEL_INFO : Settings->seriallog_level;
+}
+
 void SetTasConlog(uint32_t loglevel) {
   Settings->seriallog_level = loglevel;
   TasmotaGlobal.seriallog_level = loglevel;
@@ -2433,7 +2481,7 @@ void SyslogAsync(bool refresh) {
 
   char* line;
   size_t len;
-  while (GetLog(TasmotaGlobal.syslog_level, &index, &line, &len)) {
+  while (int loglevel = GetLog(TasmotaGlobal.syslog_level, &index, &line, &len)) {
     // <--- mxtime ---> TAG: <---------------------- MSG ---------------------------->
     // 00:00:02.096-029 HTP: Web server active on wemos5 with IP address 192.168.2.172
     //                  HTP: Web server active on wemos5 with IP address 192.168.2.172
@@ -2458,27 +2506,38 @@ void SyslogAsync(bool refresh) {
         return;
       }
 
-      char header[64];
+      char header[128];
       /* Legacy format (until v13.3.0.1) - HOSTNAME TAG: MSG
          SYSLOG-MSG = wemos5 ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
          Result = 2023-12-20T13:41:11.825749+01:00 wemos5 ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
            and below message in syslog if hostname starts with a "z"
          2023-12-17T00:09:52.797782+01:00 domus8 rsyslogd: Uncompression of a message failed with return code -3 - enable debug logging if you need further information. Message ignored. [v8.2302.0]
          Notice in both cases the date and time is taken from the syslog server
+
+         Example of rsyslog filter using rsyslog properties:
+         :programname, startswith, "ESP-" /var/log/udp-logs/esp.log  # Log in esp.log
+         :programname, startswith, "ESP-" stop                       # Do not log in syslog
+
       */
 //      snprintf_P(header, sizeof(header), PSTR("%s ESP-"), NetworkHostname());
 
       /* Legacy format - <PRI>HOSTNAME TAG: MSG
-         <PRI> = Facility 16 (= local use 0), Severity 6 (= informational) => 16 * 8 + 6 = <134>
+         <PRI> = Facility 16 (= local use 0), Severity 6 (= informational) => 16 * 8 + 6 = 128 + 6 = <134>
          SYSLOG-MSG = <134>wemos5 ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
          Result = 2023-12-21T11:31:50.378816+01:00 wemos5 ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
          Notice in both cases the date and time is taken from the syslog server. Uncompression message is gone.
-      */
-      snprintf_P(header, sizeof(header), PSTR("<134>%s ESP-"), NetworkHostname());
 
-//       SYSLOG-MSG = <134>wemos5 Tasmota HTP: Web server active on wemos5 with IP address 192.168.2.172
-//       Result = 2023-12-21T11:31:50.378816+01:00 wemos5 Tasmota HTP: Web server active on wemos5 with IP address 192.168.2.172
-//      snprintf_P(header, sizeof(header), PSTR("<134>%s Tasmota "), NetworkHostname());
+         Translate Tasmota loglevel to syslog severity level:
+         LOG_LEVEL_ERROR      1 -> severity level 3 - Error
+         LOG_LEVEL_INFO       2 -> severity level 6 - Informational
+         LOG_LEVEL_DEBUG      3 -> severity level 7 - Debug
+         LOG_LEVEL_DEBUG_MORE 4 -> severity level 7 - Debug
+
+         Example of rsyslog filter using rsyslog properties:
+         :programname, startswith, "ESP-" /var/log/udp-logs/esp.log  # Log in esp.log
+         :programname, startswith, "ESP-" stop                       # Do not log in syslog
+      */
+//      snprintf_P(header, sizeof(header), PSTR("<%d>%s ESP-"), 128 + min(loglevel * 3, 7), NetworkHostname());
 
       /* RFC3164 - BSD syslog protocol - <PRI>TIMESTAMP HOSTNAME TAG: MSG
          <PRI> = Facility 16 (= local use 0), Severity 6 (= informational) => 16 * 8 + 6 = <134>
@@ -2487,51 +2546,84 @@ void SyslogAsync(bool refresh) {
          SYSLOG-MSG = <134>Jan  1 00:00:02 wemos5 ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
          Result = 2023-01-01T00:00:02+01:00 wemos5 ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
          Notice Year is taken from syslog server. Month, day and time is provided by Tasmota device. No milliseconds
+
+         Example of rsyslog filter using rsyslog properties:
+         :programname, startswith, "ESP-" /var/log/udp-logs/esp.log  # Log in esp.log
+         :programname, startswith, "ESP-" stop                       # Do not log in syslog
       */
 //      snprintf_P(header, sizeof(header), PSTR("<134>%s %s ESP-"), GetSyslogDate(line).c_str(), NetworkHostname());
 
-//       SYSLOG-MSG = <134>Jan  1 00:00:02 wemos5 Tasmota HTP: Web server active on wemos5 with IP address 192.168.2.172
-//       Result = 2023-01-01T00:00:02+01:00 wemos5 Tasmota HTP: Web server active on wemos5 with IP address 192.168.2.172
-//      snprintf_P(header, sizeof(header), PSTR("<134>%s %s Tasmota "), GetSyslogDate(line).c_str(), NetworkHostname());
+      char* msg_start = line +mxtime;
+      uint32_t msg_len = len -mxtime -1;
 
-      /* RFC5425 - Syslog protocol - <PRI>VERSION TIMESTAMP HOSTNAME APP_NAME PROCID STRUCTURED-DATA MSGID MSG
-         <PRI> = Facility 16 (= local use 0), Severity 6 (= informational) => 16 * 8 + 6 = <134>
-         VERSION = 1
+      /* RFC5424 - Syslog protocol - <PRI>VERSION TIMESTAMP HOSTNAME APP_NAME PROCID MSGID STRUCTURED-DATA MSG
+         <PRI>[5] = Facility 16 (= local use 0), Severity 6 (= informational) => 16 * 8 + 6 = <134>
+         VERSION[2] = 1
          TIMESTAMP = yyyy-mm-ddThh:mm:ss.nnnnnn-hh:mm (= local with timezone)
-         APP_NAME = Tasmota
-         PROCID = -
+         HOSTNAME[255] = wemos5
+         APP_NAME[48] = tasmota
+         PROCID[128] = -
+         MSGID[32] = HTP:
          STRUCTURED-DATA = -
-         MSGID = ESP-HTP:
-         SYSLOG-MSG = <134>1 1970-01-01T00:00:02.096000+01:00 wemos5 Tasmota - - ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
-         Result = 1970-01-01T00:00:02.096000+00:00 wemos5 Tasmota ESP-HTP: Web server active on wemos5 with IP address 192.168.2.172
+         SYSLOG-MSG = <134>1 1970-01-01T00:00:02.096000+01:00 wemos5 tasmota - HTP: - Web server active on wemos5 with IP address 192.168.2.172
+         Result = 1970-01-01T00:00:02.096000+00:00 wemos5 tasmota HTP: Web server active on wemos5 with IP address 192.168.2.172
          Notice date and time is provided by Tasmota device.
+
+         Example of rsyslog filter using rsyslog properties:
+         :programname, isequal, "tasmota" /var/log/udp-logs/esp.log  # Log in esp.log
+         :programname, isequal, "tasmota" stop                       # Do not log in syslog
       */
-//      char line_time[mxtime];
-//      subStr(line_time, line, " ", 1);                                 // 00:00:02.096-026
-//      subStr(line_time, line_time, "-", 1);                            // 00:00:02.096
-//      String systime = GetDate() + line_time + "000" + GetTimeZone();  // 1970-01-01T00:00:02.096000+01:00
-//      snprintf_P(header, sizeof(header), PSTR("<134>1 %s %s Tasmota - - ESP-"), systime.c_str(), NetworkHostname());
+      char timestamp[mxtime];
+      subStr(timestamp, sizeof(timestamp), line, " ", 1);                        // 00:00:02.096-026
+      subStr(timestamp, sizeof(timestamp), timestamp, "-", 1);                   // 00:00:02.096
 
-//       SYSLOG-MSG = <134>1 1970-01-01T00:00:02.096000+01:00 wemos5 Tasmota - - HTP: Web server active on wemos5 with IP address 192.168.2.172
-//       Result = 1970-01-01T00:00:02.096000+00:00 wemos5 Tasmota HTP: Web server active on wemos5 with IP address 192.168.2.172
-//      snprintf_P(header, sizeof(header), PSTR("<134>1 %s %s Tasmota - - "), systime.c_str(), NetworkHostname());
+      snprintf_P(header, sizeof(header), PSTR("<%d>1 %s%s000%s %s tasmota - - - "),
+        128 + min(loglevel * 3, 7),                           // Error (1) = 131, Info (2) = 134, Debug (3) = 135, DebugMore = (4) 135
+        GetDate().c_str(), timestamp, GetTimeZone().c_str(),  // 1970-01-01T00:00:02.096000+01:00
+        NetworkHostname());
+/*
+      // msgid is currently not well supported in rsyslog (https://github.com/rsyslog/rsyslog/issues/3592#issuecomment-480186237)
+      char msgid[5];
+      char* line_msgid = strchr(msg_start, ' ');
+      if (line_msgid && (line_msgid - msg_start < sizeof(msgid))) {  // Only 3 character message ids supported
+        subStr(msgid, sizeof(msgid), msg_start, " ", 1);                     // HTP:
+        uint32_t strlen_msgid = strlen(msgid) +1;
+        msg_start += strlen_msgid;
+        msg_len -= strlen_msgid;
+      } else {
+        strcpy(msgid, "-");                                   // -
+      }
+      snprintf_P(header, sizeof(header), PSTR("<%d>1 %s%s000%s %s tasmota - %s -"),
+        128 + min(loglevel * 3, 7),                           // Error (1) = 131, Info (2) = 134, Debug (3) = 135, DebugMore = (4) 135
+        GetDate().c_str(), timestamp, GetTimeZone().c_str(),  // 1970-01-01T00:00:02.096000+01:00
+        NetworkHostname(), msgid);
+*/
 
-      char* line_start = line +mxtime;
+/*
+      TasConsole.printf((char*)"Loglevel ");
+      char number[10];
+      TasConsole.printf(itoa(loglevel, number, 10));
+      TasConsole.printf((char*)", Header '");
+      TasConsole.printf(header);
+      TasConsole.printf((char*)"', Msg '");
+      TasConsole.write((uint8_t*)msg_start, msg_len);
+      TasConsole.printf((char*)"'\r\n");
+*/
 #ifdef ESP8266
       // Packets over 1460 bytes are not send
-      uint32_t line_len;
-      int32_t log_len = len -mxtime -1;
+      uint32_t package_len;
+      int32_t log_len = msg_len;
       while (log_len > 0) {
         PortUdp.write(header);
-        line_len = (log_len > 1460) ? 1460 : log_len;
-        PortUdp.write((uint8_t*)line_start, line_len);
+        package_len = (log_len > 1460) ? 1460 : log_len;
+        PortUdp.write((uint8_t*)msg_start, package_len);
         PortUdp.endPacket();
         log_len -= 1460;
-        line_start += 1460;
+        msg_start += 1460;
       }
 #else
       PortUdp.write((const uint8_t*)header, strlen(header));
-      PortUdp.write((uint8_t*)line_start, len -mxtime -1);
+      PortUdp.write((uint8_t*)msg_start, msg_len);
       PortUdp.endPacket();
 #endif
 
@@ -2558,12 +2650,12 @@ bool NeedLogRefresh(uint32_t req_loglevel, uint32_t index) {
   return ((line - TasmotaGlobal.log_buffer) < LOG_BUFFER_SIZE / 4);
 }
 
-bool GetLog(uint32_t req_loglevel, uint32_t* index_p, char** entry_pp, size_t* len_p) {
-  if (!TasmotaGlobal.log_buffer) { return false; }  // Leave now if there is no buffer available
-  if (TasmotaGlobal.uptime < 3) { return false; }   // Allow time to setup correct log level
+uint32_t GetLog(uint32_t req_loglevel, uint32_t* index_p, char** entry_pp, size_t* len_p) {
+  if (!TasmotaGlobal.log_buffer) { return 0; }  // Leave now if there is no buffer available
+  if (TasmotaGlobal.uptime < 3) { return 0; }   // Allow time to setup correct log level
 
   uint32_t index = *index_p;
-  if (!req_loglevel || (index == TasmotaGlobal.log_buffer_pointer)) { return false; }
+  if (!req_loglevel || (index == TasmotaGlobal.log_buffer_pointer)) { return 0; }
 
 #ifdef ESP32
   // this takes the mutex, and will be release when the class is destroyed -
@@ -2600,11 +2692,117 @@ bool GetLog(uint32_t req_loglevel, uint32_t* index_p, char** entry_pp, size_t* l
         (TasmotaGlobal.masterlog_level <= req_loglevel)) {
       *entry_pp = entry_p;
       *len_p = len;
-      return true;
+      return loglevel;
     }
     delay(0);
   } while (index != TasmotaGlobal.log_buffer_pointer);
-  return false;
+  return 0;
+}
+
+bool LogDataJsonPrettyPrint(const char *log_line, uint32_t log_data_len, std::function<void(const char*, uint32_t)> println) {
+  // log_line:
+  // 14:49:36.123 MQTT: stat/wemos5/RESULT = {"POWER":"OFF"}
+  // 14:30:16.749-172/38 MQT: tele/atomlite3/INFO3 = {"Info3":{"RestartReason":"Vbat power on reset","BootCount":74}}
+
+  if (!Settings->mbflag2.json_pretty_print) { return false; }  // [JsonPP] Number of indents
+  char *bch = (char*)memchr(log_line, '{', log_data_len);
+  if (!bch) { return false; }                // No JSON data
+
+  uint32_t pos_brace = bch - log_line;
+  uint32_t cnt_brace = 0;                    // {}
+  uint32_t len_mxtime = strchr(log_line, ' ') - log_line +2;
+  uint32_t pos_value_pair = pos_brace;
+  uint32_t cnt_bracket = 0;                  // []
+  uint32_t cnt_Indent = 0;                   // indent
+  bool quotes = false;                       // ""
+  bool bracket_comma = false;
+  bool pls_print = false;
+  for (uint32_t i = pos_brace; i < log_data_len; i++) {
+    char curchar = log_line[i];
+    char nxtchar = log_line[i +1];
+    cnt_Indent = cnt_brace + cnt_bracket;
+    if (curchar == '{') {
+      cnt_brace++;
+      pls_print = true;
+    }
+    else if (cnt_brace) {
+      if (nxtchar == '}') {
+        pls_print = true;
+      }
+      if (curchar == '}') {
+        cnt_brace--;
+        if (cnt_brace) {
+          if (nxtchar != ',') {
+            pls_print = true;
+            cnt_Indent = cnt_brace + cnt_bracket;
+          }
+        } else {
+          pls_print = true;
+          cnt_Indent = 0;
+        }
+      }
+      else if (curchar == '[') {
+        cnt_bracket++;
+        if (nxtchar == '[') {
+          pls_print = true;
+        }
+      }
+      else if (curchar == ']') {
+        cnt_bracket--;
+        if (nxtchar == ',') {
+          bracket_comma = true;
+        }
+        else {
+          pls_print = true;
+          if ((nxtchar == ']') || (nxtchar == '}')) {
+            cnt_Indent = cnt_brace + cnt_bracket;
+          }
+        }
+      }
+      else if (curchar == '"') {
+        quotes ^= 1;
+      }
+      else if (curchar == ',') {
+        if (!quotes && (!cnt_bracket || bracket_comma)) {
+          bracket_comma = false;
+          pls_print = true;
+        }
+      }
+    }
+
+    if (pls_print) {
+      pls_print = false;
+      uint32_t len_id = (pos_brace == i) ? pos_brace +1 : len_mxtime;
+      uint32_t len_indent = cnt_Indent * Settings->mbflag2.json_pretty_print;
+      uint32_t len_value_pair = (i - pos_value_pair) +1;
+      uint32_t len_full = len_id + len_indent + len_value_pair +1;
+
+      char line[len_full];              // Known max value pair size is 152
+      strlcpy(line, log_line, len_id);  // Repeat mxtime
+      sprintf(line, "%s%*s", line, len_indent, "");  // Add space indent
+      strncat(line, log_line + pos_value_pair, len_value_pair);
+      println(line, strlen(line));      // Callback for output
+      pos_value_pair = i +1;
+    }
+  }
+  return true;
+}
+
+uint32_t HighestLogLevel(void) {
+  uint32_t highest_loglevel = TasmotaGlobal.seriallog_level;
+  if (Settings->seriallog_level > highest_loglevel) { highest_loglevel = Settings->seriallog_level; }
+  if (Settings->mqttlog_level > highest_loglevel) { highest_loglevel = Settings->mqttlog_level; }
+#ifdef USE_WEBSERVER
+  if (Settings->weblog_level > highest_loglevel) { highest_loglevel = Settings->weblog_level; }
+#endif  // USE_WEBSERVER
+#ifdef USE_UFILESYS
+  uint32_t filelog_level = Settings->filelog_level % 10;
+  if (filelog_level > highest_loglevel) { highest_loglevel = filelog_level; }
+#endif  // USE_UFILESYS
+  if (TasmotaGlobal.syslog_level > highest_loglevel) { highest_loglevel = TasmotaGlobal.syslog_level; }
+  if (TasmotaGlobal.templog_level > highest_loglevel) { highest_loglevel = TasmotaGlobal.templog_level; }
+  if (TasmotaGlobal.uptime < 3) { highest_loglevel = LOG_LEVEL_DEBUG_MORE; }  // Log all before setup correct log level
+  return highest_loglevel;
 }
 
 void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_payload = nullptr, const char* log_data_retained = nullptr) {
@@ -2626,12 +2824,16 @@ void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_pa
 #ifdef ESP8266
     snprintf_P(mxtime, sizeof(mxtime), PSTR("%s-%03d"),
       mxtime, ESP_getFreeHeap1024());
-#else
+#ifdef USE_ESP8266_DEBUG_HEAP
+    snprintf_P(mxtime, sizeof(mxtime), PSTR("%s/%02d"),
+      mxtime, ESP_getHeapFragmentation());
+#endif  // USE_ESP8266_DEBUG_HEAP
+#else   // ESP32
     snprintf_P(mxtime, sizeof(mxtime), PSTR("%s-%03d/%02d"),
       mxtime, ESP_getFreeHeap1024(), ESP_getHeapFragmentation());
-#endif
+#endif  // ESP8266 or ESP32
   }
-  strcat(mxtime, " ");
+  strlcat(mxtime, " ", sizeof(mxtime));
 
   char empty[2] = { 0 };
   if (!log_data_payload) { log_data_payload = empty; }
@@ -2639,24 +2841,14 @@ void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_pa
 
   if ((loglevel <= TasmotaGlobal.seriallog_level) &&
       (TasmotaGlobal.masterlog_level <= TasmotaGlobal.seriallog_level)) {
-    TasConsole.printf("%s%s%s%s\r\n", mxtime, log_data, log_data_payload, log_data_retained);
-#ifdef USE_SERIAL_BRIDGE
-    SerialBridgePrintf("%s%s%s%s\r\n", mxtime, log_data, log_data_payload, log_data_retained);
-#endif  // USE_SERIAL_BRIDGE
+    if (!Settings->mbflag2.json_pretty_print || !strchr(log_data_payload, '{')) {
+      TasConsole.printf("%s%s%s%s\r\n", mxtime, log_data, log_data_payload, log_data_retained);
+    }
   }
 
   if (!TasmotaGlobal.log_buffer) { return; }  // Leave now if there is no buffer available
 
-  uint32_t highest_loglevel = Settings->weblog_level;
-  if (Settings->mqttlog_level > highest_loglevel) { highest_loglevel = Settings->mqttlog_level; }
-#ifdef USE_UFILESYS
-  uint32_t filelog_level = Settings->filelog_level % 10;
-  if (filelog_level > highest_loglevel) { highest_loglevel = filelog_level; }
-#endif  // USE_UFILESYS
-  if (TasmotaGlobal.syslog_level > highest_loglevel) { highest_loglevel = TasmotaGlobal.syslog_level; }
-  if (TasmotaGlobal.templog_level > highest_loglevel) { highest_loglevel = TasmotaGlobal.templog_level; }
-  if (TasmotaGlobal.uptime < 3) { highest_loglevel = LOG_LEVEL_DEBUG_MORE; }  // Log all before setup correct log level
-
+  uint32_t highest_loglevel = HighestLogLevel();
   if ((loglevel <= highest_loglevel) &&    // Log only when needed
       (TasmotaGlobal.masterlog_level <= highest_loglevel)) {
     // Delimited, zero-terminated buffer of log lines.
@@ -2667,47 +2859,65 @@ void AddLogData(uint32_t loglevel, const char* log_data, const char* log_data_pa
     uint32_t log_data_len = strlen(log_data) + strlen(log_data_payload) + strlen(log_data_retained);
     if (log_data_len > MAX_LOGSZ) {
       too_long = (char*)malloc(TOPSZ);     // Use heap in favour of stack
+      if (too_long == nullptr) { return; }  // Drop the log without touching the existing buffer.
       snprintf_P(too_long, TOPSZ - 20, PSTR("%s%s"), log_data, log_data_payload);   // 20 = strlen("... 123456 truncated")
-      snprintf_P(too_long, TOPSZ, PSTR("%s... %d truncated"), too_long, log_data_len);
+      size_t prefix_len = strlen(too_long);
+      snprintf_P(too_long + prefix_len, TOPSZ - prefix_len, PSTR("... %d truncated"), log_data_len);
       log_data = too_long;
       log_data_payload = empty;
       log_data_retained = empty;
     }
+    log_data_len = strlen(mxtime) + strlen(log_data) + strlen(log_data_payload) + strlen(log_data_retained);
 
     TasmotaGlobal.log_buffer_pointer &= 0xFF;
     if (!TasmotaGlobal.log_buffer_pointer) {
       TasmotaGlobal.log_buffer_pointer++;  // Index 0 is not allowed as it is the end of char string
     }
     while (TasmotaGlobal.log_buffer_pointer == TasmotaGlobal.log_buffer[0] ||  // If log already holds the next index, remove it
-           strlen(TasmotaGlobal.log_buffer) + strlen(log_data) + strlen(log_data_payload) + strlen(log_data_retained) + strlen(mxtime) + 4 > LOG_BUFFER_SIZE)  // 4 = log_buffer_pointer + '\1' + '\0'
-    {
+           strlen(TasmotaGlobal.log_buffer) + log_data_len +4 > LOG_BUFFER_SIZE) {  // 4 = log_buffer_pointer + '\1' + '\0'
       char* it = TasmotaGlobal.log_buffer;
       it++;                                // Skip log_buffer_pointer
       it += strchrspn(it, '\1');           // Skip log line
       it++;                                // Skip delimiting "\1"
       memmove(TasmotaGlobal.log_buffer, it, LOG_BUFFER_SIZE -(it-TasmotaGlobal.log_buffer));  // Move buffer forward to remove oldest log line
     }
-    snprintf_P(TasmotaGlobal.log_buffer, LOG_BUFFER_SIZE, PSTR("%s%c%c%s%s%s%s\1"),
-      TasmotaGlobal.log_buffer, TasmotaGlobal.log_buffer_pointer++, '0'+loglevel, mxtime, log_data, log_data_payload, log_data_retained);
+    char *log_line = TasmotaGlobal.log_buffer + strlen(TasmotaGlobal.log_buffer);  // Ponter to next entry
+    snprintf_P(log_line, log_data_len +4, PSTR("%c%c%s%s%s%s\1"),
+      TasmotaGlobal.log_buffer_pointer++, '0'+loglevel, mxtime, log_data, log_data_payload, log_data_retained);
     if (too_long) { free(too_long); }
     TasmotaGlobal.log_buffer_pointer &= 0xFF;
     if (!TasmotaGlobal.log_buffer_pointer) {
       TasmotaGlobal.log_buffer_pointer++;  // Index 0 is not allowed as it is the end of char string
     }
+
+    // These calls fail to show initial logging
+    log_line += 2;                         // Skip log_buffer_pointer and loglevel
+    // 14:49:36.123 MQTT: stat/wemos5/RESULT = {"POWER":"OFF"}
+    // 14:30:16.749-172/38 MQT: tele/atomlite3/INFO3 = {"Info3":{"RestartReason":"Vbat power on reset","BootCount":74}}
+
+    if ((loglevel <= TasmotaGlobal.seriallog_level) &&
+        (TasmotaGlobal.masterlog_level <= TasmotaGlobal.seriallog_level)) {
+      LogDataJsonPrettyPrint(log_line, log_data_len, TasConsoleLDJsonPPCb);
+    }
+
+#ifdef USE_SERIAL_BRIDGE
+    if (loglevel <= TasmotaGlobal.seriallog_level) {
+      SerialBridgeWrite(log_line, log_data_len);
+    }
+#endif  // USE_SERIAL_BRIDGE
+#ifdef USE_TELNET
+#ifdef ESP32
+    if (loglevel <= TasmotaGlobal.seriallog_level) {
+      TelnetWrite(log_line, log_data_len);  // This uses too much heap on ESP8266
+    }
+#endif  // ESP32
+#endif  // USE_TELNET
+
   }
 }
 
-uint32_t HighestLogLevel() {
-  uint32_t highest_loglevel = TasmotaGlobal.seriallog_level;
-  if (Settings->weblog_level > highest_loglevel) { highest_loglevel = Settings->weblog_level; }
-  if (Settings->mqttlog_level > highest_loglevel) { highest_loglevel = Settings->mqttlog_level; }
-#ifdef USE_UFILESYS
-  if (Settings->filelog_level > highest_loglevel) { highest_loglevel = Settings->filelog_level; }
-#endif  // USE_UFILESYS
-  if (TasmotaGlobal.syslog_level > highest_loglevel) { highest_loglevel = TasmotaGlobal.syslog_level; }
-  if (TasmotaGlobal.templog_level > highest_loglevel) { highest_loglevel = TasmotaGlobal.templog_level; }
-  if (TasmotaGlobal.uptime < 3) { highest_loglevel = LOG_LEVEL_DEBUG_MORE; }  // Log all before setup correct log level
-  return highest_loglevel;
+void TasConsoleLDJsonPPCb(const char* line, uint32_t len) {
+  TasConsole.println(line);
 }
 
 void AddLog(uint32_t loglevel, PGM_P formatP, ...) {
@@ -2720,8 +2930,8 @@ void AddLog(uint32_t loglevel, PGM_P formatP, ...) {
     return;
   }
 #endif
+  if (!loglevel) return; // loglevel == 0 -> nothing to log
   uint32_t highest_loglevel = HighestLogLevel();
-
   // If no logging is requested then do not access heap to fight fragmentation
   if ((loglevel <= highest_loglevel) && (TasmotaGlobal.masterlog_level <= highest_loglevel)) {
     va_list arg;
@@ -2775,6 +2985,45 @@ String HtmlEscape(const String unescaped) {
 
 String SettingsTextEscaped(uint32_t index) {
   return HtmlEscape(SettingsText(index));
+}
+// Truncate src to max UTF-8 codepoints with optional max visual width.
+// max_codepoints limits codepoints (0 = no limit)
+// max_width limits *approximated* visual width (0 = no limit):
+//    narrow chars (1-2 byte: ASCII, Latin, Cyrillic) approximated to cost 1 width unit
+//    wide chars (3-4 byte: CJK, emoji) approximated to cost 2 width units
+// Multi-byte characters are never split mid-sequence
+// ZWJ sequences and skin tone modifiers are not recognized as single glyphs and may be split
+String Utf8Truncate(const char *src, uint32_t max_codepoints, uint32_t max_width = 0) {
+  if (!src) { return String(); }
+  if (!max_codepoints && !max_width) {
+    return String(src);
+  }
+  size_t slen = strlen(src);
+  size_t bytes = 0;
+  size_t width = 0;
+  size_t chars = 0;
+  while (bytes < slen) {
+    if (max_codepoints && chars >= max_codepoints) { break; }
+    uint8_t lead = (uint8_t)src[bytes];
+    size_t clen = 1;
+    if      (lead >= 0xF0 && lead <= 0xF4) { clen = 4; }   // valid 4-byte lead
+    else if (lead >= 0xE0)                 { clen = 3; }   // 3-byte lead
+    else if (lead >= 0xC2)                 { clen = 2; }   // 2-byte lead (skip overlong 0xC0/0xC1)
+    // else: ASCII or stray continuation byte -> treat as 1 byte
+    if (bytes + clen > slen) { break; }
+    size_t cwidth = (clen >= 3) ? 2 : 1;
+    if (max_width && (width + cwidth > max_width)) { break; }
+    bytes += clen;
+    width += cwidth;
+    chars++;
+  }
+  if (!bytes) {
+    return String();
+  }
+  String result;
+  result.reserve(bytes);
+  result.concat(src, bytes);
+  return result;
 }
 
 String UrlEscape(const char *unescaped) {

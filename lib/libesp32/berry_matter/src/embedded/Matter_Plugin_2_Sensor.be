@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_Sensor.be - implements the behavior for a generic Sensor
+# Matter_Plugin_2_Sensor.be - implements the behavior for a generic Sensor
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -17,6 +17,57 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+#################################################################################
+# Matter 1.4.1 Base Sensor Class
+#################################################################################
+# CLASS: Matter_Plugin_Sensor (Base class for all sensor devices)
+# INHERITS FROM: Matter_Plugin_Device
+#
+# PURPOSE:
+# - Provides common functionality for all Matter sensor implementations
+# - Handles sensor value reading from Tasmota JSON payloads
+# - Manages sensor filtering and value conversion
+# - Supports both physical and virtual sensors
+#
+# SENSOR READING MECHANISM:
+# - Physical sensors: Reads from Tasmota Status 10 (sensor JSON)
+# - Virtual sensors: Receives updates via update_virtual() method
+# - Uses Rule_Matcher for flexible sensor filtering (e.g., "ESP32#Temperature")
+# - Automatic periodic updates every 5 seconds (UPDATE_TIME)
+#
+# DERIVED CLASSES MUST IMPLEMENT:
+# - pre_value(val): Convert raw sensor value to target format
+# - value_changed(): Handle attribute updates when value changes
+# - JSON_NAME: Name of sensor attribute in JSON payloads
+#
+# UNIT CONVERSION SUPPORT:
+# - Temperature: Celsius (C) or Fahrenheit (F) via TempUnit
+# - Pressure: hPa, mmHg, or inHg via PressureUnit
+# - Units read from Tasmota Status 10 response
+#
+# CONFIGURATION:
+# - SCHEMA: "filter", label "Filter", hint "Filter pattern" (Rule-type filter, e.g., "BME280#Temperature")
+# - UPDATE_CMD: "Status 10" - Command to request sensor data
+# - UPDATE_TIME: 5000ms - Sensor reading interval
+#
+# TASMOTA INTEGRATION:
+# - Parses Status 10 JSON response for sensor values
+# - Supports nested JSON paths via Rule_Matcher
+# - Handles multiple sensors of same type via filtering
+# - Extracts unit settings (TempUnit, PressureUnit)
+#
+# EXAMPLES:
+# - Filter: "BME280#Temperature" → Reads Temperature from BME280 sensor
+# - Filter: "DS18B20#Temperature" → Reads from DS18B20 sensor
+# - Filter: "ANALOG#A0" → Reads analog input A0
+# - Filter: "Energy#Power" → Reads power consumption
+#
+# VIRTUAL SENSOR SUPPORT:
+# - Virtual sensors receive updates via Matter bridge
+# - No Tasmota command execution for virtual devices
+# - Values updated directly via update_virtual() method
+#################################################################################
+
 import matter
 
 # Matter plug-in for core behavior
@@ -24,8 +75,10 @@ import matter
 #@ solidify:Matter_Plugin_Sensor,weak
 
 class Matter_Plugin_Sensor : Matter_Plugin_Device
-  static var ARG  = "filter"                        # additional argument name (or empty if none)
-  static var ARG_HINT = "Filter pattern"
+
+  static var SCHEMA = "filter|"                     # arg name
+                      "l:Filter|"                   # label (display name)
+                      "h:Filter pattern"            # hint (type defaults to text)
   static var UPDATE_CMD = "Status 10"               # command to send for updates
   static var UPDATE_TIME = 5000                     # update sensor every 5s
   static var JSON_NAME = ""                         # Name of the sensor attribute in JSON payloads
@@ -49,7 +102,9 @@ class Matter_Plugin_Sensor : Matter_Plugin_Device
   # arguments: (map) the map for all complementary arguments that are plugin specific
   def init(device, endpoint, config)
     super(self).init(device, endpoint, config)
-    device.add_read_sensors_schedule(self.UPDATE_TIME)
+    if !self.BRIDGE
+      device.add_read_sensors_schedule(self.UPDATE_TIME)
+    end
   end
 
   #############################################################
@@ -58,7 +113,7 @@ class Matter_Plugin_Sensor : Matter_Plugin_Device
   # Parse configuration map
   def parse_configuration(config)
     super(self).parse_configuration(config)
-    self.tasmota_sensor_filter = config.find(self.ARG#-'filter'-#)
+    self.tasmota_sensor_filter = config.find('filter')
     if self.tasmota_sensor_filter
       self.tasmota_sensor_matcher = tasmota.Rule_Matcher.parse(self.tasmota_sensor_filter)
     end
@@ -106,9 +161,7 @@ class Matter_Plugin_Sensor : Matter_Plugin_Device
   # For Bridge devices
   #############################################################
   #############################################################
-  # Stub for updating shadow values (local copies of what we published to the Matter gateway)
-  #
-  # TO BE OVERRIDDEN
+  # Update shadow values from Status 10 (local copies of what we published to the Matter gateway)
   def parse_status(data, index)
     if index == 10                               # Status 10
       if data.contains("TempUnit")

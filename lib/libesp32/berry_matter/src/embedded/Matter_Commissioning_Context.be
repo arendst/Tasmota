@@ -88,8 +88,7 @@ class Matter_Commisioning_Context
   #
   # Usage:
   # # StatusReport(GeneralCode: SUCCESS, ProtocolId: SECURE_CHANNEL, ProtocolCode: SESSION_ESTABLISHMENT_SUCCESS)
-  # var raw = send_status_report(0x00, 0x0000, 0x0000)
-  # self.responder.send_response(raw, msg.remote_ip, msg.remote_port, nil)
+  # self.send_status_report(msg, 0x00, 0x0000, 0x0000, false)
   def send_status_report(msg, general_code, protocol_id, protocol_code, reliable)
     # now package the response message
     var resp = msg.build_response(0x40 #-StatusReport-#, reliable)
@@ -147,7 +146,7 @@ class Matter_Commisioning_Context
 
     session.__Msg2 = pbkdfparamresp_raw
 
-    var resp = msg.build_response(0x21 #-PBKDR Response-#, true)
+    var resp = msg.build_response(0x21 #-PBKDFParamResponse-#, true)
     var raw = resp.encode_frame(pbkdfparamresp_raw)
 
     self.responder.send_response_frame(resp)
@@ -171,7 +170,7 @@ class Matter_Commisioning_Context
     # log("MTR: received pA=" + pA.tohex(), 4)
     
     # instanciate SPAKE
-    # for testing purpose, we don't send `w1` to make sure
+    # the verifier does not use w1 (passed as nil), only w0 and L
     var spake = crypto.SPAKE2P_Matter(self.device.commissioning.commissioning_w0, nil, self.device.commissioning.commissioning_L)
 
     # generate `y` nonce (not persisted)
@@ -231,7 +230,7 @@ class Matter_Commisioning_Context
     session.__spake_Ke = spake.Ke
 
     # now package the response message
-    var resp = msg.build_response(0x23 #-pake-2-#, true)  # no reliable flag
+    var resp = msg.build_response(0x23 #-pake-2-#, true)  # reliable message (R flag set)
     var raw = resp.encode_frame(pake2_raw)
 
     # log the fact that a new commissioning is starting
@@ -289,9 +288,11 @@ class Matter_Commisioning_Context
     import crypto
     # Validate Sigma1 Destination ID, p.162
     # traverse all existing fabrics
+#if USE_BERRY_DEBUG
     if tasmota.loglevel(4)
       log("MTR: SEARCHING: destinationId=" + destinationId.tohex(), 4)
     end
+#endif
     for fabric : self.device.sessions.fabrics
       if fabric.noc == nil || fabric.fabric_id == nil || fabric.device_id == nil     continue end
       # compute candidateDestinationId, Section 4.13.2.4.1, "Destination Identifier"
@@ -302,9 +303,11 @@ class Matter_Commisioning_Context
       var h = crypto.HMAC_SHA256(key)
       h.update(destinationMessage)
       var candidateDestinationId = h.out()
+#if USE_BERRY_DEBUG
       if tasmota.loglevel(4)
         log("MTR: SIGMA1: candidateDestinationId=" + candidateDestinationId.tohex(), 4)
       end
+#endif
       if candidateDestinationId == destinationId
         return fabric
       end
@@ -335,7 +338,7 @@ class Matter_Commisioning_Context
     # find session
     var is_resumption = (sigma1.resumptionID != nil && sigma1.initiatorResumeMIC != nil)
 
-    # Check that it's a resumption
+    # find the session that matches the resumption id, if any
     var session_resumption
     if is_resumption
       session_resumption = self.device.sessions.find_session_by_resumption_id(sigma1.resumptionID)
@@ -490,10 +493,10 @@ class Matter_Commisioning_Context
       # log("MTR: * shared_secret  = " + session.shared_secret.tohex(), 4)
 
       var sigma2_tbsdata = matter.TLV.Matter_TLV_struct()
-      sigma2_tbsdata.add_TLV(1, matter.TLV.B2, fabric.get_noc())
-      sigma2_tbsdata.add_TLV(2, matter.TLV.B2, fabric.get_icac())
-      sigma2_tbsdata.add_TLV(3, matter.TLV.B2, session.__responder_pub)
-      sigma2_tbsdata.add_TLV(4, matter.TLV.B2, sigma1.initiatorEphPubKey)
+      sigma2_tbsdata.add_TLV(1, 0x11 #-matter.TLV.B2-#, fabric.get_noc())
+      sigma2_tbsdata.add_TLV(2, 0x11 #-matter.TLV.B2-#, fabric.get_icac())
+      sigma2_tbsdata.add_TLV(3, 0x11 #-matter.TLV.B2-#, session.__responder_pub)
+      sigma2_tbsdata.add_TLV(4, 0x11 #-matter.TLV.B2-#, sigma1.initiatorEphPubKey)
 
       var TBSData2Signature = crypto.EC_P256().ecdsa_sign_sha256(fabric.get_pk(), sigma2_tbsdata.tlv2raw())
       # log("****************************************", 4)
@@ -502,10 +505,10 @@ class Matter_Commisioning_Context
       # log("MTR: * TBSData2Signature  = " + TBSData2Signature.tohex(), 4)
 
       var sigma2_tbedata = matter.TLV.Matter_TLV_struct()
-      sigma2_tbedata.add_TLV(1, matter.TLV.B2, fabric.get_noc())
-      sigma2_tbedata.add_TLV(2, matter.TLV.B2, fabric.get_icac())
-      sigma2_tbedata.add_TLV(3, matter.TLV.B2, TBSData2Signature)
-      sigma2_tbedata.add_TLV(4, matter.TLV.B2, session.resumption_id)
+      sigma2_tbedata.add_TLV(1, 0x11 #-matter.TLV.B2-#, fabric.get_noc())
+      sigma2_tbedata.add_TLV(2, 0x11 #-matter.TLV.B2-#, fabric.get_icac())
+      sigma2_tbedata.add_TLV(3, 0x11 #-matter.TLV.B2-#, TBSData2Signature)
+      sigma2_tbedata.add_TLV(4, 0x11 #-matter.TLV.B2-#, session.resumption_id)
 
       # compute TranscriptHash = Crypto_Hash(message = Msg1)
       # log("****************************************", 4)
@@ -526,7 +529,6 @@ class Matter_Commisioning_Context
 
       var sigma2_tbedata_raw = sigma2_tbedata.tlv2raw()
       # log("MTR: * TBEData2Raw   = " + sigma2_tbedata_raw.tohex(), 4)
-      # // `AES_CCM.init(secret_key:bytes(16 or 32), iv:bytes(7..13), aad:bytes(), data_len:int, tag_len:int) -> instance`
 
       var aes = crypto.AES_CCM(s2k, bytes().fromstring(self.TBEData2_Nonce), bytes(), size(sigma2_tbedata_raw), 16)
       var TBEData2Encrypted = aes.encrypt(sigma2_tbedata_raw) + aes.tag()
@@ -544,7 +546,7 @@ class Matter_Commisioning_Context
       # log("MTR: sigma2_raw: " + sigma2_raw.tohex(), 4)
   
       # now package the response message
-      var resp = msg.build_response(0x31 #-sigma-2-#, true)  # no reliable flag
+      var resp = msg.build_response(0x31 #-sigma-2-#, true)  # reliable message (R flag set)
       var raw = resp.encode_frame(sigma2_raw)
   
       # log the fact that a new connection is starting
@@ -621,11 +623,23 @@ class Matter_Commisioning_Context
     if type(initiatorFabricId) == 'int'   session.peer_node_id = int64.fromu32(initiatorFabricId).tobytes() else session.peer_node_id = initiatorFabricId.tobytes() end
     # log("MTR: initiatorFabricId="+str(session.peer_node_id), 4)
 
+    # Validate that the Fabric ID in the initiator's NOC matches the session's fabric (§4.12)
+    var noc_fabric_id = initiatorNOCListDN.findsubval(21)
+    if noc_fabric_id != nil && session._fabric && session._fabric.fabric_id
+      var noc_fabric_bytes = (type(noc_fabric_id) == 'int') ? int64.fromu32(noc_fabric_id).tobytes() : noc_fabric_id.tobytes()
+      if noc_fabric_bytes != session._fabric.fabric_id
+        log(f"MTR: Sigma3 Fabric ID mismatch: NOC={noc_fabric_bytes.tohex()} fabric={session._fabric.fabric_id.tohex()}", 3)
+        log("MTR: StatusReport(General Code: FAILURE, ProtocolId: SECURE_CHANNEL, ProtocolCode: INVALID_PARAMETER)", 2)
+        self.send_status_report(msg, 0x01, 0x0000, 0x0002, false)
+        return false
+      end
+    end
+
     var sigma3_tbs = matter.TLV.Matter_TLV_struct()
-    sigma3_tbs.add_TLV(1, matter.TLV.B1, initiatorNOC)
-    sigma3_tbs.add_TLV(2, matter.TLV.B1, initiatorICAC)
-    sigma3_tbs.add_TLV(3, matter.TLV.B1, session.__initiator_pub)
-    sigma3_tbs.add_TLV(4, matter.TLV.B1, session.__responder_pub)
+    sigma3_tbs.add_TLV(1, 0x10 #-matter.TLV.B1-#, initiatorNOC)
+    sigma3_tbs.add_TLV(2, 0x10 #-matter.TLV.B1-#, initiatorICAC)
+    sigma3_tbs.add_TLV(3, 0x10 #-matter.TLV.B1-#, session.__initiator_pub)
+    sigma3_tbs.add_TLV(4, 0x10 #-matter.TLV.B1-#, session.__responder_pub)
     # log("MTR: * sigma3_tbs    = " + str(sigma3_tbs), 4)
     var sigma3_tbs_raw = sigma3_tbs.tlv2raw()
     # log("MTR: * sigma3_tbs_raw= " + sigma3_tbs_raw.tohex(), 4)
@@ -639,14 +653,11 @@ class Matter_Commisioning_Context
 
     if !sigma3_tbs_valid
       log("MTR: sigma3_tbs does not have a valid signature", 2)
-      log("MTR: ******************* Invalid signature, trying anyways", 2)
-      # log("MTR: StatusReport(General Code: FAILURE, ProtocolId: SECURE_CHANNEL, ProtocolCode: INVALID_PARAMETER)", 2)
-      # self.send_status_report(msg, 0x01, 0x0000, 0x0002, false)
-      # return false
-    else
-      # All good, compute new keys
-      log("MTR: Sigma3 verified, computing new keys", 3)
+      log("MTR: StatusReport(General Code: FAILURE, ProtocolId: SECURE_CHANNEL, ProtocolCode: INVALID_PARAMETER)", 2)
+      self.send_status_report(msg, 0x01, 0x0000, 0x0002, false)
+      return false
     end
+    log("MTR: Sigma3 verified, computing new keys", 3)
 
     TranscriptHash = crypto.SHA256().update(session.__Msg1).update(session.__Msg2).update(sigma3.Msg3).out()
     # log("MTR: * __Msg1            = " + session.__Msg1.tohex(), 4)
@@ -694,7 +705,7 @@ class Matter_Commisioning_Context
   end
 
   #############################################################
-  # placeholder, nothing to run for now
+  # Log a received StatusReport. The message is not acked explicitly.
   def parse_StatusReport(msg)
     var session = msg.session
     var status_msg = msg.raw[msg.app_payload_idx..].tohex()

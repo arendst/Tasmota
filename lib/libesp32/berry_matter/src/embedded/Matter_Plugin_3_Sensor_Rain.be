@@ -17,6 +17,90 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+#################################################################################
+# Matter 1.4.1 Device Specification - Rain Sensor (0x0044)
+#################################################################################
+# Device Type: Rain Sensor (0x0044)
+# Device Type Revision: 2 (Matter 1.6.1 Device Library)
+# Class: Simple | Scope: Endpoint
+#
+# CLUSTERS (Server):
+# - 0x0045: Boolean State (M) - Rain detection state
+# - 0x0080: Boolean State Configuration (O) - Alarm configuration
+# - 0x0003: Identify (M) - Device identification
+# - 0x001D: Descriptor (M) - Inherited from base class
+#
+# BOOLEAN STATE SEMANTICS:
+# - true: Rain detected
+# - false: No rain
+#
+# ELEMENT OVERRIDES (Matter 1.6.1):
+# - Boolean State: ChangeEvent feature (CHGEVENT) is mandatory
+# - Boolean State: StateChange event is mandatory
+#
+# NOTES:
+# - Binary sensor for rain detection
+# - Typically uses capacitive or resistive rain detection
+# - Fast response time for weather monitoring
+# - Inherits from Matter_Plugin_Sensor_Boolean base class
+#################################################################################
+
+#################################################################################
+# Matter 1.4.1 Boolean State Cluster (0x0045) - Rain Sensor Usage
+#################################################################################
+# Cluster Revision: 3 (Matter 1.6.1)
+# Role: Application | Scope: Endpoint
+#
+# FEATURES:
+# Bit | Code     | Feature     | Conf
+# ----|----------|-------------|-----------------------
+# 0   | CHGEVENT | ChangeEvent | M (overridden from O)
+#
+# ATTRIBUTES:
+# ID     | Name       | Type | Constraint | Quality | Default | Access | Conf
+# -------|------------|------|------------|---------|---------|--------|-----
+# 0x0000 | StateValue | bool | all        | P       | -       | R V    | M
+#
+# Quality Flags:
+# - P: Periodic reporting (changes reported automatically)
+#
+# Access Control:
+# - R: Read
+# - V: View privilege required
+#
+# EVENTS:
+# ID   | Name        | Priority | Access | Conf
+# -----|-------------|----------|--------|-----
+# 0x00 | StateChange | INFO     | V      | M (CHGEVENT)
+#
+# StateChange Event Fields:
+# - StateValue: bool - New state value
+#
+# STATE VALUE SEMANTICS FOR RAIN SENSOR:
+# - true (1): Rain detected - precipitation is occurring
+# - false (0): No rain - dry conditions
+#
+# TASMOTA IMPLEMENTATION:
+# - Reads from Tasmota Switch<x> input (Status 10)
+# - Switch ON = Rain detected (true)
+# - Switch OFF = No rain (false)
+# - Update interval: 750ms for responsive detection
+# - StateChange event published on every StateValue change
+# - FeatureMap 0x0045 = 0x01 (CHGEVENT), EventList 0x0045 = [0x00]
+# - Boolean State behavior is shared in Matter_Plugin_Sensor_Boolean (CHGEVENT = true)
+#
+# TYPICAL APPLICATIONS:
+# - Weather stations
+# - Automatic window/skylight control
+# - Irrigation system control
+# - Outdoor equipment protection
+# - Smart home automation triggers
+#
+# CONFIGURATION:
+# - ARG: "switch" - Tasmota Switch number (1-based)
+# - Example: switch=1 uses Switch1 input
+#################################################################################
+
 import matter
 
 # Matter plug-in for core behavior
@@ -28,45 +112,17 @@ class Matter_Plugin_Sensor_Rain : Matter_Plugin_Sensor_Boolean
   static var DISPLAY_NAME = "Rain"             # display name of the plug-in
   # static var ARG  = "switch"                        # additional argument name (or empty if none)
   # static var ARG_HINT = "Switch<x> number"
-  # static var ARG_TYPE = / x -> int(x)               # function to convert argument to the right type
   # static var UPDATE_TIME = 750                      # update every 750ms
   static var JSON_NAME = "Rain"                # Name of the sensor attribute in JSON payloads
   static var UPDATE_COMMANDS = matter.UC_LIST(_class, "Rain")
   static var CLUSTERS  = matter.consolidate_clusters(_class, {
     0x0045: [0],                                    # Boolean State p.70 - no writable
   })
-  # MATTER_WATER_LEAK_DETECTOR_DEVICE_TYPE_ID 0x0043
-  static var TYPES = { 0x0044: 1 }                  # Rain Sensor, rev 1
+  static var TYPES = { 0x0044: 2 }                  # Rain Sensor, rev 2 (Matter 1.6.1)
+  static var CHGEVENT = true                        # Boolean State ChangeEvent: StateChange event (Matter 1.6.1)
 
   # var tasmota_switch_index                          # Switch number in Tasmota (one based)
   # var shadow_bool_value
-
-  #############################################################
-  # value_updated
-  #
-  # This is triggered when a new value is changed, for subscription
-  # This method is meant to be overloaded and maximize shared code
-  def value_updated()
-    self.attribute_updated(0x0045, 0x0000)
-  end
-
-  #############################################################
-  # read an attribute
-  #
-  def read_attribute(session, ctx, tlv_solo)
-    var TLV = matter.TLV
-    var cluster = ctx.cluster
-    var attribute = ctx.attribute
-
-    # ====================================================================================================
-    if   cluster == 0x0045              # ========== Boolean State ==========
-      if   attribute == 0x0000          #  ---------- StateValue / bool ----------
-        return tlv_solo.set(TLV.BOOL, self.shadow_bool_value)
-      end
-
-    end
-    return super(self).read_attribute(session, ctx, tlv_solo)
-  end
 
   #############################################################
   # For Bridge devices
@@ -79,16 +135,6 @@ class Matter_Plugin_Sensor_Rain : Matter_Plugin_Sensor_Boolean
     import webserver
     self.web_values_prefix()        # display '| ' and name if present
     webserver.content_send(format("Rain%i %s", self.tasmota_switch_index, self.web_value_onoff(self.shadow_bool_value)))
-  end
-
-  # Show prefix before web value
-  def web_values_prefix()
-    import webserver
-    var name = self.get_name()
-    if !name
-      name = "Switch" + str(self.tasmota_switch_index)
-    end
-    webserver.content_send(format(self.PREFIX, name ? webserver.html_escape(name) : ""))
   end
   #############################################################
   #############################################################

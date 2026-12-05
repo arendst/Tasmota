@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_Bridge_Light3.be - implements the behavior for a remote generic Lighting (RGB) via HTTP
+# Matter_Plugin_8_Bridge_Light3.be - implements the behavior for a remote generic Lighting (RGB) via HTTP
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -17,6 +17,17 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+#################################################################################
+# Matter 1.4.1 Bridge Variant - Extended Color Light via HTTP
+#################################################################################
+# INHERITS FROM: Matter_Plugin_Light3 (Matter_Plugin_4_Light3.be)
+# VARIANT TYPE: Bridge (Remote HTTP Device)
+# DEVICE TYPE: Extended Color Light (0x010D) - See base class
+# CLUSTERS: On/Off + Level Control + Color Control (HS) - See Matter_Plugin_4_Light3.be
+# TYPE: "http_light3" | UPDATE_TIME: 3000ms
+# See base class for complete Matter 1.4.1 cluster specifications
+#################################################################################
+
 import matter
 
 # Matter plug-in for core behavior
@@ -27,9 +38,11 @@ class Matter_Plugin_Bridge_Light3 : Matter_Plugin_Light3
   static var BRIDGE = true
   static var TYPE = "http_light3"                   # name of the plug-in in json
   # static var DISPLAY_NAME = "Light 3 RGB"         # display name of the plug-in
-  static var ARG  = "relay"                         # additional argument name (or empty if none)
-  static var ARG_HINT = "Relay<x> number"
-  static var ARG_TYPE = / x -> int(x)               # function to convert argument to the right type
+
+  static var SCHEMA = "relay|"                      # arg name
+                      "l:Relay number|"             # label (display name)
+                      "t:i|"                        # type: int
+                      "h:Relay<x> number"           # hint
   static var UPDATE_TIME = 3000                     # update every 3s
 end
 matter.Plugin_Bridge_Light3 = Matter_Plugin_Bridge_Light3

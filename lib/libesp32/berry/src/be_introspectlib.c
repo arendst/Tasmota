@@ -131,7 +131,21 @@ static int m_toptr(bvm *vm)
             be_pushcomptr(vm, (void*) (intptr_t) var_toint(v));
             be_return(vm);
         } else {
-            be_raise(vm, "value_error", "unsupported for this type");
+            be_raise(vm, "value_error", "unsupported for this type"); /* LCOV_EXCL_LINE - noreturn via longjmp, gcov can't track execution */
+        }
+    }
+    be_return_nil(vm);
+}
+
+static int m_solidified(bvm *vm)
+{
+    int top = be_top(vm);
+    if (top >= 1) {
+        bvalue *v = be_indexof(vm, 1);
+        if (var_basetype(v) >= BE_FUNCTION || var_type(v) == BE_COMPTR) {
+            bbool isconst = gc_isconst((bgcobject*)var_toobj(v));
+            be_pushbool(vm, isconst);
+            be_return(vm);
         }
     }
     be_return_nil(vm);
@@ -153,7 +167,7 @@ static int m_fromptr(bvm *vm)
                 bvalue *top = be_incrtop(vm);
                 var_setobj(top, ptr->type, ptr);
             } else {
-                be_raise(vm, "value_error", "unsupported for this type");
+                be_raise(vm, "value_error", "unsupported for this type"); /* LCOV_EXCL_LINE - noreturn via longjmp, gcov can't track execution */
             }
             be_return(vm);
         }
@@ -168,7 +182,11 @@ static int m_getmodule(bvm *vm)
     if (top >= 1) {
         bvalue *v = be_indexof(vm, 1);
         if (var_isstr(v)) {
-            int ret = be_module_load(vm, var_tostr(v));
+            bbool no_cache = bfalse;
+            if (top >= 2) {
+                no_cache = be_tobool(vm, 2);
+            }
+            int ret = be_module_load_nocache(vm, var_tostr(v), no_cache);
             if (ret == BE_OK) {
                 be_return(vm);
             }
@@ -245,6 +263,7 @@ be_native_module_attr_table(introspect) {
 
     be_native_module_function("toptr", m_toptr),
     be_native_module_function("fromptr", m_fromptr),
+    be_native_module_function("solidified", m_solidified),
 
     be_native_module_function("name", m_name),
 
@@ -266,6 +285,7 @@ module introspect (scope: global, depend: BE_USE_INTROSPECT_MODULE) {
 
     toptr, func(m_toptr)
     fromptr, func(m_fromptr)
+    solidified, func(m_solidified)
 
     name, func(m_name)
 

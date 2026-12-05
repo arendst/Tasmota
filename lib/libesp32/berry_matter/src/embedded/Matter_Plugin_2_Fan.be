@@ -17,6 +17,115 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+#################################################################################
+# Matter 1.4.1 Device Specification - Fan (0x002B)
+#################################################################################
+# Device Type: Fan (0x002B)
+# Device Type Revision: 3 (Matter 1.4.1 Device Library)
+# Class: Simple | Scope: Endpoint
+#
+# CLUSTERS (Server):
+# - 0x0202: Fan Control (M) - Fan speed and mode control
+# - 0x0003: Identify (M) - Device identification
+# - 0x0004: Groups (M) - Group management
+# - 0x0062: Scenes Management (P) - Scene control (PROVISIONAL)
+# - 0x001D: Descriptor (M) - Inherited from base class
+#
+# NOTES:
+# - Controls fan speed with multiple modes (Off, Low, Medium, High)
+# - Supports percentage-based speed control (0-100%)
+# - Automatic mode conversion between discrete modes and percentage
+# - Typical applications: ceiling fans, ventilation fans, HVAC fans
+#################################################################################
+
+#################################################################################
+# Matter 1.4.1 Fan Control Cluster (0x0202)
+#################################################################################
+# Cluster Revision: 4 (Matter 1.4.1)
+# Role: Application | Scope: Endpoint
+#
+# FEATURES:
+# - Bit 0 (SPD): MultiSpeed - Multi-speed control (O)
+# - Bit 1 (AUT): Auto - Auto mode (O)
+# - Bit 2 (RCK): Rocking - Rocking/oscillation (O)
+# - Bit 3 (WND): Wind - Wind modes (O)
+# - Bit 4 (STEP): Step - Step command (O)
+# - Bit 5 (DIR): AirflowDirection - Airflow direction control (O)
+# - Tasmota FeatureMap: 0 (no optional feature, Auto is not supported)
+#
+# DATA TYPES:
+# - FanModeEnum(enum8):
+#   * 0: Off
+#   * 1: Low
+#   * 2: Medium
+#   * 3: High
+#   * 4: On (deprecated)
+#   * 5: Auto
+#   * 6: Smart (deprecated)
+# - FanModeSequenceEnum(enum8):
+#   * 0: Off/Low/Med/High
+#   * 1: Off/Low/High
+#   * 2: Off/Low/Med/High/Auto
+#   * 3: Off/Low/High/Auto
+#   * 4: Off/High/Auto
+#   * 5: Off/High
+#
+# ATTRIBUTES (spec; implemented: 0x0000-0x0003 only):
+# ID     | Name            | Type           | Constraint | Quality | Default | Access | Conf
+# -------|-----------------|----------------|------------|---------|---------|--------|-----
+# 0x0000 | FanMode         | FanModeEnum    | desc       | N       | 0       | RW VO  | M
+# 0x0001 | FanModeSequence | FanMode-       | desc       | F       | 2       | R V    | M
+#        |                 | SequenceEnum   |            |         |         |        |
+# 0x0002 | PercentSetting  | percent        | all        | X,N     | 0       | RW VO  | M
+# 0x0003 | PercentCurrent  | percent        | all        | P       | 0       | R V    | M
+# 0x0004 | SpeedMax        | uint8          | 1-100      | F       | 1       | R V    | SPD
+# 0x0005 | SpeedSetting    | uint8          | 0-SpeedMax | X,N     | 0       | RW VO  | SPD
+# 0x0006 | SpeedCurrent    | uint8          | 0-SpeedMax | P       | 0       | R V    | SPD
+#
+# Quality Flags:
+# - N: Non-volatile (persists across reboots)
+# - P: Periodic reporting (changes reported automatically)
+# - X: Nullable (null = unknown/invalid)
+# - F: Fixed (cannot be changed)
+#
+# Access Control:
+# - R: Read, W: Write
+# - V: View privilege, O: Operate privilege
+#
+# COMMANDS (spec; implemented: none; Step is not implemented):
+# ID   | Name | Dir  | Response | Access | Conf
+# -----|------|------|----------|--------|-----
+# 0x00 | Step | C→S  | Y        | O      | STEP
+#
+# Step Command: {Direction:StepDirectionEnum, Wrap:bool(O), LowestOff:bool(O)}
+#
+# TASMOTA IMPLEMENTATION:
+# - FanMode: 0=Off, 1=Low, 2=Medium, 3=High
+# - PercentSetting: 0-100% speed control
+# - Automatic conversion between mode and percentage:
+#   * Mode 0 (Off) → 0%
+#   * Mode 1 (Low) → ~33%
+#   * Mode 2 (Medium) → ~67%
+#   * Mode 3 (High) → 100%
+# - FanModeSequence: 0 (Off/Low/Med/High), the Auto sequences require the AUT feature
+# - Write FanMode: On (4) and Smart (6) are deprecated and set High,
+#   Auto (5) and out of range values are rejected with CONSTRAINT_ERROR
+# - Commands published: FanMode, FanSpeed (0-100), FanSpeed255 (0-255)
+#
+# MODE/SPEED SYNCHRONIZATION:
+# - Changing FanMode updates PercentSetting automatically
+# - Changing PercentSetting updates FanMode automatically
+# - 0% always sets mode to Off
+# - 1-100% maps to Low/Medium/High based on percentage
+#
+# EXAMPLES:
+# - Set to Off: FanMode=0 → PercentSetting=0
+# - Set to Low: FanMode=1 → PercentSetting=33
+# - Set to Medium: FanMode=2 → PercentSetting=67
+# - Set to High: FanMode=3 → PercentSetting=100
+# - Set to 50%: PercentSetting=50 → FanMode=2 (Medium)
+#################################################################################
+
 import matter
 
 # Matter plug-in for core behavior
@@ -26,16 +135,16 @@ import matter
 class Matter_Plugin_Fan : Matter_Plugin_Device
   static var TYPE = "fan"                           # name of the plug-in in json
   static var DISPLAY_NAME = "Fan"                   # display name of the plug-in
-  # static var ARG  = ""                              # additional argument name (or empty if none)
+  # static var ARG  = ""                            # no additional argument (inherited from superclass)
   static var CLUSTERS  = matter.consolidate_clusters(_class, {
     # 0x001D: inherited                             # Descriptor Cluster 9.5 p.453
     # 0x0003: inherited                             # Identify 1.2 p.16
     # 0x0004: inherited                             # Groups 1.3 p.21
-    # 0x0005: inherited                             # Scenes 1.4 p.30 - no writable
-    0x0202: [0,1,2,3],                              # Fan
+    # 0x0062: inherited                             # Scenes Management 1.4 (PROVISIONAL) - replaces 0x0005
+    0x0202: [0,1,2,3],                              # Fan Control
   })
   static var UPDATE_COMMANDS = matter.UC_LIST(_class, "FanMode", "FanSpeed", "FanSpeed255")
-  static var TYPES = { 0x002B: 2 }                  # Fan
+  static var TYPES = { 0x002B: 3 }                  # Fan - Matter 1.4.1 Device Library Rev 3
 
   # Inherited
   # var device                                        # reference to the `device` global object
@@ -51,9 +160,9 @@ class Matter_Plugin_Fan : Matter_Plugin_Device
   #     1: Low
   #     2: Medium
   #     3: High
-  #     4: On -- deprecated
-  #     5: Auto -- not declared as supported
-  #     6: Smart -- deprecated
+  #     4: On -- deprecated, set to High
+  #     5: Auto -- not supported (AUT feature not declared), set to High by `set_fan_mode()`
+  #     6: Smart -- deprecated, set to High since Auto is not supported
 
   #############################################################
   # Constructor
@@ -76,7 +185,7 @@ class Matter_Plugin_Fan : Matter_Plugin_Device
       var new_speed_pct = self.shadow_fan_speed_pct
       if self.shadow_fan_mode == 0            # set to Off, we need to adjust speed to 0 (4.4.6.1.1)
         new_speed_pct = 0
-      elif self.shadow_fan_mode > 3           # Auto mode or unsupported modes, since we don't support AUTO, set speed to max
+      elif self.shadow_fan_mode > 3           # On, Auto, Smart or unsupported modes: Auto is not supported, set to High
         self.shadow_fan_mode = 3              # HIGH
         new_speed_pct = 100
       else                                    # set to value
@@ -117,7 +226,6 @@ class Matter_Plugin_Fan : Matter_Plugin_Device
   # read an attribute
   #
   def read_attribute(session, ctx, tlv_solo)
-    var TLV = matter.TLV
     var cluster = ctx.cluster
     var attribute = ctx.attribute
 
@@ -125,13 +233,13 @@ class Matter_Plugin_Fan : Matter_Plugin_Device
     if   cluster == 0x0202              # ========== Fan ==========
       self.update_shadow_lazy()
       if   attribute == 0x0000          #  ---------- FanMode / enum8 ----------
-        return tlv_solo.set(TLV.U1, self.shadow_fan_mode)
+        return tlv_solo.set(0x06 #-TLV.U4-#, self.shadow_fan_mode)
       elif attribute == 0x0001          #  ---------- FanModeSequence / enum8 ----------
-        return tlv_solo.set(TLV.U1, 2)  # Off/Low/Med/High/Auto
-      elif attribute == 0x0002          #  ---------- PercentSetting / enum8 ----------
-        return tlv_solo.set(TLV.U1, self.shadow_fan_speed_pct)
-      elif attribute == 0x0003          #  ---------- PercentSetting / enum8 ----------
-        return tlv_solo.set(TLV.U1, self.shadow_fan_speed_pct)
+        return tlv_solo.set(0x06 #-TLV.U4-#, 0)  # Off/Low/Med/High (no Auto)
+      elif attribute == 0x0002          #  ---------- PercentSetting / percent ----------
+        return tlv_solo.set(0x06 #-TLV.U4-#, self.shadow_fan_speed_pct)
+      elif attribute == 0x0003          #  ---------- PercentCurrent / percent ----------
+        return tlv_solo.set(0x06 #-TLV.U4-#, self.shadow_fan_speed_pct)
       end
 
     end
@@ -154,21 +262,23 @@ class Matter_Plugin_Fan : Matter_Plugin_Device
     if   cluster == 0x0202              # ========== Fan ==========
       self.update_shadow_lazy()
       if   attribute == 0x0000          #  ---------- FanMode / enum8 ----------
-        if type(write_data) == 'int'
+        # accept Off/Low/Medium/High, and deprecated On (4) and Smart (6) that set High
+        # Auto (5) is not in FanModeSequence 0 since the AUT feature is not declared
+        if type(write_data) == 'int' && write_data >= 0 && write_data <= 6 && write_data != 5
           self.set_fan_mode(write_data)
           self.publish_command('FanMode', self.shadow_fan_mode, 'FanSpeed', self.shadow_fan_speed_pct, 'FanSpeed255', tasmota.scale_uint(self.shadow_fan_speed_pct, 0, 100, 0, 255))
           return true
         else
-          ctx.status = matter.CONSTRAINT_ERROR
+          ctx.status = 0x87 #-matter.CONSTRAINT_ERROR-#
           return false
         end
-      elif attribute == 0x0002          #  ---------- PercentSetting / enum8 ----------
+      elif attribute == 0x0002          #  ---------- PercentSetting / percent ----------
         if type(write_data) == 'int'
           self.set_fan_speed_pct(write_data)
           self.publish_command('FanMode', self.shadow_fan_mode, 'FanSpeed', self.shadow_fan_speed_pct, 'FanSpeed255', tasmota.scale_uint(self.shadow_fan_speed_pct, 0, 100, 0, 255))
           return true
         else
-          ctx.status = matter.CONSTRAINT_ERROR
+          ctx.status = 0x87 #-matter.CONSTRAINT_ERROR-#
           return false
         end
       end

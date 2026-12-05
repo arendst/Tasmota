@@ -37,6 +37,7 @@
 #define XM_NAK     0x15
 #define XM_CAN     0x18
 #define XM_SUB     0x1a
+#define XM_TIMEOUT (-1)   // sentinel returned by XModemWaitACK() and ZigbeeUploadFlashRead() on error
 
 enum ZbUploadSteps { ZBU_IDLE, ZBU_INIT,
                      ZBU_SOFTWARE_RESET, ZBU_SOFTWARE_SEND, ZBU_HARDWARE_RESET, ZBU_PROMPT,
@@ -65,10 +66,10 @@ uint32_t ZigbeeUploadAvailable(void) {
   return available;
 }
 
-char ZigbeeUploadFlashRead(void) {
+int16_t ZigbeeUploadFlashRead(void) {
   if (nullptr == ZbUpload.buffer) {
     if (!(ZbUpload.buffer = (char *)malloc(SPI_FLASH_SEC_SIZE))) {
-      return -1;  // Not enough (memory) space
+      return XM_TIMEOUT;  // Not enough (memory) space
     }
   }
 
@@ -80,7 +81,7 @@ char ZigbeeUploadFlashRead(void) {
     // AddLog(LOG_LEVEL_DEBUG, "= sector %d %*_H", ZbUpload.sector_counter, 256, ZbUpload.buffer);
   }
 
-  char data = ZbUpload.buffer[index];
+  int16_t data = (uint8_t)ZbUpload.buffer[index];
   ZbUpload.byte_counter++;
 
   if (ZbUpload.byte_counter > ZbUpload.ota_size) {
@@ -139,16 +140,16 @@ void XModemOutputByte(uint8_t out_char) {
 }
 
 // Wait for the remote to acknowledge or cancel.
-// Returns the received char if no timeout occured or a CAN was received. In this cases, it returns -1.
-char XModemWaitACK(void)
+// Returns the received char, or XM_TIMEOUT (-1) on timeout, or XM_CAN if cancelled.
+int16_t XModemWaitACK(void)
 {
-  char in_char;
+  int16_t in_char;
   do {
-    uint8_t i = 0;
+    int i = 0;
     while (!ZigbeeSerial->available()) {
       delayMicroseconds(100);
       i++;
-      if (i > 4000) { return -1; }
+      if (i > 4000) { return XM_TIMEOUT; }
     }
     in_char = ZigbeeSerial->read();
 
@@ -166,7 +167,7 @@ bool XModemSendPacket(uint32_t packet_no) {
 
   // Sending a packet will be retried
   uint32_t retries = 0;
-  char in_char;
+  int16_t in_char;
   do {
     // Seek to start of current data block,
     // will advance through the file as block will be acked..
@@ -185,6 +186,7 @@ bool XModemSendPacket(uint32_t packet_no) {
     ZigbeeSerial->write(~packet_num);
     for (uint32_t i = 0; i < XMODEM_PACKET_SIZE; i++) {
       in_char = ZigbeeUploadFlashRead();
+      if (XM_TIMEOUT == in_char) { return false; }  // malloc failure
       XModemOutputByte(in_char);
     }
     // Send out checksum, either CRC-16 CCITT or classical inverse of sum of bytes.
@@ -247,7 +249,7 @@ bool ZigbeeUploadBootloaderPrompt(void) {
     // 3. ebl info[cr][lf]
     // BL >
 
-    if (((uint8_t)bootloader_byte >=0) && (buf_len < sizeof(serial_buffer) -2)) {
+    if ((bootloader_byte >= 0) && (buf_len < sizeof(serial_buffer) -2)) {
       serial_buffer[buf_len++] = bootloader_byte;
     }
 
@@ -277,8 +279,17 @@ bool ZigbeeUploadBootloaderPrompt(void) {
 }
 
 bool ZigbeeUploadXmodem(void) {
+  if (ZBU_IDLE == ZbUpload.ota_step) { return false; }   // *** Upload disabled
+
+  if (nullptr == ZigbeeSerial) {                         // Zigbee serial not initialized (wrong GPIO configuration)
+    AddLog(LOG_LEVEL_ERROR, PSTR("XMD: No Zigbee serial, upload aborted"));
+    ZbUpload.state = ZBU_ERROR;                          // Tell the web page the transfer failed
+    ZbUpload.ota_step = ZBU_IDLE;                        // Do not retry on every loop iteration
+    return true;
+  }
+
   switch (ZbUpload.ota_step) {
-    case ZBU_IDLE: {                     // *** Upload disabled
+    case ZBU_IDLE: {                     // *** Upload disabled (already handled above)
       return false;
     }
 #ifdef ZIGBEE_BOOTLOADER_SOFTWARE_RESET_FIRST
@@ -305,6 +316,7 @@ bool ZigbeeUploadXmodem(void) {
       if (EZSP_Serial.to_send == EZSP_Serial.to_end) {
         ZbUpload.bootloader = ZBU_SOFTWARE_RESET;
         XModem.timeout = millis() + (10 * 1000);  // Allow 10 seconds to receive EBL prompt
+        XModem.flush_delay = 0xFFFFFFFF;          // Allow CR probing for the bootloader prompt again
         XModem.delay = millis() + (2 * XMODEM_FLUSH_DELAY);
         ZbUpload.byte_counter = 0;
         ZbUpload.sector_counter = -1;
@@ -316,6 +328,7 @@ bool ZigbeeUploadXmodem(void) {
       ZbUpload.bootloader = ZBU_HARDWARE_RESET;
       ZigbeeUploadSetBootloader(0);      // Reboot MCU EFR32 which returns below text
       XModem.timeout = millis() + (30 * 1000);  // Allow 30 seconds to receive EBL prompt
+      XModem.flush_delay = 0xFFFFFFFF;          // Allow CR probing for the bootloader prompt again
       XModem.delay = millis() + (2 * XMODEM_FLUSH_DELAY);
       ZbUpload.byte_counter = 0;
       ZbUpload.sector_counter = -1;
@@ -338,6 +351,7 @@ bool ZigbeeUploadXmodem(void) {
       AddLog(LOG_LEVEL_DEBUG, PSTR("XMD: Init bootloader"));
       ZigbeeUploadSetBootloader(0);      // Reboot MCU EFR32 which returns below text
       XModem.timeout = millis() + (30 * 1000);  // Allow 30 seconds to receive EBL prompt
+      XModem.flush_delay = 0xFFFFFFFF;          // Allow CR probing for the bootloader prompt again
       XModem.delay = millis() + (2 * XMODEM_FLUSH_DELAY);
       ZbUpload.byte_counter = 0;
       ZbUpload.sector_counter = -1;
@@ -390,7 +404,7 @@ bool ZigbeeUploadXmodem(void) {
         // [cr][lf]
         // begin upload[cr][lf]
         // C
-        char xmodem_sync = ZigbeeSerial->read();
+        int16_t xmodem_sync = ZigbeeSerial->read();
 
 //        AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("XMD: Rcvd2 0x%02X"), xmodem_sync);
 
@@ -441,7 +455,7 @@ bool ZigbeeUploadXmodem(void) {
         return true;
       }
       if (ZigbeeSerial->available()) {
-        char xmodem_ack = XModemWaitACK();
+        int16_t xmodem_ack = XModemWaitACK();
         if (XM_CAN == xmodem_ack) {
           AddLog(LOG_LEVEL_DEBUG, PSTR("XMD: Transfer invalid"));
           ZbUpload.ota_step = ZBU_ERROR;
@@ -482,15 +496,25 @@ bool ZigbeeUploadXmodem(void) {
       }
       break;
     }
-    case ZBU_ERROR:
-      ZbUpload.state = ZBU_ERROR;
+    case ZBU_ERROR: {                    // *** Transfer failed - release the MCU and allow a new attempt
+      ZbUpload.state = ZBU_ERROR;        // Signal the web page that the transfer failed
       AddLog(LOG_LEVEL_DEBUG, PSTR("XMD: " D_FAILED));
+      ZigbeeUploadSetBootloader(1);      // Release bootloader pin and reboot the MCU
+      if (1 == TasmotaGlobal.sleep) {
+        TasmotaGlobal.sleep = Settings->sleep;         // Restore loop sleep
+      }
+      if (ZbUpload.buffer) { free(ZbUpload.buffer); ZbUpload.buffer = nullptr; }
+      // Go back to idle instead of ZBU_FINISH so a retry doesn't require a power cycle.
+      // zigbee.active is handled separately, the upload path is not gated by it anymore.
+      ZbUpload.ota_step = ZBU_IDLE;
+      break;
+    }
     case ZBU_DONE: {                     // *** Clean up and restart to disable bootloader and use new firmware
       ZigbeeUploadSetBootloader(1);      // Disable bootloader and reset MCU - should happen at restart
       if (1 == TasmotaGlobal.sleep) {
         TasmotaGlobal.sleep = Settings->sleep;         // Restore loop sleep
       }
-//      TasmotaGlobal.restart_flag = 2;    // Restart to disable bootloader and use new firmware
+      TasmotaGlobal.restart_flag = 2;    // Restart to disable bootloader and use new firmware
       if (ZbUpload.buffer) { free(ZbUpload.buffer); ZbUpload.buffer = nullptr; }
       ZbUpload.ota_step = ZBU_FINISH;    // Never return to zero without a restart to get a sane Zigbee environment
       break;
@@ -510,7 +534,18 @@ bool ZigbeeUploadXmodem(void) {
 #ifdef USE_WEBSERVER
 
 uint8_t ZigbeeUploadStep1Init(void) {
-  if (!PinUsed(GPIO_ZIGBEE_RST) && (ZigbeeSerial == nullptr)) { return 1; }  // Wrong pin configuration - No file selected
+  if (nullptr == ZigbeeSerial) {
+    AddLog(LOG_LEVEL_ERROR, PSTR("XMD: Zigbee serial not initialized, upload aborted"));
+    return 11;                                            // Zigbee serial not initialized
+  }
+#ifdef ESP32
+  // ESP32 has no default bootloader pin (PIN_ZIGBEE_DEFAULT_BOOTLOADER is the
+  // ESP8266 Sonoff ZBBridge GPIO5), blindly driving it could hit a flash pin.
+  if (!PinUsed(GPIO_ZIGBEE_RST)) {
+    AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_ZIGBEE "No Zigbee reset pin configured, upload aborted"));
+    return 11;                                            // No reset pin to enter the MCU bootloader
+  }
+#endif  // ESP32
 
   ZbUpload.ota_step = ZBU_IDLE;
   ZbUpload.state = ZBU_IDLE;

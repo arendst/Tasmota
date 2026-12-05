@@ -25,9 +25,12 @@
 
 // Enables serving of static files on /fs/
 // costs 1844 bytes of flash and 40 bytes of RAM
-// probably not useful on esp8266, but useful on esp32
+// ESP32 only (uses the ESP32 WebServer RequestHandler API)
 // You could serve a whole webapp from Tas itself.
 //#define UFILESYS_STATIC_SERVING
+#if defined(ESP8266) && defined(UFILESYS_STATIC_SERVING)
+  #undef UFILESYS_STATIC_SERVING
+#endif
 
 /*********************************************************************************************\
 This driver adds universal file system support for
@@ -87,6 +90,8 @@ ftp       start stop ftp server: 0 = OFF, 1 = SDC, 2 = FlashFile
 #endif  // ESP32
 */
 
+const int UFS_FILENAME_SIZE = 50;
+
 // Global file system pointer
 FS *ufsp;
 // Flash file system pointer
@@ -94,7 +99,7 @@ FS *ffsp;
 // Local pointer for file managment
 FS *dfsp;
 
-char ufs_path[48];
+char ufs_path[UFS_FILENAME_SIZE];
 File ufs_upload_file;
 uint8_t ufs_dir;
 // 0 = None, 1 = SD, 2 = ffat, 3 = littlefs
@@ -104,7 +109,7 @@ uint8_t ffs_type;
 uint8_t sd_type;
 
 struct {
-  char run_file[48];
+  char run_file[UFS_FILENAME_SIZE];
   int run_file_pos = -1;
   bool run_file_mutex = 0;
   bool download_busy;
@@ -154,7 +159,7 @@ void UfsInit(void) {
   UfsData.run_file_pos = -1;
   UfsInitOnce();
   if (ufs_type) {
-    AddLog(LOG_LEVEL_INFO, PSTR("UFS: FlashFS mounted with %d kB free"), UfsInfo(1, 0));
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "FlashFS mounted with %d kB free"), UfsInfo(1, 0));
   }
 }
 
@@ -189,20 +194,36 @@ char *fileOnly(char *fname){
 
 
 #ifdef USE_SDCARD
+bool sdcard_init = false;
+
 void UfsCheckSDCardInit(void) {
+  if (sdcard_init) { return; }
   // Try SPI mode first
   // SPI mode requires SDCARD_CS to be configured
+/*
   if (TasmotaGlobal.spi_enabled && PinUsed(GPIO_SDCARD_CS)) {
     int8_t cs = Pin(GPIO_SDCARD_CS);
+*/
+  uint32_t spi_bus = 0;
+  int8_t cs = -1;
+  if (TasmotaGlobal.spi_enabled && PinUsed(GPIO_SDCARD_CS)) {
+    cs = Pin(GPIO_SDCARD_CS);
+  }
+  if (TasmotaGlobal.spi_enabled2 && PinUsed(GPIO_SDCARD_CS, 1)) {
+    spi_bus = 1;
+    cs = Pin(GPIO_SDCARD_CS, 1);
+  }
+  if (cs > -1) {
 
 #ifdef ESP8266
     SPI.begin();
+    if (SD.begin(cs)) {
 #endif // ESP8266
 #ifdef ESP32
-    SPI.begin(Pin(GPIO_SPI_CLK), Pin(GPIO_SPI_MISO), Pin(GPIO_SPI_MOSI), -1);
+    SPIClass &bus = (1 == spi_bus) ? SPI_HSPI : SPI;
+    bus.begin(Pin(GPIO_SPI_CLK, spi_bus), Pin(GPIO_SPI_MISO, spi_bus), Pin(GPIO_SPI_MOSI, spi_bus), -1);
+    if (SD.begin(cs, bus)) {
 #endif // ESP32
-
-    if (SD.begin(cs)) {
 #ifdef ESP8266
       ufsp = &SDFS;
 #endif  // ESP8266
@@ -217,13 +238,17 @@ void UfsCheckSDCardInit(void) {
       // make sd card the global filesystem
 #ifdef ESP8266
       // on esp8266 sdcard info takes several seconds !!!, so we ommit it here
-      AddLog(LOG_LEVEL_INFO, PSTR("UFS: SDCard mounted"));
+      AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "SDCard mounted"));
 #endif // ESP8266
 #ifdef ESP32
-      AddLog(LOG_LEVEL_INFO, PSTR("UFS: SDCard mounted (SPI mode) with %d kB free"), UfsInfo(1, 0));
+      AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "SDCard mounted (SPI bus%d) with %d kB free"), spi_bus +1, UfsInfo(1, 0));
 #endif // ESP32
+      sdcard_init = true;
+    } else {
+      AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "SDCard mount failed (SPI bus%d)"), spi_bus +1);
     }
   }
+
 #if defined(ESP32) && defined(SOC_SDMMC_HOST_SUPPORTED)     // ESP32 and SDMMC supported (not Esp32C3)
   // check if SDIO is configured
   else if (PinUsed(GPIO_SDIO_CLK) && PinUsed(GPIO_SDIO_CMD) && PinUsed(GPIO_SDIO_D0)) {
@@ -241,6 +266,11 @@ void UfsCheckSDCardInit(void) {
       // AddLog(LOG_LEVEL_DEBUG, "UFS: trying SDIO 1-bit clk=%i cmd=%i d0=%i", sdio_clk, sdio_cmd, sdio_d0);
       SD_MMC.setPins(sdio_clk, sdio_cmd, sdio_d0);
     }
+#if defined(SOC_GP_LDO_SUPPORTED) && defined(SOC_SDMMC_IO_POWER_EXTERNAL)
+    if (!LdoEnabled(4)) {
+      SD_MMC.setPowerChannel(4);  // SD card IO power if not set by command Ldo4 (deprecated)
+    }
+#endif
     if (SD_MMC.begin("/sd", !bit_4_mode /*mode 1 bit*/, false /*format_if_failed*/)) {    // mount under "/sd" to be consistent with SD SPI
       ufsp = &SD_MMC;
 
@@ -249,7 +279,8 @@ void UfsCheckSDCardInit(void) {
       dfsp = ufsp;
       if (ffsp) {ufs_dir = 1;}
       // make sd card the global filesystem
-      AddLog(LOG_LEVEL_INFO, PSTR("UFS: SDCard mounted (SDIO %i-bit) with %d kB free"), bit_4_mode ? 4 : 1, UfsInfo(1, 0));
+      AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "SDCard mounted (SDIO %i-bit) with %d kB free"), bit_4_mode ? 4 : 1, UfsInfo(1, 0));
+      sdcard_init = true;
     }
   }
 #endif
@@ -373,6 +404,17 @@ uint8_t UfsReject(char *name) {
   return 0;
 }
 
+// return true if SDC
+bool UfsIsSDC(void) {
+#ifndef SDC_HIDE_INVISIBLES
+  return false;
+#else
+  if (((uint32_t)ufsp != (uint32_t)ffsp) && ((uint32_t)ffsp == (uint32_t)dfsp)) return false;
+  if (((uint32_t)ufsp == (uint32_t)ffsp) && (ufs_type != UFS_TSDC)) return false;
+  return true;
+#endif
+}
+
 /*********************************************************************************************\
  * Tfs low level functions
 \*********************************************************************************************/
@@ -478,8 +520,10 @@ bool TfsDeleteFile(const char *fname) {
   if (!ffs_type) { return false; }
 
   if (!ffsp->remove(fname)) {
-    AddLog(LOG_LEVEL_INFO, PSTR("TFS: Delete failed"));
-    return false;
+    if (!ffsp->rmdir(fname)) {
+      AddLog(LOG_LEVEL_INFO, PSTR("TFS: Delete failed"));
+      return false;
+    }
   }
   return true;
 }
@@ -510,6 +554,16 @@ bool TfsRenameFile(const char *fname1, const char *fname2) {
 #define FILE_LOG_COUNT 16                // Number of log files (max 16 as four bits are reserved for index)
 #define FILE_LOG_NAME  "/log%02d"        // Log file name
 
+// Log goes to the SD card when one is mounted, otherwise to the flash (as now)
+FS *FileLogFs(void) {
+  return (UFS_TSDC == ufs_type) ? ufsp : ffsp;
+}
+
+// Free space of exactly that file system (UfsInfo type 0 = ufsp, 1 = ffsp)
+uint32_t FileLogFree(void) { 
+  return UfsInfo(1, (FileLogFs() == ufsp) ? 0 : 1);
+}
+
 void FileLoggingAsync(bool refresh) {
   static uint32_t index = 1;             // Rotating log buffer entry pointer
 
@@ -523,9 +577,9 @@ void FileLoggingAsync(bool refresh) {
   uint32_t log_file_idx = Settings->mbflag2.log_file_idx;       // 0..15
   for (uint32_t retry = 0; retry <= 1; retry++) {
     snprintf_P(fname, sizeof(fname), PSTR(FILE_LOG_NAME), log_file_idx +1);  // /log01
-    file = ffsp->open(fname, "a");       // Append to existing log file
+    file = FileLogFs()->open(fname, "a");  // Append to existing log file
     if (!file) { 
-      file = ffsp->open(fname, "w");     // Make new log file
+      file = FileLogFs()->open(fname, "w");  // Make new log file
       if (!file) { 
         Settings->filelog_level = 0;     // [FileLog] disable
         AddLog(LOG_LEVEL_INFO, PSTR("FLG: Logging disabled. Save failed"));
@@ -533,7 +587,7 @@ void FileLoggingAsync(bool refresh) {
       }
     }
 
-    bool fs_full = (UfsFree() < FILE_LOG_FREE);
+    bool fs_full = (FileLogFree() < FILE_LOG_FREE);
     if (!fs_full && (file.size() < (FILE_LOG_SIZE * 1000))) { break; }
 
     file.close();
@@ -565,12 +619,12 @@ void FileLoggingAsync(bool refresh) {
       uint32_t idx = log_file_idx;       // Next log file index
       do {                               // Need free space around FILE_LOG_SIZE so find oldest log file(s) and remove it
         snprintf_P(fname, sizeof(fname), PSTR(FILE_LOG_NAME), idx +1);
-        if (ffsp->remove(fname)) {       // Remove oldest (non-)sequential log file(s)
+        if (FileLogFs()->remove(fname)) {  // Remove oldest (non-)sequential log file(s)
           AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("FLG: Delete file %s"), fname +1);  // Skip leading slash
         }
         idx++;
         if (idx >= FILE_LOG_COUNT) { idx = 0; }
-      } while ((UfsFree() < FILE_LOG_FREE) && (idx != last_log_file_idx));
+      } while ((FileLogFree() < FILE_LOG_FREE) && (idx != last_log_file_idx));
     }
   }
 
@@ -599,7 +653,7 @@ void FileLoggingDelete(void) {
   char fname[14];
   for (uint32_t idx = 0; idx < FILE_LOG_COUNT; idx++) {
     snprintf_P(fname, sizeof(fname), PSTR(FILE_LOG_NAME), idx +1);
-    ffsp->remove(fname);                 // Remove all log file(s)
+    FileLogFs()->remove(fname);          // Remove all log file(s)
   }
   Settings->mbflag2.log_file_idx = 0;
   AddLog(LOG_LEVEL_INFO, PSTR("FLG: Log files deleted"));
@@ -903,8 +957,6 @@ String UfsJsonSettingsRead(const char* key) {
  * Commands
 \*********************************************************************************************/
 
-const int UFS_FILENAME_SIZE = 48;
-
 char* UfsFilename(char* fname, char* fname_in) {
   fname_in = Trim(fname_in);  // Remove possible leading spaces
   snprintf_P(fname, UFS_FILENAME_SIZE, PSTR("%s%s"), ('/' == fname_in[0]) ? "" : "/", fname_in);
@@ -912,7 +964,7 @@ char* UfsFilename(char* fname, char* fname_in) {
 }
 
 const char kUFSCommands[] PROGMEM = "Ufs|"  // Prefix
-  "|Type|Size|Free|Delete|Rename|Run"
+  "|Type|Size|Free|Delete|Rename|Run|List"
 #ifdef UFILESYS_STATIC_SERVING
   "|Serve"
 #endif
@@ -922,7 +974,7 @@ const char kUFSCommands[] PROGMEM = "Ufs|"  // Prefix
   ;
 
 void (* const kUFSCommand[])(void) PROGMEM = {
-  &UFSInfo, &UFSType, &UFSSize, &UFSFree, &UFSDelete, &UFSRename, &UFSRun
+  &UFSInfo, &UFSType, &UFSSize, &UFSFree, &UFSDelete, &UFSRename, &UFSRun, &UFSList
 #ifdef UFILESYS_STATIC_SERVING
   ,&UFSServe
 #endif
@@ -973,7 +1025,7 @@ void UFSDelete(void) {
     if (ffs_type && (ffs_type != ufs_type) && (2 == XdrvMailbox.index)) {
       result = TfsDeleteFile(fname);
     } else {
-      result = (ufs_type && ufsp->remove(fname));
+      result = (ufs_type && (ufsp->remove(fname) || ufsp->rmdir(fname)));
     }
     if (!result) {
       ResponseCmndFailed();
@@ -1009,6 +1061,65 @@ void UFSRename(void) {
   }
 }
 
+bool UFSListDir(char *path, bool hide_dot) {
+  bool update = false;
+
+  File dir = dfsp->open(path, UFS_FILE_READ);
+  if (dir) {
+    dir.rewindDirectory();
+    char *ep;
+    while (true) {
+      File entry = dir.openNextFile();
+      if (!entry) {
+        break;
+      }
+      // esp32 returns path here, shorten to filename
+      ep = (char*)entry.name();
+      if (*ep == '/') { ep++; }
+      char *lcp = strrchr(ep,'/');
+      if (lcp) {
+        ep = lcp + 1;
+      }
+      if (hide_dot && (*ep == '.')) { continue; }
+
+      // osx formatted disks contain a lot of stuff we dont want
+      bool hiddable = UfsReject((char*)ep);
+      if (!hiddable || !UfsIsSDC() ) {
+        String tstr = "";
+        if (!entry.isDirectory()) {   // ESP32 does not support isFile()
+          uint32_t tm = entry.getLastWrite();
+          tstr = GetDT(tm);
+        }
+        ResponseAppend_P(PSTR("%c[\"%s\",\"%s\",%d]"), (!update)?'[':',', EscapeJSONString(ep).c_str(), tstr.c_str(), entry.size());
+        update = true;
+        entry.close();
+
+        yield(); // trigger watchdog reset
+      }
+    }
+    dir.close();
+  }
+  return update;
+}
+
+void UFSList(void) {
+  // UfsList       - List all non-dot files and directories in root directory
+  // UfsList /     - List all non-dot files and directories in root directory
+  // UfsList2      - List all files and directories in root directory
+  // UfsList /dir1 - List all non-dot files and directories in directory dir1
+  bool hide_dot = (XdrvMailbox.index != 2);
+  strlcpy(ufs_path, "/", sizeof(ufs_path));
+  if (XdrvMailbox.data_len > 0) {
+    strlcpy(ufs_path, XdrvMailbox.data, sizeof(ufs_path));
+  }
+  ResponseCmnd();
+  if (UFSListDir(ufs_path, hide_dot)) {
+    ResponseAppend_P(PSTR("]}"));
+  } else {
+    ResponseCmndDone();
+  }
+}
+
 #ifdef UFILESYS_STATIC_SERVING
 /*
 * Serves a filesystem folder at a web url.
@@ -1023,33 +1134,84 @@ void UFSRename(void) {
 * by default, it also enables cors on the webserver - this allows you to have 
 * a website external to TAS which can access the files, else the browser refuses.
 */
-#include "detail/RequestHandlersImpl.h"
+#include "detail/mimetable.h"
 
 //#define SERVING_DEBUG
 
-// class to allow us to request auth when required.
-// StaticRequestHandler is in the above header
-class StaticRequestHandlerAuth : public StaticRequestHandler {
+// Static file handler that requests auth when required.
+// Derives from RequestHandler: including "detail/RequestHandlersImpl.h" (for StaticRequestHandler)
+// a second time gives multiple definitions of RequestHandler::addMiddleware() and others at link time.
+class StaticRequestHandlerAuth : public RequestHandler {
 public:
-    StaticRequestHandlerAuth(FS& fs, const char* path, const char* uri, const char* cache_header, bool requireAuth):
-      StaticRequestHandler(fs, path, uri, cache_header)
+    StaticRequestHandlerAuth(FS& fs, const char* path, const char* uri, bool requireAuth):
+      _fs(fs), _uri(uri), _path(path), _requireAuth(requireAuth)
     {
-      _requireAuth = requireAuth;
+      File f = fs.open(path);
+      _isFile = (f && (!f.isDirectory()));
+      _baseUriLength = _uri.length();
     }
 
+    bool canHandle(HTTPMethod requestMethod, const String& requestUri) override {
+      if (requestMethod != HTTP_GET) { return false; }
+      if ((_isFile && requestUri != _uri) || !requestUri.startsWith(_uri)) { return false; }
+      return true;
+    }
+
+    bool canHandle(WebServer& server, HTTPMethod requestMethod, const String& requestUri) override {
+      (void)server;
+      return canHandle(requestMethod, requestUri);
+    }
+
+    // True if path contains a "." or ".." segment (slash-delimited)
+    static bool containsDotSegment(const String& path) {
+      int start = 0;
+      int len = path.length();
+      while (start <= len) {
+        int slash = path.indexOf('/', start);
+        int end = (slash < 0) ? len : slash;
+        int seg = end - start;
+        if ((1 == seg || 2 == seg) && ('.' == path[start]) && ((1 == seg) || ('.' == path[start + 1]))) { return true; }
+        if (slash < 0) { break; }
+        start = slash + 1;
+      }
+      return false;
+    }
+
+    static String getContentType(const String& path) {
+      char buff[sizeof(mime::mimeTable[0].mimeType)];
+      // Check all entries but last one for match, return if found
+      for (size_t i = 0; i < mime::maxType - 1; i++) {
+        strcpy_P(buff, mime::mimeTable[i].endsWith);
+        if (path.endsWith(buff)) {
+          strcpy_P(buff, mime::mimeTable[i].mimeType);
+          return String(buff);
+        }
+      }
+      // Fall-through and just return default type
+      strcpy_P(buff, mime::mimeTable[mime::maxType - 1].mimeType);
+      return String(buff);
+    }
+
+    FS& _fs;
+    String _uri;
+    String _path;
+    size_t _baseUriLength;
+    bool _isFile;
     bool _requireAuth;
+
 
     // we replace the handle method, 
     // and look for authentication only if we would serve the file.
     // if we check earlier, then we will reject as unauth even though a later
     // handler may be public, and so fail to serve public files.
-    bool handle(WebServer& server, HTTPMethod requestMethod, String requestUri) override {
-        if (!canHandle(requestMethod, requestUri))
+    bool handle(WebServer& server, HTTPMethod requestMethod, const String& uri) override {
+        if (!canHandle(server, requestMethod, uri))
             return false;
+        String requestUri(uri);
 
         //log_v("StaticRequestHandler::handle: request=%s _uri=%s\r\n", requestUri.c_str(), _uri.c_str());
 #ifdef SERVING_DEBUG
-        AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handle: request=%s _uri=%s"), requestUri.c_str(), _uri.c_str());
+        AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handle: request=%s _uri=%s"), requestUri.c_str(), _uri.c_str());
 #endif
         String path(_path);
 
@@ -1060,42 +1222,45 @@ public:
               requestUri += "index.htm";
 
             // Append whatever follows this URI in request to get the file path.
-            path += requestUri.substring(_baseUriLength);
+            // Reject "." and ".." segments (also percent-encoded) so the request can't escape the served folder
+            String relative = requestUri.substring(_baseUriLength);
+            if (containsDotSegment(relative) || containsDotSegment(WebServer::urlDecode(relative))) {
+              AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "reject path %s"), requestUri.c_str());
+              return false;
+            }
+            path += relative;
         }
 #ifdef SERVING_DEBUG
-        AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handle: path=%s, isFile=%d"), path.c_str(), _isFile);
+        AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handle: path=%s, isFile=%d"), path.c_str(), _isFile);
 #endif
         String contentType = getContentType(path);
 
         // look for gz file, only if the original specified path is not a gz.  So part only works to send gzip via content encoding when a non compressed is asked for
         // if you point the the path to gzip you will serve the gzip as content type "application/x-gzip", not text or javascript etc...
-        if (!path.endsWith(FPSTR(mimeTable[gz].endsWith)) && !_fs.exists(path))  {
-            String pathWithGz = path + FPSTR(mimeTable[gz].endsWith);
+        if (!path.endsWith(FPSTR(mime::mimeTable[mime::gz].endsWith)) && !_fs.exists(path))  {
+            String pathWithGz = path + FPSTR(mime::mimeTable[mime::gz].endsWith);
             if(_fs.exists(pathWithGz))
-                path += FPSTR(mimeTable[gz].endsWith);
+                path += FPSTR(mime::mimeTable[mime::gz].endsWith);
         }
 
         File f = _fs.open(path, "r");
         if (!f || !f.available()){
-            AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handler missing file?"));
+            AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handler missing file?"));
             return false;
         }
 #ifdef SERVING_DEBUG
-        AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handler file open %d"), f.available());
+        AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handler file open %d"), f.available());
 #endif
         if (_requireAuth && !WebAuthenticate()) {
 #ifdef SERVING_DEBUG
-          AddLog(LOG_LEVEL_ERROR, PSTR("UFS: serv of %s denied"), requestUri.c_str());
+          AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "serv of %s denied"), requestUri.c_str());
 #endif          
-          server.requestAuthentication();
+          Webserver->requestAuthentication();   // TasmotaWebServer Basic auth, avoids linking Digest auth
           return true;
         }
 
-        if (_cache_header.length() != 0)
-            server.sendHeader("Cache-Control", _cache_header);
-
 #ifdef SERVING_DEBUG
-        AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handler sending"));
+        AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handler sending"));
 #endif
         uint8_t buff[512];
         uint32_t bread;
@@ -1108,20 +1273,19 @@ public:
         uint32_t cnt = 0;
         while (f.available()) {
           bread = f.read(buff, sizeof(buff));
-          cnt += bread;
 #ifdef SERVING_DEBUG
-          //AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handler sending %d/%d"), cnt, flen);
+          //AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handler sending %d/%d"), cnt, flen);
 #endif          
-          uint32_t bw = download_Client.write((const char*)buff, bread);
-          if (!bw) { break; }
+          if (!WSClientWrite(download_Client, buff, bread)) { break; }
+          cnt += bread;
           yield();
         }
 #ifdef SERVING_DEBUG
-        AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handler sent %d/%d"), cnt, flen);
+        AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handler sent %d/%d"), cnt, flen);
 #endif
 
         if (cnt != flen){
-          AddLog(LOG_LEVEL_ERROR, PSTR("UFS: ::handler incomplete file send: sent %d/%d"), cnt, flen);
+          AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "::handler incomplete file send: sent %d/%d"), cnt, flen);
         }
 
         // It does seem that on lesser ESP32, this causes a problem?  A lockup...
@@ -1131,7 +1295,7 @@ public:
         download_Client.stop();
 
 #ifdef SERVING_DEBUG
-        AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ::handler done"));
+        AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "::handler done"));
 #endif        
         return true;
     }
@@ -1147,9 +1311,9 @@ void UFSServe(void) {
       if (Webserver) { // fail if no Webserver yet.
         StaticRequestHandlerAuth *staticHandler;
         if (noauth && *noauth == '1'){
-          staticHandler = new StaticRequestHandlerAuth(*ffsp, fpath, url, (char *)nullptr, false);
+          staticHandler = new StaticRequestHandlerAuth(*ffsp, fpath, url, false);
         } else {
-          staticHandler = new StaticRequestHandlerAuth(*ffsp, fpath, url, (char *)nullptr, true);
+          staticHandler = new StaticRequestHandlerAuth(*ffsp, fpath, url, true);
         }
         if (staticHandler) {
           //Webserver->serveStatic(url, *ffsp, fpath);
@@ -1183,8 +1347,6 @@ void UFSRun(void) {
   }
 }
 
-
-
 /*********************************************************************************************\
  * Web support
 \*********************************************************************************************/
@@ -1192,7 +1354,7 @@ void UFSRun(void) {
 #ifdef USE_WEBSERVER
 
 const char UFS_WEB_DIR[] PROGMEM =
-  "<p><form action='ufsd' method='get'><input type='hidden' name='download' value='%s' /> <button>%s</button></form></p>";
+  "<p></p><form action='ufsd' method='get'><input type='hidden' name='download' value='%s' /> <button>%s</button></form>";
 
 const char UFS_CURRDIR[] PROGMEM = 
   "<p>%s: %s</p>";
@@ -1201,9 +1363,6 @@ const char UFS_CURRDIR[] PROGMEM =
   #define D_CURR_DIR "Folder"
 #endif
 
-const char UFS_FORM_FILE_UPLOAD[] PROGMEM =
-  "<div id='f1' name='f1' style='display:block;'>"
-  "<fieldset><legend><b>&nbsp;" D_MANAGE_FILE_SYSTEM "&nbsp;</b></legend>";
 const char UFS_FORM_FILE_UPGc[] PROGMEM =
   "<div style='text-align:left;color:#%06x;'>" D_FS_SIZE " %s MB - " D_FS_FREE " %s MB";
 
@@ -1225,7 +1384,7 @@ const char UFS_FORM_SDC_DIRa[] PROGMEM =
 const char UFS_FORM_SDC_DIRc[] PROGMEM =
   "</div>";
 const char UFS_FORM_FILE_UPGb[] PROGMEM =
-  "<form method='get' action='ufse'><input type='hidden' name='file' value='%s/" D_NEW_FILE "'>"
+  "<input type='hidden' name='file' value='%s/" D_NEW_FILE "'>"
   "<button type='submit'>" D_CREATE_NEW_FILE "</button></form>";
 const char UFS_FORM_FILE_UPGb1[] PROGMEM =
   "<label><input type='checkbox' id='shf' onclick='sf(eb(\"shf\").checked);' name='shf'>" D_SHOW_HIDDEN_FILES "</label>";
@@ -1259,7 +1418,6 @@ const char UFS_FORM_SDC_HREFedit[] PROGMEM =
   "<a href='ufse?file=%s/%s'>&#x1F4DD;</a>"; // 📝
 
 const char HTTP_EDITOR_FORM_START[] PROGMEM =
-  "<fieldset><legend><b>&nbsp;" D_EDIT_FILE "&nbsp;</b></legend>"
   "<form>"
   "<label for='name'>" D_FILE ":</label><input type='text' id='name' name='name' value='%s'><br><hr width='98%%'>"
   "<textarea id='content' name='content' wrap='off' rows='8' cols='80' style='font-size: 12pt'>";
@@ -1271,10 +1429,28 @@ const char HTTP_EDITOR_FORM_END[] PROGMEM =
 
 #endif  // #ifdef GUI_EDIT_FILE
 
+// Wrapper around HandleUploadLoop() for /ufsu file uploads.
+// HandleUploadLoop() is shared between OTA firmware updates (/u2) and filesystem
+// uploads (/ufsu), and uses Web.upload_file_type to distinguish them.
+// When uploading via the web UI, the browser first does a GET which calls
+// UfsDirectory() and sets upload_file_type = UPL_UFSFILE. But direct POST
+// requests (e.g. curl -F "file=@..." /ufsu) skip the GET, leaving
+// upload_file_type unset and causing HandleUploadLoop() to treat the file
+// as a firmware image, which fails.
+// This wrapper ensures upload_file_type is always set before entering the
+// shared upload handler.
+void HandleUploadUFSLoop(void) {
+  if (!WebAuthenticate()) { return; }
+  if (!HttpCheckPriviledgedAccess(false)) { return; }
+
+  Web.upload_file_type = UPL_UFSFILE;
+  HandleUploadLoop();
+}
+
 void HandleUploadUFSDone(void) {
   if (!HttpCheckPriviledgedAccess()) { return; }
 
-  HTTPUpload& upload = Webserver->upload();
+  Web.upload_file_type = UPL_NONE;
 
   AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_HTTP D_UPLOAD_DONE));
 
@@ -1300,7 +1476,7 @@ void HandleUploadUFSDone(void) {
   }
   WSContentSend_P(PSTR("</div><br>"));
 
-  XdrvCall(FUNC_WEB_ADD_MANAGEMENT_BUTTON);
+  WSContentSend_PD(UFS_WEB_DIR, "/", PSTR(D_MANAGE_FILE_SYSTEM));
 
   WSContentStop();
 }
@@ -1313,7 +1489,7 @@ void UfsDirectory(void) {
   uint8_t depth = 0;
   uint8_t isdir = 0;
 
-  strcpy(ufs_path, "/");
+  strlcpy(ufs_path, "/", sizeof(ufs_path));
 
   if (Webserver->hasArg(F("dir"))) {
     String stmp = Webserver->arg(F("dir"));
@@ -1348,7 +1524,7 @@ void UfsDirectory(void) {
     char *cp = (char*)stmp.c_str();
     if (UfsDownloadFile(cp)) {
       // is directory
-      strcpy(ufs_path, cp);
+      strlcpy(ufs_path, cp, sizeof(ufs_path));
       isdir = 1;
     } else {
       return;
@@ -1357,7 +1533,8 @@ void UfsDirectory(void) {
 
   WSContentStart_P(PSTR(D_MANAGE_FILE_SYSTEM));
   WSContentSendStyle();
-  WSContentSend_P(UFS_FORM_FILE_UPLOAD);
+  WSContentSend_P(HTTP_DIV_F1_BLOCK);
+  WSContentSend_P(HTTP_FIELDSET_LEGEND, PSTR(D_MANAGE_FILE_SYSTEM));
 
   char ts[FLOATSZ];
   dtostrfd((float)UfsInfo(0, ufs_dir == 2 ? 1:0) / 1000, 3, ts);
@@ -1385,9 +1562,10 @@ void UfsDirectory(void) {
   }
   WSContentSend_P(UFS_FORM_SDC_DIRc);
 #ifdef GUI_EDIT_FILE
+  WSContentSend_P(HTTP_FORM_GET_ACTION, PSTR("ufse"));
   WSContentSend_P(UFS_FORM_FILE_UPGb, ufs_path);
 #endif
-  if (!isSDC()) {
+  if (!UfsIsSDC()) {
     WSContentSend_P(UFS_FORM_FILE_UPGb1);
   }
   WSContentSend_P(UFS_FORM_FILE_UPGb2);
@@ -1398,19 +1576,8 @@ void UfsDirectory(void) {
   Web.upload_file_type = UPL_UFSFILE;
 }
 
-// return true if SDC
-bool isSDC(void) {
-#ifndef SDC_HIDE_INVISIBLES
-  return false;
-#else
-  if (((uint32_t)ufsp != (uint32_t)ffsp) && ((uint32_t)ffsp == (uint32_t)dfsp)) return false;
-  if (((uint32_t)ufsp == (uint32_t)ffsp) && (ufs_type != UFS_TSDC)) return false;
-  return true;
-#endif
-}
-
 void UfsListDir(char *path, uint8_t depth) {
-  char name[48];
+  char name[UFS_FILENAME_SIZE];
   char npath[128];
   char format[12];
   sprintf(format, PSTR("%%-%ds"), 24 - depth);
@@ -1462,19 +1629,19 @@ void UfsListDir(char *path, uint8_t depth) {
       // osx formatted disks contain a lot of stuff we dont want
       bool hiddable = UfsReject((char*)ep);
 
-      if (!hiddable || !isSDC() ) {
+      if (!hiddable || !UfsIsSDC() ) {
 
         for (uint8_t cnt = 0; cnt<depth; cnt++) {
           *cp++ = '-';
         }
+        snprintf(cp, sizeof(name) - (cp - name), format, ep);
 
         String pp_escaped_string = UrlEscape(pp);
         String ep_escaped_string = UrlEscape(ep);
         const char* ppe = pp_escaped_string.c_str();    // this can't be merged on a single line otherwise the String object can be freed
         const char* epe = ep_escaped_string.c_str();
-        sprintf(cp, format, ep);
 #ifdef GUI_TRASH_FILE
-        char delpath[128+UFS_FILENAME_SIZE];
+        char delpath[128+UFS_FILENAME_SIZE+(2*strlen(ppe))];
         ext_snprintf_P(delpath, sizeof(delpath), UFS_FORM_SDC_HREFdel, ppe, epe, ppe[0]?ppe:"/");
 #else
         char delpath[2] = " ";
@@ -1488,9 +1655,9 @@ void UfsListDir(char *path, uint8_t depth) {
 #ifdef UFILESYS_RECURSEFOLDERS_GUI
           uint8_t plen = strlen(path);
           if (plen > 1) {
-            strcat(path, "/");
+            strlcat(path, "/", UFS_FILENAME_SIZE);
           }
-          strcat(path, ep);
+          strlcat(path, ep, UFS_FILENAME_SIZE);
           UfsListDir(path, depth + 4);
           path[plen] = 0;
 #endif          
@@ -1524,21 +1691,21 @@ void UfsListDir(char *path, uint8_t depth) {
 uint8_t UfsDownloadFile(char *file) {
   File download_file;
 
-  AddLog(LOG_LEVEL_INFO, PSTR("UFS: File '%s' download"), file);
+  AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "File '%s' download"), file);
 
   if (!dfsp->exists(file)) {
-    AddLog(LOG_LEVEL_INFO, PSTR("UFS: File '%s' not found"), file);
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "File '%s' not found"), file);
     return 0;
   }
 
   download_file = dfsp->open(file, UFS_FILE_READ);
   if (!download_file) {
-    AddLog(LOG_LEVEL_INFO, PSTR("UFS: Could not open file '%s'"), file);
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "Could not open file '%s'"), file);
     return 0;
   }
 
   if (download_file.isDirectory()) {
-    AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: File '%s' to download is directory"), file);
+    AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "File '%s' to download is directory"), file);
     download_file.close();
     return 1;
   }
@@ -1562,8 +1729,7 @@ uint8_t UfsDownloadFile(char *file) {
   uint32_t cnt = 0;
   while (download_file.available()) {
     bread = download_file.read(buff, sizeof(buff));
-    uint32_t bw = download_Client.write((const char*)buff, bread);
-    if (!bw) { break; }
+    if (!WSClientWrite(download_Client, buff, bread)) { break; }
     cnt++;
     if (cnt > 7) {
       cnt = 0;
@@ -1588,16 +1754,16 @@ uint8_t UfsDownloadFile(char *file) {
   download_file.close();
 
   if (UfsData.download_busy == true) {
-    AddLog(LOG_LEVEL_INFO, PSTR("UFS: Download is busy"));
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "Download is busy"));
     return 0;
   }
 
   UfsData.download_busy = true;
   char *path = (char*)malloc(128);
-  strcpy(path,file);
+  strlcpy(path, file, 128);
   BaseType_t ret = xTaskCreatePinnedToCore(download_task, "DT", 6000, (void*)path, 3, nullptr, 1);
   if (ret != pdPASS)
-    AddLog(LOG_LEVEL_INFO, PSTR("UFS: Download task failed with %d"), ret);
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "Download task failed with %d"), ret);
   yield();
 #endif // ESP32_DOWNLOAD_TASK
 
@@ -1614,12 +1780,12 @@ void download_task(void *path) {
   WiFiClient download_Client;
   char *file = (char*) path;
 
-  AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: ESP32 File '%s' to download"), file);
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "ESP32 File '%s' to download"), file);
 
   download_file = dfsp->open(file, UFS_FILE_READ);
   uint32_t flen = download_file.size();
 
-  AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: len %d to download"), flen);
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "len %d to download"), flen);
 
   download_Client = Webserver->client();
   Webserver->setContentLength(flen);
@@ -1637,8 +1803,7 @@ void download_task(void *path) {
     uint32_t bread;
     while (download_file.available()) {
       bread = download_file.read(buff, DOWNLOAD_SIZE);
-      uint32_t bw = download_Client.write((const char*)buff, bread);
-      if (!bw) { break; }
+      if (!WSClientWrite(download_Client, buff, bread)) { break; }
     }
     free(buff);
   }
@@ -1647,13 +1812,13 @@ void download_task(void *path) {
   UfsData.download_busy = false;
   vTaskDelete( NULL );
   free(path);
-  AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: esp32 sent file"));
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "esp32 sent file"));
 }
 #endif //  ESP32_DOWNLOAD_TASK
 
 
 bool UfsUploadFileOpen(const char* upload_filename) {
-  char npath[48];
+  char npath[UFS_FILENAME_SIZE];
   snprintf_P(npath, sizeof(npath), PSTR("%s/%s"), ufs_path, upload_filename);
   dfsp->remove(npath);
   ufs_upload_file = dfsp->open(npath, UFS_FILE_WRITE);
@@ -1682,7 +1847,7 @@ void UfsUploadFileClose(void) {
 void UfsEditor(void) {
   if (!HttpCheckPriviledgedAccess()) { return; }
 
-  AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: UfsEditor GET"));
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "UfsEditor GET"));
 
   char fname_input[UFS_FILENAME_SIZE];
   if (Webserver->hasArg(F("file"))) {
@@ -1693,33 +1858,34 @@ void UfsEditor(void) {
   char fname[UFS_FILENAME_SIZE];
   UfsFilename(fname, fname_input);                  // Trim spaces and add slash
 
-  AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: UfsEditor: file=%s, ffs_type=%d, TfsFileExist=%d"), fname, ffs_type, dfsp->exists(fname));
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "UfsEditor: file=%s, ffs_type=%d, TfsFileExist=%d"), fname, ffs_type, dfsp->exists(fname));
 
   WSContentStart_P(PSTR(D_EDIT_FILE));
   WSContentSendStyle();
+  WSContentSend_P(HTTP_FIELDSET_LEGEND, PSTR(D_EDIT_FILE));
   char *bfname = fname +1;
   WSContentSend_P(HTTP_EDITOR_FORM_START, bfname);  // Skip leading slash
 
   if (ffs_type && dfsp->exists(fname)) {
     File fp = dfsp->open(fname, "r");
     if (!fp) {
-      AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: UfsEditor: file open failed"));
+      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "UfsEditor: file open failed"));
       WSContentSend_P(D_NEW_FILE);
     } else {
       uint8_t *buf = (uint8_t*)malloc(FILE_BUFFER_SIZE+1);
       size_t filelen = fp.size();
-      AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: UfsEditor: file len=%d"), filelen);
+      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "UfsEditor: file len=%d"), filelen);
       while (filelen > 0) {
         size_t l = fp.read(buf, FILE_BUFFER_SIZE);
-        AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("UFS: UfsEditor: read=%d"), l);
+        AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_UFS "UfsEditor: read=%d"), l);
         if (l < 0) { break; }
         buf[l] = '\0';
-        WSContentSend_P(PSTR("%s"), HtmlEscape((char*)buf).c_str());
+        WSContentSendRaw_P( HtmlEscape((char*)buf).c_str());
         filelen -= l;
       }
       fp.close();
       free(buf);
-      AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: UfsEditor: read done"));
+      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "UfsEditor: read done"));
     }
   } else {
     WSContentSend_P(D_NEW_FILE);
@@ -1732,12 +1898,12 @@ void UfsEditor(void) {
 }
 
 void UfsEditorUpload(void) {
-  AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: UfsEditor: file upload"));
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "UfsEditor: file upload"));
 
   if (!HttpCheckPriviledgedAccess()) { return; }
 
   if (!Webserver->hasArg("name")) {
-    AddLog(LOG_LEVEL_ERROR, PSTR("UFS: UfsEditor: file upload - no filename"));
+    AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "UfsEditor: file upload - no filename"));
     WSSend(400, CT_PLAIN, F("400: Bad request - no filename"));
     return;
   }
@@ -1746,10 +1912,10 @@ void UfsEditorUpload(void) {
   WebGetArg(PSTR("name"), fname_input, sizeof(fname_input));
   char fname[UFS_FILENAME_SIZE];
   UfsFilename(fname, fname_input);                  // Trim spaces and add slash
-  AddLog(LOG_LEVEL_DEBUG, PSTR("UFS: UfsEditor: file '%s'"), fname);
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_UFS "UfsEditor: file '%s'"), fname);
 
   if (!Webserver->hasArg("content")) {
-    AddLog(LOG_LEVEL_ERROR, PSTR("UFS: UfsEditor: file upload - no content"));
+    AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "UfsEditor: file upload - no content"));
     WSSend(400, CT_PLAIN, F("400: Bad request - no content"));
     return;
   }
@@ -1757,7 +1923,7 @@ void UfsEditorUpload(void) {
 
   if (!dfsp) {
     Web.upload_error = 1;
-    AddLog(LOG_LEVEL_ERROR, PSTR("UFS: UfsEditor: 507: no storage available"));
+    AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "UfsEditor: 507: no storage available"));
     WSSend(507, CT_PLAIN, F("507: no storage available"));
     return;
   }
@@ -1765,14 +1931,14 @@ void UfsEditorUpload(void) {
   // recursively create folder(s)
   char tmp[UFS_FILENAME_SIZE];
   char folder[UFS_FILENAME_SIZE] = "";
-  strcpy(tmp, fname);
+  strlcpy(tmp, fname, sizeof(tmp));
   // zap file name off the end
   folderOnly(tmp);
   char *tf = strtok(tmp, "/");
   while(tf){
     if (*tf){
-      strcat(folder, "/");
-      strcat(folder, tf);
+      strlcat(folder, "/", sizeof(folder));
+      strlcat(folder, tf, sizeof(folder));
     }
     // we don;t care if it fails - it may already exist.
     dfsp->mkdir(folder);
@@ -1782,7 +1948,7 @@ void UfsEditorUpload(void) {
   File fp = dfsp->open(fname, "w");
   if (!fp) {
     Web.upload_error = 1;
-    AddLog(LOG_LEVEL_ERROR, PSTR("UFS: UfsEditor: 400: invalid file name '%s'"), fname);
+    AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "UfsEditor: 400: invalid file name '%s'"), fname);
     WSSend(400, CT_PLAIN, F("400: bad request - invalid filename"));
     return;
   }
@@ -1793,7 +1959,7 @@ void UfsEditorUpload(void) {
   }
 
   if (!fp.print(content)) {
-    AddLog(LOG_LEVEL_ERROR, PSTR("UFS: UfsEditor: write error on '%s'"), fname);
+    AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "UfsEditor: write error on '%s'"), fname);
   }
 
   fp.close();
@@ -1801,7 +1967,7 @@ void UfsEditorUpload(void) {
   // zap file name off the end
   folderOnly(fname);
   char t[20+UFS_FILENAME_SIZE] = "/ufsu?download=";
-  strcat(t, fname);
+  strlcat(t, fname, sizeof(t));
   Webserver->sendHeader(F("Location"), t);
   Webserver->send(303);
 }
@@ -1826,7 +1992,7 @@ void FTP_Server(uint32_t mode) {
     } else {
       ftpSrv->begin(USER_FTP,PW_FTP, ffsp);
     }
-    AddLog(LOG_LEVEL_INFO, PSTR("UFS: FTP Server started in mode: '%d'"), mode);
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "FTP Server started in mode: '%d'"), mode);
   } else {
     if (ftpSrv) {
       delete ftpSrv;
@@ -1900,13 +2066,9 @@ bool Xdrv50(uint32_t function) {
       }
       break;
     case FUNC_WEB_ADD_HANDLER:
-//      Webserver->on(F("/ufsd"), UfsDirectory);
-//      Webserver->on(F("/ufsu"), HTTP_GET, UfsDirectory);
-//      Webserver->on(F("/ufsu"), HTTP_POST,[](){Webserver->sendHeader(F("Location"),F("/ufsu"));Webserver->send(303);}, HandleUploadLoop);
       Webserver->on("/ufsd", UfsDirectory);
       Webserver->on("/ufsu", HTTP_GET, UfsDirectory);
-      //Webserver->on("/ufsu", HTTP_POST,[](){Webserver->sendHeader(F("Location"),F("/ufsu"));Webserver->send(303);}, HandleUploadLoop);
-      Webserver->on("/ufsu", HTTP_POST, HandleUploadUFSDone, HandleUploadLoop);
+      Webserver->on("/ufsu", HTTP_POST, HandleUploadUFSDone, HandleUploadUFSLoop);
 #ifdef GUI_EDIT_FILE
       Webserver->on("/ufse", HTTP_GET, UfsEditor);
       Webserver->on("/ufse", HTTP_POST, UfsEditorUpload);

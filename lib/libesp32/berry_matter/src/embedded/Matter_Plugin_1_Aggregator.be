@@ -17,9 +17,44 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+#################################################################################
+# Matter 1.6.1 Device Specification - Aggregator (0x000E)
+#################################################################################
+# Device Type: Aggregator (0x000E)
+# Device Type Revision: 2 (Matter 1.6.1 Device Library)
+# Class: Simple | Scope: Endpoint
+#
+# CLUSTERS (Server):
+# - 0x0003: Identify (O) - Device identification
+# - 0x0025: Actions (O) - not implemented
+# - 0x0751: Commissioner Control (O) - not implemented
+# - 0x001D: Descriptor (M) - Inherited from base class
+#
+# CLUSTERS (Client):
+# - 0x001E: Binding (M) - Binding management for aggregated devices
+#
+# COMPOSITION:
+# - PartsList contains all aggregated endpoints (full-family pattern)
+# - Aggregates multiple device endpoints into a single logical endpoint
+# - Used in bridge mode to group multiple devices
+#
+# NOTES:
+# - Special endpoint for Matter bridge implementations
+# - Provides a single point of control for multiple devices
+# - PartsList dynamically includes all active endpoints except itself
+# - Endpoint number: 0x01 (AGGREGATOR_ENDPOINT constant)
+#################################################################################
+
+#################################################################################
+# Matter 1.4.1 Identify Cluster (0x0003) - Aggregator Usage
+#################################################################################
+# See Matter_Plugin_1_Device.be for full Identify cluster specification
+# Aggregator implements basic Identify functionality for endpoint identification
+#################################################################################
+
 import matter
 
-# Matter plug-in for root behavior
+# Matter plug-in for the Aggregator endpoint (0x0001)
 
 #@ solidify:Matter_Plugin_Aggregator,weak
 
@@ -30,7 +65,7 @@ class Matter_Plugin_Aggregator : Matter_Plugin
     # 0x001D: inherited               # Descriptor Cluster 9.5 p.453
     0x0003: [0,1,],                   # Identify 1.2 p.16
   })
-  static var TYPES = { 0x000E: 1 }    # Aggregator
+  static var TYPES = { 0x000E: 2 }    # Aggregator (rev 2)
 
   #############################################################
   # read an attribute
@@ -43,24 +78,24 @@ class Matter_Plugin_Aggregator : Matter_Plugin
     # ====================================================================================================
     if   cluster == 0x0003              # ========== Identify 1.2 p.16 ==========
       if   attribute == 0x0000          #  ---------- IdentifyTime / u2 ----------
-        return tlv_solo.set(TLV.U2, 0)      # no identification in progress
+        return tlv_solo.set(0x06 #-TLV.U4-#, 0)      # no identification in progress
       elif attribute == 0x0001          #  ---------- IdentifyType / enum8 ----------
-        return tlv_solo.set(TLV.U1, 0)      # IdentifyType = 0x00 None
+        return tlv_solo.set(0x06 #-TLV.U4-#, 0)      # IdentifyType = 0x00 None
       end
 
     elif cluster == 0x001D              # ========== Descriptor Cluster 9.5 p.453 ==========
       if attribute == 0x0002          # ---------- ClientList / list[cluster-id] ----------
         var pl = TLV.Matter_TLV_array()
         # from connectedhome reference implementation
-        pl.add_TLV(nil, TLV.U2, 0x001E)     # Binding
+        pl.add_TLV(nil, 0x06 #-TLV.U4-#, 0x001E)     # Binding
         return pl        
       # overwrite PartsList
       elif attribute == 0x0003          # ---------- PartsList / list[endpoint-no]----------
         var pl = TLV.Matter_TLV_array()
-        var eps = self.device.get_active_endpoints(true)
-        for ep: eps
-          if ep != matter.AGGREGATOR_ENDPOINT
-            pl.add_TLV(nil, TLV.U2, ep)     # add each endpoint
+        for plugin: self.device.plugins
+          var ep = plugin.get_endpoint()
+          if ep != 0x0001 #-matter.AGGREGATOR_ENDPOINT-# && ep != 0 && plugin.AGGREGATE
+            pl.add_TLV(nil, 0x06 #-TLV.U4-#, ep)     # add each top-level endpoint
           end
         end
         return pl
@@ -88,10 +123,9 @@ class Matter_Plugin_Aggregator : Matter_Plugin
         return true
       elif command == 0x0001            # ---------- IdentifyQuery ----------
         # create IdentifyQueryResponse
-        # ID=1
-        #  0=Certificate (octstr)
+        #  0=Timeout
         var iqr = TLV.Matter_TLV_struct()
-        iqr.add_TLV(0, TLV.U2, 0)       # Timeout
+        iqr.add_TLV(0, 0x06 #-TLV.U4-#, 0)       # Timeout
         ctx.command = 0x00              # IdentifyQueryResponse
         return iqr
       elif command == 0x0040            # ---------- TriggerEffect ----------

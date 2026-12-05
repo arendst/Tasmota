@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_Light0.be - implements the behavior for a generic Lighting (OnOff only)
+# Matter_Plugin_2_Light0.be - implements the behavior for a generic Lighting (OnOff only)
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -17,6 +17,91 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+#################################################################################
+# Matter 1.4.1 Device Specification
+#################################################################################
+# Device Type: On/Off Light (0x0100)
+# Device Type Revision: 3 (Matter 1.4.1)
+# Class: Simple | Scope: Endpoint
+#
+# CLUSTERS (Server), implemented: 0x0006 On/Off. Inherited: 0x001D, 0x0003, 0x0004, 0x0062.
+# - 0x0003: Identify (M)
+# - 0x0004: Groups (M)
+# - 0x0062: Scenes Management (P, M)
+# - 0x0006: On/Off (M)
+#
+# ELEMENT OVERRIDES:
+# - Identify: TriggerEffect cmd M
+# - Scenes Management: CopyScene cmd P, M
+# - On/Off: Lighting feature M
+#
+# NOTES:
+# - Base class for all lighting devices
+# - Supports basic on/off control
+#################################################################################
+
+#################################################################################
+# Matter 1.4.1 On/Off Cluster (0x0006)
+#################################################################################
+# Cluster Revision: 6 (Matter 1.4.1)
+# Role: Application | Scope: Endpoint
+#
+# PURPOSE:
+# Provides on/off control for lights, switches, and plugs with optional
+# lighting-specific features like timed operations and scene recall.
+#
+# FEATURES:
+# Bit | Code    | Feature              | Conf      | Summary
+# ----|---------|----------------------|-----------|---------------------------
+# 0   | LT      | Lighting             | [!OFFONLY]| Lighting behavior
+# 1   | DF      | DeadFrontBehavior    | [!OFFONLY]| Dead front when off
+# 2   | OFFONLY | OffOnly              | [!(LT\|DF)]| Only Off command
+#
+# ATTRIBUTES:
+# ID     | Name                  | Type              | Constraint | Quality | Default | Access | Conf
+# -------|-----------------------|-------------------|------------|---------|---------|--------|-----
+# 0x0000 | OnOff                 | bool              | all        | SN      | FALSE   | R V    | M
+# 0x4000 | GlobalSceneControl    | bool              | all        |         | TRUE    | R V    | LT
+# 0x4001 | OnTime                | uint16            | all        |         | 0       | RW VO  | LT
+# 0x4002 | OffWaitTime           | uint16            | all        |         | 0       | RW VO  | LT
+# 0x4003 | StartUpOnOff          | StartUpOnOffEnum  | desc       | XN      | MS      | RW VM  | LT
+# 0xFFFC | FeatureMap            | map32             | all        | F       | 0       | R V    | M
+# 0xFFFD | ClusterRevision       | uint16            | all        | F       | 6       | R V    | M
+#
+# DATA TYPES:
+# - StartUpOnOffEnum: Off=0, On=1, Toggle=2 (previous state)
+# - OnOffControlBitmap: AcceptOnlyWhenOn=Bit0
+#
+# COMMANDS:
+# ID   | Name                      | Dir  | Response | Access | Conf
+# -----|---------------------------|------|----------|--------|----------
+# 0x00 | Off                       | C→S  | Y        | O      | M
+# 0x01 | On                        | C→S  | Y        | O      | !OFFONLY
+# 0x02 | Toggle                    | C→S  | Y        | O      | !OFFONLY
+# 0x40 | OffWithEffect             | C→S  | Y        | O      | LT
+# 0x41 | OnWithRecallGlobalScene   | C→S  | Y        | O      | LT
+# 0x42 | OnWithTimedOff            | C→S  | Y        | O      | LT
+#
+# Off: No parameters
+# On: No parameters
+# Toggle: No parameters
+# OffWithEffect: {EffectIdentifier:EffectIdentifierEnum, EffectVariant:enum8}
+# OnWithTimedOff: {OnOffControl:OnOffControlBitmap(0-1), OnTime:uint16(max0xFFFE), OffWaitTime:uint16(max0xFFFE)}
+#
+# QUALITY FLAGS:
+# - S: Scene (can be stored in scenes)
+# - N: NonVolatile (persists across power cycles)
+# - X: Nullable
+#
+# IMPLEMENTATION NOTES:
+# - OnOff attribute: true=On, false=Off
+# - Lighting feature (bit 0) is mandatory for light devices
+# - For Tasmota: Maps to Power<x> commands and relay control
+# - StartUpOnOff: Determines power-on behavior (requires Lighting feature)
+# - GlobalSceneControl: Used with scene recall (requires Lighting feature)
+# - OnTime/OffWaitTime: For timed operations (requires Lighting feature)
+#################################################################################
+
 import matter
 
 # Matter plug-in for core behavior
@@ -26,19 +111,21 @@ import matter
 class Matter_Plugin_Light0 : Matter_Plugin_Device
   static var TYPE = "light0"                        # name of the plug-in in json
   static var DISPLAY_NAME = "Light 0 OnOff"         # display name of the plug-in
-  static var ARG  = "relay"                         # additional argument name (or empty if none)
-  static var ARG_TYPE = / x -> int(x)               # function to convert argument to the right type
-  static var ARG_HINT = "Relay<x> number"
+
+  static var SCHEMA = "relay|"                      # arg name
+                      "l:Relay number|"                    # label (display name)
+                      "t:i|"                        # type: int
+                      "h:Relay<x> number"           # hint
   static var UPDATE_TIME = 250                      # update every 250ms
   static var CLUSTERS  = matter.consolidate_clusters(_class, {
     # 0x001D: inherited                             # Descriptor Cluster 9.5 p.453
     # 0x0003: inherited                             # Identify 1.2 p.16
     # 0x0004: inherited                             # Groups 1.3 p.21
-    # 0x0005: inherited                             # Scenes 1.4 p.30 - no writable
-    0x0006: [0],                                    # On/Off 1.5 p.48
+    # 0x0062: inherited                             # Scenes Management 1.4 (PROVISIONAL) - replaces 0x0005
+    0x0006: [0,0x4000,0x4001,0x4002,0x4003],        # On/Off 1.5 p.48
   })
   static var UPDATE_COMMANDS = matter.UC_LIST(_class, "Power")
-  static var TYPES = { 0x0100: 2 }                  # OnOff Light, but not actually used because Relay is managed by OnOff
+  static var TYPES = { 0x0100: 3 }                  # OnOff Light - Matter 1.4.1 Device Library Rev 3
 
   # Inherited
   # var device                                        # reference to the `device` global object
@@ -49,6 +136,7 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
   var tasmota_relay_index                             # Relay number in Tasmota (1 based), may be nil for Lights 1/2/3 internal
   var light_index                                   # index number when using `light.get()` and `light.set()`
   var shadow_onoff                                    # (bool) status of the light power on/off
+  var on_hold                                         # (int or nil) "Lights delayed on": millis when an On was held, see Light1 `hold_on()`
 
   #############################################################
   # Constructor
@@ -64,8 +152,8 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
   # Parse configuration map
   def parse_configuration(config)
     super(self).parse_configuration(config)
-    # with Light0 we always need relay number but we don't for Light1/2/3 so self.tasmota_relay_index may be `nil`
-    self.tasmota_relay_index = int(config.find(self.ARG #-'relay'-#, nil))
+    # The relay number is optional. When it is nil, set_onoff() and update_shadow() drive the light object at light_index.
+    self.tasmota_relay_index = int(config.find('relay', nil))
     if (self.tasmota_relay_index != nil && self.tasmota_relay_index <= 0)    self.tasmota_relay_index = 1    end
   end
 
@@ -115,10 +203,18 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
   end
 
   #############################################################
+  # hold_on
+  #
+  # Returns true if a received On is held instead of sent (see Light1)
+  # Light0 has no Level Control, so an On is never held
+  def hold_on()
+    return false
+  end
+
+  #############################################################
   # read an attribute
   #
   def read_attribute(session, ctx, tlv_solo)
-    var TLV = matter.TLV
     var cluster = ctx.cluster
     var attribute = ctx.attribute
 
@@ -126,7 +222,15 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
     if   cluster == 0x0006              # ========== On/Off 1.5 p.48 ==========
       self.update_shadow_lazy()
       if   attribute == 0x0000          #  ---------- OnOff / bool ----------
-        return tlv_solo.set(TLV.BOOL, self.shadow_onoff)
+        return tlv_solo.set(0x08 #-TLV.BOOL-#, self.shadow_onoff)
+      elif attribute == 0x4000          #  ---------- GlobalSceneControl / bool ----------
+        return tlv_solo.set(0x08 #-TLV.BOOL-#, true)
+      elif attribute == 0x4001          #  ---------- OnTime / uint16 ----------
+        return tlv_solo.set(0x06 #-TLV.U4-#, 0)
+      elif attribute == 0x4002          #  ---------- OffWaitTime / uint16 ----------
+        return tlv_solo.set(0x06 #-TLV.U4-#, 0)
+      elif attribute == 0x4003          #  ---------- StartUpOnOff / enum8 nullable ----------
+        return tlv_solo.set(0x14 #-TLV.NULL-#, nil)
       end
 
     end
@@ -145,7 +249,14 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
 
     # ====================================================================================================
     if   cluster == 0x0006              # ========== On/Off 1.5 p.48 ==========
-      self.update_shadow_lazy()
+      if !self.mqtt_command_ready(ctx)   return nil   end
+      if command == 0x0001 && (self.on_hold != nil || self.hold_on())
+        ctx.log = "delayed"             # sent with a following level command, or when the delay expires
+        return true
+      end
+      var held = (self.on_hold != nil)  # any other On/Off command sets the state itself,
+      self.on_hold = nil                # relative to the On already reported for a held On
+      if !held   self.update_shadow_lazy()   end
       if   command == 0x0000            # ---------- Off ----------
         self.set_onoff(false)
         self.publish_command('Power', 0)
@@ -158,6 +269,18 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
         self.set_onoff(!self.shadow_onoff)
         self.publish_command('Power', self.shadow_onoff ? 1 : 0)
         return true
+      elif command == 0x0040            # ---------- OffWithEffect ----------
+        self.set_onoff(false)
+        self.publish_command('Power', 0)
+        return true
+      elif command == 0x0041            # ---------- OnWithRecallGlobalScene ----------
+        self.set_onoff(true)
+        self.publish_command('Power', 1)
+        return true
+      elif command == 0x0042            # ---------- OnWithTimedOff ----------
+        self.set_onoff(true)
+        self.publish_command('Power', 1)
+        return true
       end
     end
 
@@ -169,7 +292,7 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
   # Update internal state for virtual devices
   def update_virtual(payload)
     var val_onoff = payload.find("Power")
-    if val_onoff != nil
+    if val_onoff != nil && (self.on_hold == nil || bool(val_onoff))    # delayed On: not switched on yet
       self.set_onoff(bool(val_onoff))
     end
     super(self).update_virtual(payload)
@@ -179,7 +302,7 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
   # For Zigbee devices
   #############################################################
   #############################################################
-  # attributes_refined
+  # zigbee_received
   #
   # Filtered to only events for this endpoint
   # Contains common code for Light 0/1/2/3 to avoid code duplication
@@ -196,7 +319,7 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
         update_list['Power'] = int(entry.val)
       end
       if (entry.key == "Dimmer")
-        update_list['Dimmer'] = int(entry.val)
+        update_list['Bri'] = int(entry.val)   # Zigbee Dimmer is 0..254, same scale as Matter Bri, read by Light1/Light2 update_virtual()
       end
       if (entry.key == "CT")
         update_list['CT'] = int(entry.val)
@@ -213,18 +336,19 @@ class Matter_Plugin_Light0 : Matter_Plugin_Device
   # For Bridge devices
   #############################################################
   #############################################################
-  # Stub for updating shadow values (local copies of what we published to the Matter gateway)
+  # Update shadow values from Status 11 (local copies of what we published to the Matter gateway)
   #
-  # This call is synnchronous and blocking.
+  # This call is synchronous and blocking.
   def parse_status(data, index)
     if index == 11                              # Status 11
-      var state = false
+      var power_key = "POWER" + str(self.tasmota_relay_index)
 
       if self.tasmota_relay_index == 1 && data.contains("POWER")        # special case, can be `POWER` or `POWER1`
-        state = (data.find("POWER") == "ON")
-      else
-        state = (data.find("POWER" + str(self.tasmota_relay_index)) == "ON")
+        power_key = "POWER"
       end
+      if !data.contains(power_key)   return   end
+      var state = (data.find(power_key) == "ON")
+      if self.on_hold != nil && !state   return   end      # delayed On: the remote is not switched on yet
 
       if self.shadow_onoff != bool(state)
         self.attribute_updated(0x0006, 0x0000)

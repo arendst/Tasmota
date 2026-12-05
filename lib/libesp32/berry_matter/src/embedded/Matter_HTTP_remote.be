@@ -40,9 +40,9 @@ class Matter_HTTP_async end
 class Matter_HTTP_remote : Matter_HTTP_async
   var device                                        # reference to matter_device
   var probe_update_time_map                         # number of milliseconds to wait for each async command (map)
-  var probe_next_timestamp_map                      # timestamp for last probe (in millis()) for each `Status <x>`
+  var probe_next_timestamp_map                      # next due time (millis) for each `Status <x>`; 0 = run first
                                                     # if timestamp is `0`, this should be scheduled in priority
-  var async_cb_map                                  # list of callbacks to call with `cb(http_status, payload)`
+  var async_cb_map                                  # map of callback to command filter (nil = all commands); called as cb(status, payload, cmd)
 
   # information about current async command in-flight
   var current_cmd                                   # current async command
@@ -143,7 +143,7 @@ class Matter_HTTP_remote : Matter_HTTP_async
   end
   
   #############################################################
-  # Stub for updating shadow values (local copies of what we published to the Matter gateway)
+  # Update self.info (name, version, hardware, mac) from a parsed Status response
   #
   # This call is synchronous and blocking.
   def parse_status_http(data, index)
@@ -215,12 +215,16 @@ class Matter_HTTP_remote : Matter_HTTP_async
   #############################################################
   # device is alive, update reachable_utc
   def device_is_alive(alive)
+    var changed = self.reachable != alive
     if alive
       # device is known to be reachable
       self.reachable = true
       self.reachable_utc = tasmota.rtc_utc()
     else
       self.reachable = false
+    end
+    if changed && self.device != nil
+      self.device.http_reachable_changed(self)
     end
   end
 
@@ -288,7 +292,7 @@ class Matter_HTTP_remote : Matter_HTTP_async
   end
 
   #############################################################
-  # begin_sync
+  # call_sync
   #
   # Synchronous (blocking version)
   #
@@ -306,7 +310,7 @@ class Matter_HTTP_remote : Matter_HTTP_async
     var ret = super(self).begin_sync(cmd_url, timeout)
     var payload_short = (ret) ? ret : 'nil'
     if size(payload_short) > 30   payload_short = payload_short[0..29] + '...'   end
-    log(format("MTR: HTTP sync-resp  in %i ms from %s: [%i] '%s'", tasmota.millis() - self.time_start, self.addr, size(self.payload), payload_short), 3)
+    log(f"MTR: HTTP {'sync'}-resp in {tasmota.millis() - self.time_start} ms from {self.addr}: [{size(self.payload)}] '{payload_short}'", 3)
     return ret
   end
 
@@ -314,24 +318,26 @@ class Matter_HTTP_remote : Matter_HTTP_async
     if self.current_cmd == nil    return  end       # do nothing if sync request
     var payload_short = (self.payload != nil) ? self.payload : 'nil'
     if size(payload_short) > 30   payload_short = payload_short[0..29] + '...'   end
-    log(format("MTR: HTTP async-resp in %i ms from %s: [%i] '%s'", tasmota.millis() - self.time_start, self.addr, size(self.payload), payload_short), 3)
+    log(f"MTR: HTTP {'async'}-resp in {tasmota.millis() - self.time_start} ms from {self.addr}: [{size(self.payload)}] '{payload_short}'", 3)
     self.dispatch_cb(self.http_status, self.payload)
   end
   def event_http_failed()
     if self.current_cmd == nil    return  end       # do nothing if sync request
-    log("MTR: HTTP failed", 3)
+    log(f"MTR: HTTP failed in={tasmota.millis() - self.time_start} ms from {self.addr}", 3)
+    self.device_is_alive(false)
     self.dispatch_cb(self.http_status, nil)
   end
   def event_http_timeout()
     if self.current_cmd == nil    return  end       # do nothing if sync request
-    log(format("MTR: HTTP timeout http_status=%i phase=%i tcp_status=%i size_payload=%i", self.http_status, self.phase, self.status, size(self.payload)), 3)
+    log(f"MTR: HTTP timeout in={tasmota.millis() - self.time_start} ms from {self.addr}", 3)
+    self.device_is_alive(false)
     self.dispatch_cb(self.http_status, nil)
   end
 
   #############################################################
   # scheduler
   #
-  # check if the timer expired and update_shadow() needs to be called
+  # check which Status <x> command is due and start its async request
   def scheduler()
     var cmd = nil                                 # keep trakck of command
     for k: self.probe_next_timestamp_map.keys()

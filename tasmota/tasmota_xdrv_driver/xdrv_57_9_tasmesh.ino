@@ -44,8 +44,10 @@
 
 #ifdef ESP32
 
-void CB_MESHDataSent(const uint8_t *MAC, esp_now_send_status_t sendStatus);
-void CB_MESHDataSent(const uint8_t *MAC, esp_now_send_status_t sendStatus) {
+void CB_MESHDataSent(const esp_now_send_info_t *tx_info, esp_now_send_status_t sendStatus);
+void CB_MESHDataSent(const esp_now_send_info_t *tx_info, esp_now_send_status_t sendStatus) {
+  if ((nullptr == tx_info) || (nullptr == tx_info->des_addr)) { return; }
+  const uint8_t *MAC = tx_info->des_addr;
   char _destMAC[18];
   ToHex_P(MAC, 6, _destMAC, 18, ':');
   AddLog(LOG_LEVEL_DEBUG, PSTR("MSH: Sent to %s status %d"), _destMAC, sendStatus);
@@ -73,7 +75,7 @@ void CB_MESHDataReceived(const esp_now_recv_info_t *esp_now_info, const uint8_t 
 //        AddLog(LOG_LEVEL_INFO, PSTR("MSH: Rcvd topic %s, payload %*_H"), (char*)_recvPacket->payload + 6, MESH.packetToConsume.front().chunkSize+5, (uint8_t *)&MESH.packetToConsume.front().payload);
         for (auto &_peer : MESH.peers) {
           if (memcmp(_peer.MAC, _recvPacket->sender, 6) == 0) {
-            strcpy(_peer.topic, (char*)_recvPacket->payload + 6);
+            strlcpy(_peer.topic, (char*)_recvPacket->payload + 6, MESH_TOPICSZ);
             MESHsubscribe((char*)&_peer.topic);
             _locked = false;
             return;
@@ -244,15 +246,15 @@ bool MESHinterceptMQTTonBroker(char* _topic, uint8_t* _data, unsigned int data_l
 //  AddLog(LOG_LEVEL_DEBUG, PSTR("MSH: Intercept topic %s"), _topic);
   for (auto &_peer : MESH.peers) {
     GetTopic_P(stopic, CMND, _peer.topic, PSTR("")); //cmnd/topic/
-    if (strlen(_topic) != strlen(_topic)) {
-      return false; // prevent false result when _topic is the leading substring of stopic
+    if (strlen(_topic) <= strlen(stopic)) {
+      continue;     // _topic must be stopic followed by a command, check next peer
     }
     if (memcmp(_topic, stopic, strlen(stopic)) == 0) {
       MESH.sendPacket.chunkSize = strlen(_topic) +1;
 
       if (MESH.sendPacket.chunkSize + data_len > MESH_PAYLOAD_SIZE) {
-        AddLog(LOG_LEVEL_DEBUG, PSTR("MSH: Intercept payload oversized %d"), data_len);
-        return false;
+        AddLog(LOG_LEVEL_INFO, PSTR("MSH: Intercept payload oversized %d, dropped"), data_len);
+        return true;   // message is for the node: never let the broker execute it
       }
 
       memcpy(MESH.sendPacket.receiver, _peer.MAC, 6);
@@ -363,7 +365,7 @@ bool MESHrouteMQTTtoMESH(const char* _topic, char* _data, bool _retained) {
  */
 void MESHregisterNode(uint8_t mode){
   memcpy(MESH.sendPacket.receiver, MESH.broker, 6);  // First 6 bytes -> MAC of broker
-  strcpy((char*)MESH.sendPacket.payload +6, TasmotaGlobal.mqtt_topic);  // Remaining bytes -> topic of node
+  strlcpy((char*)MESH.sendPacket.payload +6, TasmotaGlobal.mqtt_topic, MESH_PAYLOAD_SIZE - 6);  // Remaining bytes -> topic of node
   AddLog(LOG_LEVEL_DEBUG, PSTR("MSH: Register node with topic '%s'"), (char*)MESH.sendPacket.payload +6);
   MESH.sendPacket.TTL = 2;
   MESH.sendPacket.chunks = 1;
@@ -422,14 +424,15 @@ void MESHstartNode(int32_t _channel, uint8_t _role){ //we need a running broker 
 void MESHstartBroker(void) {       // Must be called after WiFi is initialized!! Rule - on system#boot do meshbroker endon
 #ifdef ESP32
   WiFi.mode(WIFI_AP_STA);
+  WiFi.AP.begin();
   AddLog(LOG_LEVEL_INFO, PSTR("MSH: Broker MAC %s"), WiFi.softAPmacAddress().c_str());
   WiFi.softAPmacAddress(MESH.broker); //set MESH.broker to the needed MAC
   uint32_t _channel = WiFi.channel();
 
   esp_now_deinit();  // in case it was already initialized by disconnected
   esp_err_t init_result = esp_now_init();
-  if (esp_err_t() != ESP_OK) {
-    AddLog(LOG_LEVEL_INFO, PSTR("MSH: Broker init failed with error: %s"), init_result);
+  if (init_result != ESP_OK) {
+    AddLog(LOG_LEVEL_INFO, PSTR("MSH: Broker init failed with error: %d"), init_result);
     return;
   }
 
@@ -439,6 +442,13 @@ void MESHstartBroker(void) {       // Must be called after WiFi is initialized!!
   esp_now_register_send_cb(CB_MESHDataSent);
   esp_now_register_recv_cb(CB_MESHDataReceived);
   MESHsetKey(MESH.key);
+  for (auto &_peer : MESH.peers) {  // esp_now_deinit() emptied the ESP-NOW peer table, but known nodes are kept in MESH.peers
+    esp_now_peer_info_t _info = {};
+    _info.channel = MESH.channel;
+    _info.ifidx = (wifi_interface_t)ESP_IF_WIFI_AP;
+    memcpy(_info.peer_addr, _peer.MAC, 6);
+    esp_now_add_peer(&_info);
+  }
   MESHcountPeers();
   memcpy(MESH.sendPacket.sender, MESH.broker, 6);
   MESH.role = ROLE_BROKER;

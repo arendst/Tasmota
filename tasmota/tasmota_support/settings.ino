@@ -45,8 +45,6 @@ void RtcSettingsSave(void) {
     if (RTC_MEM_VALID != RtcSettings.valid) {
       memset(&RtcSettings, 0, sizeof(RtcSettings));
       RtcSettings.valid = RTC_MEM_VALID;
-//      RtcSettings.ex_energy_kWhtoday = Settings->energy_power_calibration2;  // = ex_energy_kWhtoday
-//      RtcSettings.ex_energy_kWhtotal = Settings->power_lock;
       for (uint32_t i = 0; i < 3; i++) {
         RtcSettings.energy_kWhtoday_ph[i] = Settings->energy_kWhtoday_ph[i];
         RtcSettings.energy_kWhtotal_ph[i] = Settings->energy_kWhtotal_ph[i];
@@ -201,6 +199,9 @@ extern "C" {
 extern "C" uint32_t _FS_start;      // 1M = 0x402fb000, 2M = 0x40300000, 4M = 0x40300000
 const uint32_t FLASH_FS_START = (((uint32_t)&_FS_start - 0x40200000) / SPI_FLASH_SEC_SIZE);
 uint32_t SETTINGS_LOCATION = FLASH_FS_START -1;                                                 // 0xFA, 0x0FF or 0x0FF
+
+extern "C" uint32_t _FS_end;
+const uint32_t FLASH_FS_SIZE = (uint32_t)&_FS_end - (uint32_t)&_FS_start;
 
 // From libraries/EEPROM/EEPROM.cpp EEPROMClass
 extern "C" uint32_t _EEPROM_start;  // 1M = 0x402FB000, 2M = 0x403FB000, 4M = 0x405FB000
@@ -546,6 +547,14 @@ bool SettingsConfigRestore(void) {
     valid_settings = (5 == settings_buffer[0xF36]);  // Settings->config_version ESP32C2
 #elif CONFIG_IDF_TARGET_ESP32C6
     valid_settings = (6 == settings_buffer[0xF36]);  // Settings->config_version ESP32C6
+#elif CONFIG_IDF_TARGET_ESP32P4
+    valid_settings = (7 == settings_buffer[0xF36]);  // Settings->config_version ESP32P4
+#elif CONFIG_IDF_TARGET_ESP32C5
+    valid_settings = (8 == settings_buffer[0xF36]);  // Settings->config_version ESP32C5
+#elif CONFIG_IDF_TARGET_ESP32S31
+    valid_settings = (9 == settings_buffer[0xF36]);  // Settings->config_version ESP32S31
+#elif CONFIG_IDF_TARGET_ESP32C61
+    valid_settings = (10 == settings_buffer[0xF36]); // Settings->config_version ESP32C61
 #else
     valid_settings = (1 == settings_buffer[0xF36]);  // Settings->config_version ESP32 all other
 #endif  // CONFIG_IDF_TARGET_ESP32S3
@@ -650,7 +659,7 @@ bool SettingsUpdateText(uint32_t index, const char* replace_me) {
 //  AddLog(LOG_LEVEL_DEBUG, PSTR("TST: start %d, end %d, len %d, current %d, replace %d, diff %d"),
 //    start_pos, end_pos, char_len, current_len, replace_len, diff);
 
-  int too_long = (char_len + diff) - settings_text_size;
+  int too_long = (char_len + diff) - sizeof(Settings->text_pool);
   if (too_long > 0) {
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_CONFIG "Text overflow by %d char(s)"), too_long);
     return false;  // Replace text too long
@@ -663,20 +672,20 @@ bool SettingsUpdateText(uint32_t index, const char* replace_me) {
 
     if (diff != 0) {
       // Shift Settings->text up or down
-      memmove_P(Settings->text_pool + start_pos + replace_len, Settings->text_pool + end_pos, char_len - end_pos);
+      memmove(Settings->text_pool + start_pos + replace_len, Settings->text_pool + end_pos, char_len - end_pos);
     }
     // Replace text
-    memmove_P(Settings->text_pool + start_pos, replace, replace_len);
+    memmove(Settings->text_pool + start_pos, replace, replace_len);
     // Fill for future use
-    memset(Settings->text_pool + char_len + diff, 0x00, settings_text_size - char_len - diff);
+    memset(Settings->text_pool + char_len + diff, 0x00, sizeof(Settings->text_pool) - char_len - diff);
 
     settings_text_mutex = false;
   }
 
 #ifdef DEBUG_FUNC_SETTINGSUPDATETEXT
-  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d, Id %02d = \"%s\""), GetSettingsTextLen(), settings_text_size, settings_text_busy_count, index_save, replace);
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d, Id%02d '%s'"), GetSettingsTextLen(), sizeof(Settings->text_pool), settings_text_busy_count, index_save, replace);
 #else
-  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d"), GetSettingsTextLen(), settings_text_size, settings_text_busy_count);
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d"), GetSettingsTextLen(), sizeof(Settings->text_pool), settings_text_busy_count);
 #endif
 
   return true;
@@ -692,7 +701,7 @@ char* SettingsText(uint32_t index) {
       return (char*)GetWebButton(index-SET_BUTTON17+16);
 #endif  // not FIRMWARE_MINIMAL
 #endif  // USE_WEBSERVER
-    position += settings_text_size -1;  // Setting not supported - internal error - return empty string
+    position += sizeof(Settings->text_pool) -1;  // Setting not supported - internal error - return empty string
   } else {
     SettingsUpdateFinished();
     for (;index > 0; index--) {
@@ -705,11 +714,6 @@ char* SettingsText(uint32_t index) {
 /*********************************************************************************************\
  * Config Save - Save parameters to Flash ONLY if any parameter has changed
 \*********************************************************************************************/
-
-void UpdateBackwardCompatibility(void) {
-  // Perform updates for backward compatibility
-  strlcpy(Settings->user_template_name, SettingsText(SET_TEMPLATE_NAME), sizeof(Settings->user_template_name));
-}
 
 uint32_t GetSettingsAddress(void) {
   return settings_location * SPI_FLASH_SEC_SIZE;
@@ -726,7 +730,6 @@ void SettingsSave(uint8_t rotate) {
  */
 #ifndef FIRMWARE_MINIMAL
   XsnsXdrvCall(FUNC_SAVE_SETTINGS);
-  UpdateBackwardCompatibility();
   if ((GetSettingsCrc32() != settings_crc32) || rotate) {
     if (1 == rotate) {                                 // Use eeprom flash slot only and disable flash rotate from now on (upgrade)
       TasmotaGlobal.stop_flash_rotate = 1;
@@ -905,6 +908,7 @@ void SettingsErase(uint8_t type) {
   else if (3 == type) {    // QPC Reached = QPC and Tasmota and SDK parameter area (0x0F3xxx - 0x0FFFFF)
 #ifdef USE_UFILESYS
     TfsDeleteFile(TASM_FILE_SETTINGS);
+    TfsDeleteFile(TASM_FILE_SETTINGS_LKG);  // Remove LastKnownGood too
 #endif
     EsptoolErase(SETTINGS_LOCATION - CFG_ROTATES, SETTINGS_LOCATION +1);
     _sectorStart = EEPROM_LOCATION;
@@ -972,7 +976,6 @@ void SettingsDefaultSet2(void) {
   SysMBitfield2  mbflag2 = { 0 };
 
 #ifdef ESP8266
-  Settings->gpio16_converted = 0xF5A0;
 //  Settings->config_version = 0;  // ESP8266 (Has been 0 for long time)
 #endif  // ESP8266
 #ifdef ESP32
@@ -986,6 +989,14 @@ void SettingsDefaultSet2(void) {
   Settings->config_version = 5;  // ESP32C2
 #elif CONFIG_IDF_TARGET_ESP32C6
   Settings->config_version = 6;  // ESP32C6
+#elif CONFIG_IDF_TARGET_ESP32P4
+  Settings->config_version = 7;  // ESP32P4
+#elif CONFIG_IDF_TARGET_ESP32C5
+  Settings->config_version = 8;  // ESP32C5
+#elif CONFIG_IDF_TARGET_ESP32S31
+  Settings->config_version = 9;  // ESP32S31
+#elif CONFIG_IDF_TARGET_ESP32C61
+  Settings->config_version = 10; // ESP32C61
 #else
   Settings->config_version = 1;  // ESP32
 #endif  // CONFIG_IDF_TARGET_ESP32S3
@@ -1082,6 +1093,8 @@ void SettingsDefaultSet2(void) {
   ParseIPv4(&Settings->ipv4_rgx_subnetmask, PSTR(WIFI_RGX_SUBNETMASK));
   Settings->sta_config = WIFI_CONFIG_TOOL;
 //  Settings->sta_active = 0;
+  SettingsUpdateText(SET_APBSSID1, PSTR(AP_BSSID1));
+  SettingsUpdateText(SET_APBSSID2, PSTR(AP_BSSID2));
   SettingsUpdateText(SET_STASSID1, PSTR(STA_SSID1));
   SettingsUpdateText(SET_STASSID2, PSTR(STA_SSID2));
   SettingsUpdateText(SET_STAPWD1, PSTR(STA_PASS1));
@@ -1115,9 +1128,7 @@ void SettingsDefaultSet2(void) {
   SettingsUpdateText(SET_WEBPWD, PSTR(WEB_PASSWORD));
   SettingsUpdateText(SET_CORS, PSTR(CORS_DOMAIN));
 #ifdef DISABLE_REFERER_CHK
-  flag5.disable_referer_chk |= false;
-#else
-  flag5.disable_referer_chk |= true;
+  flag5.disable_referer_chk |= 1;
 #endif
 
   // Button
@@ -1222,9 +1233,6 @@ void SettingsDefaultSet2(void) {
 //  Settings->energy_max_power_limit = 0;                            // MaxPowerLimit
   Settings->energy_max_power_limit_hold = MAX_POWER_HOLD;
   Settings->energy_max_power_limit_window = MAX_POWER_WINDOW;
-//  Settings->ex_energy_max_power_safe_limit = 0;                    // MaxSafePowerLimit
-//  Settings->ex_energy_max_power_safe_limit_hold = SAFE_POWER_HOLD;
-//  Settings->ex_energy_max_power_safe_limit_window = SAFE_POWER_WINDOW;
 //  Settings->energy_max_energy = 0;                                 // MaxEnergy
 //  Settings->energy_max_energy_start = 0;                           // MaxEnergyStart
 //  Settings->energy_kWhtotal_ph[0] = 0;
@@ -1406,7 +1414,8 @@ void SettingsDefaultSet2(void) {
 
   SettingsDefaultWebColor();
 
-  memset(&Settings->sensors, 0xFF, 32);  // Enable all possible sensors
+  memset(&Settings->sensors, 0xFF, 32);  // Enable all possible sensors 1..128
+  memset(&Settings->sensors2, 0xFF, 8);  // Enable all possible sensors 128..160
 #ifndef FIRMWARE_MINIMAL    // not needed in minimal/safeboot because of disabled feature and Settings are not saved anyways
   SettingsEnableAllI2cDrivers();
 #endif // FIRMWARE_MINIMAL
@@ -1440,6 +1449,7 @@ void SettingsDefaultSet2(void) {
 
   // Matter
   flag6.matter_enabled |= MATTER_ENABLED;
+  flag6.tls_use_ecdsa |= MQTT_TLS_ECDSA;
 
   Settings->flag = flag;
   Settings->flag2 = flag2;
@@ -1519,136 +1529,14 @@ void SettingsEnableAllI2cDrivers(void) {
   Settings->i2c_drivers[0] = I2CDRIVERS_0_31;
   Settings->i2c_drivers[1] = I2CDRIVERS_32_63;
   Settings->i2c_drivers[2] = I2CDRIVERS_64_95;
+  Settings->i2c_drivers2[0] = I2CDRIVERS_96_127;
+  Settings->i2c_drivers2[1] = I2CDRIVERS_128_159;
 }
 
 /********************************************************************************************/
 
 void SettingsDelta(void) {
   if (Settings->version != TASMOTA_VERSION) {  // Fix version dependent changes
-
-#ifdef ESP8266
-#ifndef UPGRADE_V8_MIN
-    // Although no direct upgrade is supported try to make a viable environment
-    if (Settings->version < 0x08000000) {
-      // Save SSIDs and Passwords
-      char temp31[strlen(Settings->ex_sta_ssid[0]) +1];
-      strncpy(temp31, Settings->ex_sta_ssid[0], sizeof(temp31));
-      char temp32[strlen(Settings->ex_sta_ssid[1]) +1];
-      strncpy(temp32, Settings->ex_sta_ssid[1], sizeof(temp32));
-      char temp41[strlen(Settings->ex_sta_pwd[0]) +1];
-      strncpy(temp41, Settings->ex_sta_pwd[0], sizeof(temp41));
-      char temp42[strlen(Settings->ex_sta_pwd[1]) +1];
-      strncpy(temp42, Settings->ex_sta_pwd[1], sizeof(temp42));
-
-      char temp7[strlen(Settings->ex_mqtt_host) +1];
-      strncpy(temp7, Settings->ex_mqtt_host, sizeof(temp7));
-      char temp9[strlen(Settings->ex_mqtt_user) +1];
-      strncpy(temp9, Settings->ex_mqtt_user, sizeof(temp9));
-      char temp10[strlen(Settings->ex_mqtt_pwd) +1];
-      strncpy(temp10, Settings->ex_mqtt_pwd, sizeof(temp10));
-      char temp11[strlen(Settings->ex_mqtt_topic) +1];
-      strncpy(temp11, Settings->ex_mqtt_topic, sizeof(temp11));
-
-      SettingsDefault();
-
-      // Restore current SSIDs and Passwords
-      SettingsUpdateText(SET_STASSID1, temp31);
-      SettingsUpdateText(SET_STASSID2, temp32);
-      SettingsUpdateText(SET_STAPWD1, temp41);
-      SettingsUpdateText(SET_STAPWD2, temp42);
-
-#if defined(USE_MQTT_TLS) && defined(USE_MQTT_AWS_IOT)
-      if (!strlen(Settings->ex_mqtt_user)) {
-        SettingsUpdateText(SET_MQTT_HOST, temp7);
-        SettingsUpdateText(SET_MQTT_USER, temp9);
-      } else {
-        char aws_mqtt_host[66];
-        snprintf_P(aws_mqtt_host, sizeof(aws_mqtt_host), PSTR("%s%s"), temp9, temp7);
-        SettingsUpdateText(SET_MQTT_HOST, aws_mqtt_host);
-        SettingsUpdateText(SET_MQTT_USER, "");
-      }
-#else  // No USE_MQTT_TLS and USE_MQTT_AWS_IOT
-      SettingsUpdateText(SET_MQTT_HOST, temp7);
-      SettingsUpdateText(SET_MQTT_USER, temp9);
-#endif  // USE_MQTT_TLS and USE_MQTT_AWS_IOT
-      SettingsUpdateText(SET_MQTT_PWD, temp10);
-      SettingsUpdateText(SET_MQTT_TOPIC, temp11);
-    }
-#endif  // UPGRADE_V8_MIN
-
-    if (Settings->version < 0x08020003) {
-      SettingsUpdateText(SET_TEMPLATE_NAME, Settings->user_template_name);
-      Settings->zb_channel = 0;      // set channel to zero to force reinit of zigbee parameters
-    }
-#endif  // ESP8266
-
-    if (Settings->version < 0x08020004) {
-      Settings->flag3.mqtt_buttons = 0;  // SetOption73 (0) - Decouple button from relay and send just mqtt topic
-#ifdef ESP8266
-      Settings->config_version = 0;  // ESP8266 (Has been 0 for long time)
-#endif  // ESP8266
-#ifdef ESP32
-#if CONFIG_IDF_TARGET_ESP32S3
-      Settings->config_version = 2;  // ESP32S3
-#elif CONFIG_IDF_TARGET_ESP32S2
-      Settings->config_version = 3;  // ESP32S2
-#elif CONFIG_IDF_TARGET_ESP32C3
-      Settings->config_version = 4;  // ESP32C3
-#elif CONFIG_IDF_TARGET_ESP32C2
-      Settings->config_version = 5;  // ESP32C2
-#elif CONFIG_IDF_TARGET_ESP32C6
-      Settings->config_version = 6;  // ESP32C6
-#else
-      Settings->config_version = 1;  // ESP32
-#endif  // CONFIG_IDF_TARGET_ESP32S3
-#endif  // ESP32
-    }
-    if (Settings->version < 0x08020006) {
-#ifdef ESP32
-      Settings->module = WEMOS;
-      ModuleDefault(WEMOS);
-#endif  // ESP32
-      // make sure the empty rules have two consecutive NULLs, to be compatible with compressed rules
-      if (Settings->rules[0][0] == 0) { Settings->rules[0][1] = 0; }
-      if (Settings->rules[1][0] == 0) { Settings->rules[1][1] = 0; }
-      if (Settings->rules[2][0] == 0) { Settings->rules[2][1] = 0; }
-    }
-    if (Settings->version < 0x08030002) {
-      SettingsUpdateText(SET_DEVICENAME, SettingsText(SET_FRIENDLYNAME1));
-      Settings->ledpwm_off = 0;
-      Settings->ledpwm_on = 255;
-      Settings->ledpwm_mask = 0;
-    }
-    if (Settings->version < 0x08030104) {
-      Settings->flag4.network_wifi = 1;
-      Settings->flag4.network_ethernet = 1;
-    }
-#ifdef ESP32
-    if (Settings->version < 0x08030105) {
-      Settings->eth_type = ETH_TYPE;
-      Settings->eth_clk_mode = ETH_CLKMODE;
-      Settings->eth_address = ETH_ADDRESS;
-    }
-#endif  // ESP32
-    if (Settings->version < 0x08030106) {
-      Settings->fallback_module = FALLBACK_MODULE;
-    }
-    if (Settings->version < 0x08040003) {
-      Settings->energy_power_delta[0] = Settings->hass_new_discovery; // replaced ex2_energy_power_delta on 8.5.0.1
-      Settings->energy_power_delta[1] = 0;
-      Settings->energy_power_delta[2] = 0;
-    }
-#ifdef ESP8266
-    if (Settings->version < 0x09000002) {
-      char parameters[32];
-      snprintf_P(parameters, sizeof(parameters), PSTR("%d,%d,%d,%d,%d"),
-        Settings->influxdb_version, Settings->sensors[0][0], Settings->sensors[0][1], (int)Settings->sensors[0][2], Settings->mbflag2.data);
-      SettingsUpdateText(SET_ADC_PARAM1, parameters);
-    }
-#endif  // ESP8266
-    if (Settings->version < 0x09010000) {
-      Settings->dimmer_step = DEFAULT_DIMMER_STEP;
-    }
     if (Settings->version < 0x09020003) {
       Settings->flag3.use_wifi_rescan = true;  // As a result of #10395
     }
@@ -1680,8 +1568,8 @@ void SettingsDelta(void) {
     if (Settings->version < 0x09050002) {
       if (Settings->cfg_size != sizeof(TSettings)) {
         // Fix onetime Settings layout due to changed ESP32-C3 myio and mytmplt types sizes
-        memmove_P((uint8_t*)&Settings->user_template, (uint8_t*)&Settings->free_esp32c3_3D8, sizeof(TSettings) - 0x3FC);
-        memmove_P((uint8_t*)&Settings->eth_type, (uint8_t*)&Settings->free_esp32c3_42A, sizeof(TSettings) - 0x446);
+        memmove((uint8_t*)&Settings->user_template, (uint8_t*)&Settings->free_esp32c3_3D8, sizeof(TSettings) - 0x3FC);
+        memmove((uint8_t*)&Settings->eth_type, (uint8_t*)&Settings->free_esp32c3_42A, sizeof(TSettings) - 0x446);
         // Reset for future use
         memset(&Settings->free_esp32c3_3D8, 0x00, sizeof(Settings->free_esp32c3_3D8));
         memset(&Settings->free_esp32c3_42A, 0x00, sizeof(Settings->free_esp32c3_42A));
@@ -1709,9 +1597,9 @@ void SettingsDelta(void) {
     }
     if (Settings->version < 0x09050007) {
 #ifdef DISABLE_REFERER_CHK
-      Settings->flag5.disable_referer_chk |= false;
+      Settings->flag5.disable_referer_chk = 1;
 #else
-      Settings->flag5.disable_referer_chk |= true;
+      Settings->flag5.disable_referer_chk = 0;
 #endif
     }
     if (Settings->version < 0x09050009) {  // 9.5.0.9
@@ -1860,21 +1748,55 @@ void SettingsDelta(void) {
     }
     if (Settings->version < 0x0E030007) {  // 14.3.0.7
       // move up uint8_t knx_CB_registered from 4A8 to 533
-      memmove_P((uint8_t*)&Settings->knx_CB_registered, (uint8_t*)&Settings->switchmode, 1);
+      memmove((uint8_t*)&Settings->knx_CB_registered, (uint8_t*)&Settings->switchmode, 1);
       // move up uint8_t global_sensor_index[3] from 4C5 to 53C
-      memmove_P((uint8_t*)&Settings->global_sensor_index, (uint8_t*)&Settings->switchmode +29, 3);
+      memmove((uint8_t*)&Settings->global_sensor_index, (uint8_t*)&Settings->switchmode +29, 3);
       // move dn uint8_t switchmode[MAX_SWITCHES_SET] from 4A9 to 4A8
-      memmove_P((uint8_t*)&Settings->switchmode, (uint8_t*)&Settings->switchmode +1, 28);
+      memmove((uint8_t*)&Settings->switchmode, (uint8_t*)&Settings->switchmode +1, 28);
       for (uint32_t i = 28; i < MAX_SWITCHES_SET; i++) {
         Settings->switchmode[i] = SWITCH_MODE;
       }
       // move up int8_t shutter_tilt_pos[MAX_SHUTTERS], uint16_t influxdb_period and uint16_t rf_duplicate_timefrom 51C to 534
-      memmove_P((uint8_t*)&Settings->shutter_tilt_pos, (uint8_t*)&Settings->shutter_tilt_config +12, 8);
+      memmove((uint8_t*)&Settings->shutter_tilt_pos, (uint8_t*)&Settings->shutter_tilt_config +12, 8);
       // move up int8_t shutter_tilt_config[5][MAX_SHUTTERS] from 508 to 510
-      memmove_P((uint8_t*)&Settings->shutter_tilt_config, (uint8_t*)&Settings->shutter_tilt_config -8, 20);
+      memmove((uint8_t*)&Settings->shutter_tilt_config, (uint8_t*)&Settings->shutter_tilt_config -8, 20);
       for (uint32_t i = 14; i < MAX_INTERLOCKS_SET; i++) {
         Settings->interlock[i] = 0;
       }
+    }
+#ifdef USE_DINGTIAN_RELAY                           // Support the Dingian board using 74'595 and 74'165 shift registers
+    if (Settings->version < 0x0F020004) {  // 15.2.0.4
+      Settings->flag5.shift595_invert_outputs = 0;  // SetOption133 - Do not invert 74HC595 shift register outputs
+#ifdef DINGTIAN_INPUTS_INVERTED
+      Settings->flag3.pcf8574_ports_inverted = 1;   // SetOption81 - Invert inputs (74HC165)
+#else
+      Settings->flag3.pcf8574_ports_inverted = 0;   // SetOption81 - Do not invert inputs (74HC165)
+#endif  // DINGTIAN_INPUTS_INVERTED
+    }
+#endif  // USE_DINGTIAN_RELAY
+    if (Settings->version < 0x0F020006) {  // 15.2.0.6
+      Settings->i2c_drivers2[0] = I2CDRIVERS_96_127;
+      Settings->i2c_drivers2[1] = I2CDRIVERS_128_159;
+    }
+    // Split of EnableEndStopTime into OpenEndStopTime and CloseEndStopTime flags
+    if (Settings->version < 0x0F060002) {  // 15.6.0.2
+      // ESP8266 Shutter driver (data always exposed, but otherwise unused)
+      for (size_t shutter_idx = 0; shutter_idx < MAX_SHUTTERS; shutter_idx++) {
+        if (Settings->shutter_options[shutter_idx] & 4) {
+          Settings->shutter_options[shutter_idx] |= 16;
+        }
+      }
+    }
+#ifdef ESP8266
+    if (Settings->version < 0x10000004) {  // 16.0.0.4
+      // Ex gpio16_converted and free_esp8266_3D0 now hold the packed device local pose (USE_LOCATION).
+      // Clear once as it may hold the gpio16 conversion marker or ex_friendlyname text from before v9.1.
+      // Kept on downgrade and re-upgrade
+      memset(Settings->location_packed, 0, sizeof(Settings->location_packed));
+    }
+#endif  // ESP8266
+    if (Settings->version < 0x10000006) {  // 16.0.0.6
+      memset(&Settings->sensors2, 0xFF, 8);  // Enable all possible sensors 128..160
     }
 
     Settings->version = TASMOTA_VERSION;

@@ -45,7 +45,7 @@
 #define D_ERROR_FILESYSTEM_NOT_READY "SHT: ERROR File system not enabled"
 #define D_ERROR_FILE_NOT_FOUND "SHT: ERROR File system not ready or file not found"
 
-const uint16_t SHUTTER_VERSION = 0x0100;  // Latest driver version (See settings deltas below)
+const uint16_t SHUTTER_VERSION = 0x0101;  // Latest driver version (See settings deltas below)
 
 typedef struct { // depreciated 2023-04-28
   int8_t pos;
@@ -89,7 +89,7 @@ struct SHUTTERSETTINGS {
   uint16_t      shutter_opentime[MAX_SHUTTERS_ESP32];
   uint16_t      shutter_closetime[MAX_SHUTTERS_ESP32];
   int16_t       shuttercoeff[5][MAX_SHUTTERS_ESP32];
-  uint8_t       shutter_options[MAX_SHUTTERS_ESP32];       // bit1:INVERT bit2: LOCK  bit3: ExtraEndStop bit4: INVert WebButtons bit5: extraStopRelay
+  uint8_t       shutter_options[MAX_SHUTTERS_ESP32];       // bit1: INVERT (1)  bit2: LOCK (2)  bit3: ExtraOpenEndStopTime (4)  bit4: INVert WebButtons (8)  bit5: extraStopRelay (16)  bit6: ExtraCloseEndStopTime (32)
   uint8_t       shutter_set50percent[MAX_SHUTTERS_ESP32];
   uint8_t       shutter_position[MAX_SHUTTERS_ESP32];
   uint8_t       shutter_startrelay[MAX_SHUTTERS_ESP32];
@@ -124,24 +124,25 @@ const char kShutterCommands[] PROGMEM = D_PRFX_SHUTTER "|"
   D_CMND_SHUTTER_OPEN "|" D_CMND_SHUTTER_CLOSE "|" D_CMND_SHUTTER_TOGGLE "|" D_CMND_SHUTTER_TOGGLEDIR "|" D_CMND_SHUTTER_STOP "|" D_CMND_SHUTTER_POSITION "|"
   D_CMND_SHUTTER_OPENTIME "|" D_CMND_SHUTTER_CLOSETIME "|" D_CMND_SHUTTER_RELAY "|" D_CMND_SHUTTER_MODE "|"  D_CMND_SHUTTER_PWMRANGE "|"
   D_CMND_SHUTTER_SETHALFWAY "|" D_CMND_SHUTTER_SETCLOSE "|" D_CMND_SHUTTER_SETOPEN "|" D_CMND_SHUTTER_INVERT "|" D_CMND_SHUTTER_CLIBRATION "|"
-  D_CMND_SHUTTER_MOTORDELAY "|" D_CMND_SHUTTER_FREQUENCY "|" D_CMND_SHUTTER_BUTTON "|" D_CMND_SHUTTER_LOCK "|" D_CMND_SHUTTER_ENABLEENDSTOPTIME "|" D_CMND_SHUTTER_INVERTWEBBUTTONS "|"
+  D_CMND_SHUTTER_MOTORDELAY "|" D_CMND_SHUTTER_FREQUENCY "|" D_CMND_SHUTTER_BUTTON "|" D_CMND_SHUTTER_LOCK "|" D_CMND_SHUTTER_OPENENDSTOPTIME "|" D_CMND_SHUTTER_CLOSEENDSTOPTIME "|" D_CMND_SHUTTER_INVERTWEBBUTTONS "|"
   D_CMND_SHUTTER_STOPOPEN "|" D_CMND_SHUTTER_STOPCLOSE "|" D_CMND_SHUTTER_STOPTOGGLE "|" D_CMND_SHUTTER_STOPTOGGLEDIR "|" D_CMND_SHUTTER_STOPPOSITION "|" D_CMND_SHUTTER_INCDEC "|"
 #ifdef SHUTTER_UNITTEST
   D_CMND_SHUTTER_UNITTEST "|" 
 #endif  // SHUTTER_UNITTEST
   D_CMND_SHUTTER_TILTCONFIG "|" D_CMND_SHUTTER_SETTILT "|" D_CMND_SHUTTER_TILTINCDEC "|" D_CMND_SHUTTER_MOTORSTOP "|" D_CMND_SHUTTER_SETUP "|"
-  D_CMD_SHUTTER_EXTRASTOPRELAY;
+  D_CMD_SHUTTER_EXTRASTOPRELAY "|" D_CMND_SHUTTER_SETPOSITION;
 
 void (* const ShutterCommand[])(void) PROGMEM = {
   &CmndShutterOpen, &CmndShutterClose, &CmndShutterToggle, &CmndShutterToggleDir, &CmndShutterStop, &CmndShutterPosition,
   &CmndShutterOpenTime, &CmndShutterCloseTime, &CmndShutterRelay, &CmndShutterMode, &CmndShutterPwmRange,
   &CmndShutterSetHalfway, &CmndShutterSetClose, &CmndShutterSetOpen, &CmndShutterInvert, &CmndShutterCalibration , &CmndShutterMotorDelay,
-  &CmndShutterFrequency, &CmndShutterButton, &CmndShutterLock, &CmndShutterEnableEndStopTime, &CmndShutterInvertWebButtons,
+  &CmndShutterFrequency, &CmndShutterButton, &CmndShutterLock, &CmndShutterOpenEndStopTime, &CmndShutterCloseEndStopTime, &CmndShutterInvertWebButtons,
   &CmndShutterStopOpen, &CmndShutterStopClose, &CmndShutterStopToggle, &CmndShutterStopToggleDir, &CmndShutterStopPosition, &CmndShutterIncDec,
 #ifdef SHUTTER_UNITTEST
   &CmndShutterUnitTest,
 #endif  // SHUTTER_UNITTEST
-  &CmndShutterTiltConfig, &CmndShutterSetTilt, &CmndShutterTiltIncDec, &CmndShutterMotorStop, &CmndShutterSetup, &CmndShutterExtraStopPulseRelay
+  &CmndShutterTiltConfig, &CmndShutterSetTilt, &CmndShutterTiltIncDec, &CmndShutterMotorStop, &CmndShutterSetup, &CmndShutterExtraStopPulseRelay,
+  &CmndShutterSetPosition
   };
 
   const char JSON_SHUTTER_POS[] PROGMEM = "\"" D_PRFX_SHUTTER "%d\":{\"Position\":%d,\"Direction\":%d,\"Target\":%d,\"Tilt\":%d}";
@@ -571,12 +572,15 @@ void ShutterInit(void)
       ShutterGlobal.RelayShutterMask |= 3 << (ShutterSettings.shutter_startrelay[i] -1)  ;
 
       // All shutters must have same mode. Switch OR Pulse. N
-      switch (Settings->pulse_timer[i]) {
+      //AddLog(LOG_LEVEL_DEBUG, PSTR("SHT: Testing Pulsetime on %d"), ShutterSettings.shutter_startrelay[i]);
+      switch (Settings->pulse_timer[ShutterSettings.shutter_startrelay[i]]) {
         case 0:
           Shutter[i].switch_mode = SHT_SWITCH;
+          //AddLog(LOG_LEVEL_INFO, PSTR("SHT: Shutter %d is SWITCH"), i+1);
         break;
         default:
           Shutter[i].switch_mode = SHT_PULSE;
+          //AddLog(LOG_LEVEL_INFO, PSTR("SHT: Shutter %d is PULSE"), i+1);
         break;
       }
 
@@ -693,9 +697,9 @@ void ShutterInit(void)
 
       AddLog(LOG_LEVEL_DEBUG, PSTR("SHT: Shtr%d min realpos_chg: %d, min tilt_chg %d"), i+1, Shutter[i].min_realPositionChange, Shutter[i].min_TiltChange);
       AddLog(LOG_LEVEL_DEBUG, PSTR("SHT: Shtr%d Openvel %d, Closevel: %d"), i+1, ShutterGlobal.open_velocity_max, Shutter[i].close_velocity_max);
-      AddLog(LOG_LEVEL_DEBUG, PSTR("SHT: Shtr%d Init. Pos %d, Inv %d, Locked %d, Endstop enab %d, webButt inv %d, Motordel: %d"),
+      AddLog(LOG_LEVEL_DEBUG, PSTR("SHT: Shtr%d Init. Pos %d, Inv %d, Locked %d, OpenEndStop enab %d, CloseEndStop enab %d, webButt inv %d, Motordel: %d"),
         i+1,  Shutter[i].real_position,
-        (ShutterSettings.shutter_options[i] & 1) ? 1 : 0, (ShutterSettings.shutter_options[i] & 2) ? 1 : 0, (ShutterSettings.shutter_options[i] & 4) ? 1 : 0, (ShutterSettings.shutter_options[i] & 8) ? 1 : 0, Shutter[i].motordelay);
+        (ShutterSettings.shutter_options[i] & 1) ? 1 : 0, (ShutterSettings.shutter_options[i] & 2) ? 1 : 0, (ShutterSettings.shutter_options[i] & 4) ? 1 : 0, (ShutterSettings.shutter_options[i] & 32) ? 1 : 0, (ShutterSettings.shutter_options[i] & 8) ? 1 : 0, Shutter[i].motordelay);
     } else {
       // terminate loop at first INVALID Shutter[i].
       break;
@@ -885,7 +889,7 @@ void ShutterRelayChanged(void)
 	for (uint32_t i = 0; i < TasmotaGlobal.shutters_present; i++) {
 		power_t powerstate_local = (TasmotaGlobal.power >> (ShutterSettings.shutter_startrelay[i] - 1)) & 3;
     // SRC_IGNORE added because INTERLOCK function bite causes this as last source for changing the relay.
-		//uint8   manual_relays_changed = ((ShutterGlobal.RelayCurrentMask >> (ShutterSettings.shutter_startrelay[i] -1)) & 3) && SRC_IGNORE != TasmotaGlobal.last_source && SRC_SHUTTER != TasmotaGlobal.last_source && SRC_PULSETIMER != TasmotaGlobal.last_source ;
+		// uint8   manual_relays_changed = ((ShutterGlobal.RelayCurrentMask >> (ShutterSettings.shutter_startrelay[i] -1)) & 3) && SRC_IGNORE != TasmotaGlobal.last_source && SRC_SHUTTER != TasmotaGlobal.last_source && SRC_PULSETIMER != TasmotaGlobal.last_source ;
     uint8   manual_relays_changed = ((ShutterGlobal.RelayCurrentMask >> (ShutterSettings.shutter_startrelay[i] - 1)) & 3) && SRC_SHUTTER != TasmotaGlobal.last_source && SRC_PULSETIMER != TasmotaGlobal.last_source ;
     //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Shtr%d, Source %s, Powerstate %ld, RelayMask %d, ManualChange %d"),
     //  i+1, GetTextIndexed(stemp1, sizeof(stemp1), TasmotaGlobal.last_source, kCommandSource), powerstate_local,ShutterGlobal.RelayCurrentMask,manual_relays_changed);
@@ -1097,6 +1101,15 @@ void ShutterSettingsDelta(void) {
       }
     }
 
+    // Split of EnableEndStopTime into OpenEndStopTime and CloseEndStopTime flags
+    if (ShutterSettings.version < 0x0101) {
+      for (uint8_t i=0; i < MAX_SHUTTERS_ESP32; i++){
+        if(ShutterSettings.shutter_options[i] & 4) {
+          ShutterSettings.shutter_options[i] |= 32;
+        }
+      }
+    }
+
     // Set current version and save settings
     ShutterSettings.version = SHUTTER_VERSION;
     ShutterSettingsSave();
@@ -1171,6 +1184,7 @@ void ShutterStartInit(uint32_t i, int32_t direction, int32_t target_pos)
       || ( (-1 == direction) &&  (Shutter[i].real_position <= Shutter[i].min_realPositionChange)) )
      && abs(Shutter[i].tilt_real_pos-Shutter[i].tilt_target_pos) <=  Shutter[i].min_TiltChange) {
     ShutterGlobal.skip_relay_change = 1;
+    //AddLog(LOG_LEVEL_INFO, "SHT: Setting skip relay to 1");
   } else {
     Shutter[i].pwm_velocity = 0;
     ShutterWaitForMotorStart(i);
@@ -1235,7 +1249,7 @@ bool ShutterStatus(void) {
                                   "\"Mode\":\"%d\","
                                   "\"TiltConfig\":[%d,%d,%d,%d,%d]}"),
                                   i, ShutterSettings.shutter_startrelay[i], ShutterSettings.shutter_startrelay[i] +1, ShutterSettings.shutter_opentime[i], ShutterSettings.shutter_closetime[i],
-                                  ShutterSettings.shutter_set50percent[i], ShutterSettings.shutter_motordelay[i], GetBinary8(ShutterSettings.shutter_options[i], 4).c_str(),
+                                  ShutterSettings.shutter_set50percent[i], ShutterSettings.shutter_motordelay[i], GetBinary8(ShutterSettings.shutter_options[i], 6).c_str(),
                                   ShutterSettings.shuttercoeff[0][i], ShutterSettings.shuttercoeff[1][i], ShutterSettings.shuttercoeff[2][i], ShutterSettings.shuttercoeff[3][i], ShutterSettings.shuttercoeff[4][i],
                                   ShutterSettings.shutter_mode, 
                                   ShutterSettings.shutter_tilt_config[0][i], ShutterSettings.shutter_tilt_config[1][i], ShutterSettings.shutter_tilt_config[2][i], ShutterSettings.shutter_tilt_config[3][i], ShutterSettings.shutter_tilt_config[4][i]
@@ -1289,6 +1303,7 @@ void ShutterUpdatePosition(void)
         next_possible_stop_position, Shutter[i].target_position, velocity_change_per_step_max, Shutter[i].direction,Shutter[i].tilt_real_pos, Shutter[i].tilt_target_pos,
          Shutter[i].tiltmoving, Shutter[i].pwm_value);
 
+#ifdef USE_ENERGY_SENSOR
       // Check calibration mode and energy information
       // only execute every second step to remove some stress from the current sensor.
       if (ShutterGlobal.callibration_run && Shutter[i].time%2 == 0) {
@@ -1310,6 +1325,7 @@ void ShutterUpdatePosition(void)
           ShutterGlobal.stopp_armed = 0;
         }
       }
+#endif  // USE_ENERGY_SENSOR
       // Check if shutter reached its target position or if the speed falls below the minimum value
       if ( ((Shutter[i].real_position * Shutter[i].direction >= Shutter[i].target_position * Shutter[i].direction &&  Shutter[i].tiltmoving==0) ||
            ((int16_t)Shutter[i].tilt_real_pos * Shutter[i].direction * Shutter[i].tilt_config[2] >= (int16_t)Shutter[i].tilt_target_pos * Shutter[i].direction * Shutter[i].tilt_config[2] && Shutter[i].tiltmoving==1))
@@ -1378,8 +1394,7 @@ void ShutterUpdateVelocity(uint8_t i)
 
 void ShutterWaitForMotorStart(uint8_t i)
 {
-  uint32_t end_time = Shutter[i].last_stop_time + ShutterSettings.shutter_motorstop;
-  while (!TimeReached(end_time)) {
+  while (millis() - Shutter[i].last_stop_time < ShutterSettings.shutter_motorstop) { // statement is overflow proof
     loop();
   }
   //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Stoptime done"));
@@ -1545,9 +1560,12 @@ void CmndShutterButton(void)
             case 6:
             case 7:
             case 8:
+              if (field==1)
+                setting.position[i-5].mqtt_broadcast = true;
+            break;
             case 9:
               if (field==1)
-                setting.position[i-6].mqtt_broadcast = true;
+                setting.mqtt_all = true;
             break;
           }
           if (isShortCommand) {
@@ -1634,6 +1652,7 @@ void CmndShutterButton(void)
             else
               setting_chr_ptr += sprintf_P(setting_chr_ptr, PSTR(" -"));
           }
+          setting_chr_ptr += sprintf_P(setting_chr_ptr, setting.mqtt_all ? PSTR(" 1") : PSTR(" -"));
         }
       }
       ShutterSettingsSave();
@@ -1697,9 +1716,14 @@ void CmndShutterCloseTime(void)
   }
 }
 
-void CmndShutterEnableEndStopTime(void)
+void CmndShutterOpenEndStopTime(void)
 {
   ShutterOptionsSetHelper(4);
+}
+
+void CmndShutterCloseEndStopTime(void)
+{
+  ShutterOptionsSetHelper(32);
 }
 
 void CmndShutterExtraStopPulseRelay(void)
@@ -1885,9 +1909,11 @@ void CmndShutterPosition(void)
       if ( (target_pos_percent >= 0) && (target_pos_percent <= 100) &&
            (abs(Shutter[index].target_position - Shutter[index].real_position ) > Shutter[index].min_realPositionChange ||
             abs(Shutter[index].tilt_target_pos - Shutter[index].tilt_real_pos ) > Shutter[index].min_TiltChange) ) {
-        if (ShutterSettings.shutter_options[index] & 4) {
-          if (0   == target_pos_percent && Shutter[index].real_position > 0) Shutter[index].target_position -= 1 * RESOLUTION * STEPS_PER_SECOND;
-          if (100 == target_pos_percent && Shutter[index].real_position < Shutter[index].open_max) Shutter[index].target_position += 1 * RESOLUTION * STEPS_PER_SECOND;
+        if ((ShutterSettings.shutter_options[index] & 4) && 100 == target_pos_percent && Shutter[index].real_position < Shutter[index].open_max) {
+          Shutter[index].target_position += 1 * RESOLUTION * STEPS_PER_SECOND;
+        }
+        if ((ShutterSettings.shutter_options[index] & 32) && 0 == target_pos_percent && Shutter[index].real_position > 0) {
+          Shutter[index].target_position -= 1 * RESOLUTION * STEPS_PER_SECOND;
         }
         int8_t new_shutterdirection;
         if (abs(Shutter[index].target_position - Shutter[index].real_position ) > Shutter[index].min_realPositionChange) {
@@ -2022,16 +2048,36 @@ void CmndShutterRelay(void)
   ResponseAppend_P(PSTR("}"));
 }
 
-void CmndShutterSetClose(void)
+void CmndShutterSetPosition(void)
 {
+  int16_t  index = XdrvMailbox.index - 1;
+  int16_t  new_position = (ShutterSettings.shutter_options[index] & 1) ? 100 - XdrvMailbox.payload : XdrvMailbox.payload;
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= TasmotaGlobal.shutters_present)) {
-    Shutter[XdrvMailbox.index - 1].real_position            = 0;
-    Shutter[XdrvMailbox.index - 1].tilt_real_pos            = Shutter[XdrvMailbox.index - 1].tilt_config[0];
-    Shutter[XdrvMailbox.index - 1].lastdirection            = -1;
-    ShutterStartInit(XdrvMailbox.index -1, 0, 0);
-    ShutterSettings.shutter_position[XdrvMailbox.index - 1] = 0;
+    Shutter[index].real_position = ShutterPercentToRealPosition(new_position, index);
+    switch (new_position) {
+      case 0:
+        Shutter[index].tilt_real_pos = Shutter[index].tilt_config[0];
+        Shutter[index].lastdirection = -1;
+      case 100: 
+        Shutter[index].tilt_real_pos = Shutter[index].tilt_config[1];
+        Shutter[index].lastdirection = 1;
+    }
+    ShutterStartInit(index, 0, Shutter[index].real_position);
+    ShutterSettings.shutter_position[index] = new_position;
     ResponseCmndIdxChar(D_CONFIGURATION_RESET);
   }
+}
+
+void CmndShutterSetClose(void)
+{
+  XdrvMailbox.payload = 0;
+  CmndShutterSetPosition();
+}
+
+void CmndShutterSetOpen(void)
+{
+  XdrvMailbox.payload = 100;
+  CmndShutterSetPosition();
 }
 
 void CmndShutterSetHalfway(void)
@@ -2047,18 +2093,6 @@ void CmndShutterSetHalfway(void)
       ShutterInit();
     }
   ResponseCmndIdxNumber((ShutterSettings.shutter_options[XdrvMailbox.index - 1] & 1) ? 100 - ShutterSettings.shutter_set50percent[XdrvMailbox.index - 1] : ShutterSettings.shutter_set50percent[XdrvMailbox.index - 1]);
-  }
-}
-
-void CmndShutterSetOpen(void)
-{
-  if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= TasmotaGlobal.shutters_present)) {
-    Shutter[XdrvMailbox.index - 1].real_position = Shutter[XdrvMailbox.index - 1].open_max;
-    Shutter[XdrvMailbox.index - 1].tilt_real_pos = Shutter[XdrvMailbox.index - 1].tilt_config[1];
-    Shutter[XdrvMailbox.index - 1].lastdirection = 1;
-    ShutterStartInit(XdrvMailbox.index -1, 0, Shutter[XdrvMailbox.index - 1].open_max);
-    ShutterSettings.shutter_position[XdrvMailbox.index - 1] = 100;
-    ResponseCmndIdxChar(D_CONFIGURATION_RESET);
   }
 }
 
@@ -2083,6 +2117,7 @@ void CmndShutterSetTilt(void)
 }
 
 void CmndShutterSetup(void) {
+#ifdef USE_ENERGY_SENSOR
   uint8_t  index_no;
   char     time_chr[10];
   uint32_t new_opentime;
@@ -2139,6 +2174,9 @@ void CmndShutterSetup(void) {
     // print out help instructions
     // will only work without TILT configuration
   }
+#else
+  ResponseCmndIdxChar(PSTR("Energy sensor support required"));
+#endif  // USE_ENERGY_SENSOR
   return;
 }
 
@@ -2355,7 +2393,7 @@ bool Xdrv27(uint32_t function)
         ShutterReportPosition(false, MAX_SHUTTERS_ESP32);
         break;
       case FUNC_RESTORE_SETTINGS:
-        result = ShutterSettingsRestore();
+        return ShutterSettingsRestore(); // Returns true with updated XdrvMailbox.index and .data
         break;
       case FUNC_SAVE_SETTINGS:
         ShutterSettingsSave();

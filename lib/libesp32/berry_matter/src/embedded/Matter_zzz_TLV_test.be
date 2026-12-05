@@ -1,5 +1,5 @@
 #
-# Matter_TLV.be - implements the encoding and decoding of Matter TLV structures (Tag/Lenght/Value) Appendix A.
+# Matter_zzz_TLV_test.be - TLV encode/decode test cases for Matter_TLV.be
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -24,6 +24,12 @@ import matter
 
 def test_TLV(b, s)
   var m = matter.TLV.parse(b)
+  var s2 = m.tostring()
+  if (s2 != s) print(f"{s2=} {s=}") end
+  var b2 = m.tlv2raw()
+  if (b2 != b) print(f"{b2=} {b=}") end
+  var sz = m.encode_len()
+  if (sz != size(b)) print(f"{sz=} {size(b)=}") end
   assert(m.tostring() == s)
   assert(m.tlv2raw() == b)
   assert(m.encode_len() == size(b))
@@ -35,10 +41,10 @@ test_TLV(bytes("08"), "false")
 test_TLV(bytes("09"), "true")
 
 var TLV = matter.TLV
-assert(TLV.create_TLV(TLV.BOOL, 1).tlv2raw() == bytes("09"))
-assert(TLV.create_TLV(TLV.BOOL, true).tlv2raw() == bytes("09"))
-assert(TLV.create_TLV(TLV.BOOL, 0).tlv2raw() == bytes("08"))
-assert(TLV.create_TLV(TLV.BOOL, false).tlv2raw() == bytes("08"))
+assert(TLV.create_TLV(0x08 #-TLV.BOOL-#, 1).tlv2raw() == bytes("09"))
+assert(TLV.create_TLV(0x08 #-TLV.BOOL-#, true).tlv2raw() == bytes("09"))
+assert(TLV.create_TLV(0x08 #-TLV.BOOL-#, 0).tlv2raw() == bytes("08"))
+assert(TLV.create_TLV(0x08 #-TLV.BOOL-#, false).tlv2raw() == bytes("08"))
 
 test_TLV(bytes("00FF"), "-1")
 test_TLV(bytes("05FFFF"), "65535U")

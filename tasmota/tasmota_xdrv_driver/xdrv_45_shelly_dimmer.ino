@@ -75,12 +75,12 @@ TasmotaSerial *ShdSerial = nullptr;
 
 typedef struct
 {
-    uint8_t version_major = 0;
-    uint8_t version_minor = 0;
+    uint8_t version_major;
+    uint8_t version_minor;
 
-    uint32_t brightness = 0;
-    uint32_t power = 0;
-    uint32_t fade_rate = 0;
+    uint32_t brightness;
+    uint32_t power;
+    uint32_t fade_rate;
 } SHD_DIMMER;
 
 struct SHD
@@ -273,8 +273,8 @@ bool ShdSerialSend(const uint8_t data[] = nullptr, uint16_t len = 0)
 
     while (retries--)
     {
-        ShdSerial->write(data, len);
         ShdSerial->flush();
+        ShdSerial->write(data, len);
 
         // wait for any response
         uint32_t snd_time = millis() + SHD_ACK_TIMEOUT;
@@ -633,11 +633,11 @@ void ShdGetSettings(void)
 #ifdef SHELLY_DIMMER_DEBUG
         AddLog(LOG_LEVEL_INFO, PSTR(SHD_LOGNAME "Loading params: %s"), SettingsText(SET_SHD_PARAM));
 #endif  // SHELLY_DIMMER_DEBUG
-        // Shd.req_brightness      = atoi(subStr(parameters, SettingsText(SET_SHD_PARAM), ",", 1));
-        Shd.leading_edge        = atoi(subStr(parameters, SettingsText(SET_SHD_PARAM), ",", 2));
-        // Shd.req_fade_rate       = atoi(subStr(parameters, SettingsText(SET_SHD_PARAM), ",", 3));
-        Shd.warmup_brightness   = atoi(subStr(parameters, SettingsText(SET_SHD_PARAM), ",", 4));
-        Shd.warmup_time         = atoi(subStr(parameters, SettingsText(SET_SHD_PARAM), ",", 5));
+        // Shd.req_brightness      = atoi(subStr(parameters, sizeof(parameters), SettingsText(SET_SHD_PARAM), ",", 1));
+        Shd.leading_edge        = atoi(subStr(parameters, sizeof(parameters), SettingsText(SET_SHD_PARAM), ",", 2));
+        // Shd.req_fade_rate       = atoi(subStr(parameters, sizeof(parameters), SettingsText(SET_SHD_PARAM), ",", 3));
+        Shd.warmup_brightness   = atoi(subStr(parameters, sizeof(parameters), SettingsText(SET_SHD_PARAM), ",", 4));
+        Shd.warmup_time         = atoi(subStr(parameters, sizeof(parameters), SettingsText(SET_SHD_PARAM), ",", 5));
     }
 }
 
@@ -730,7 +730,7 @@ bool ShdSerialInput(void)
 bool ShdModuleSelected(void) {
   if (PinUsed(GPIO_SHELLY_DIMMER_BOOT0) && PinUsed(GPIO_SHELLY_DIMMER_RST_INV)) {
     UpdateDevicesPresent(1);
-    TasmotaGlobal.light_type = LT_SERIAL1;
+    TasmotaGlobal.light_type = LT_W;
 
     Shd.present = true;
   }

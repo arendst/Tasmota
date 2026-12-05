@@ -422,9 +422,9 @@ void Energy200ms(void) {
           Settings->energy_kWhexport_ph[i] = RtcSettings.energy_kWhexport_ph[i];
 
           Energy->period[i] -= RtcSettings.energy_kWhtoday_ph[i];     // this becomes a large unsigned, effectively a negative for EnergyShow calculation
-          Energy->kWhtoday[i] = 0;
+          Energy->kWhtoday[i] = Energy->kWhtoday[i] % 100;            // Roll fractional watt-hours into the next day since kWhtotal truncates to watt-hours.
           Energy->kWhtoday_offset[i] = 0;
-          RtcSettings.energy_kWhtoday_ph[i] = 0;
+          RtcSettings.energy_kWhtoday_ph[i] = Energy->kWhtoday[i];
           Settings->energy_kWhtoday_ph[i] = 0;
 
           Energy->start_energy[i] = 0;
@@ -721,6 +721,10 @@ void ResponseCmndEnergyTotalYesterdayToday(void) {
   if (Energy->local_energy_active_export) {
     ResponseAppend_P(PSTR(",\"" D_JSON_EXPORT_ACTIVE "\":%s"),
       EnergyFmt(Energy->export_active, Settings->flag2.energy_resolution));
+    if (Energy->phase_count > 1 && !Settings->flag5.energy_phase) {
+      ResponseAppend_P(PSTR(",\"" D_JSON_EXPORT_ACTIVE_TOTAL "\":%s"),
+      EnergyFmt(Energy->export_active, Settings->flag2.energy_resolution, 2));
+    }
   }
   ResponseJsonEndEnd();
   EnergyFmtFree();
@@ -1000,7 +1004,7 @@ void EnergyCommandSetCal(uint32_t cal_type) {
       // Calibrate current and power using calibrated voltage and known resistive load voltage and power
       // PowerSet 60.0,230
       // CurrentSet 60.0,230
-      char argument[32];
+      char argument[XdrvMailbox.data_len];
       float Pgoal = CharToFloat(ArgV(argument, 1));    // 60.0    W
       float Ugoal = CharToFloat(ArgV(argument, 2));    // 230     V
       float Igoal = Pgoal / Ugoal;                     // 0.26087 A
@@ -1306,12 +1310,18 @@ void EnergyShow(bool json) {
   }
 
   float energy_yesterday_ph[Energy->phase_count];
+  float energy_total_sum = 0.0f;
   float active_power_sum = 0.0f;
   int negative_phases = 0;
   for (uint32_t i = 0; i < Energy->phase_count; i++) {
     energy_yesterday_ph[i] = (float)Settings->energy_kWhyesterday_ph[i] / 100000;
-    active_power_sum += Energy->active_power[i];
-    negative_phases += (Energy->active_power[i] < 0) ? -1 : 1;
+    if (!isnan(Energy->total[i])) {
+      energy_total_sum += Energy->total[i];
+    }
+    if (!isnan(Energy->active_power[i])) {
+      active_power_sum += Energy->active_power[i];
+      negative_phases += (Energy->active_power[i] < 0) ? -1 : 1;
+    }
   }
 
   bool energy_tariff = false;
@@ -1363,7 +1373,11 @@ void EnergyShow(bool json) {
         EnergyFmt(&Energy->daily_sum_export_balanced, Settings->flag2.energy_resolution, 1));
       ResponseAppend_P(PSTR(",\"" D_JSON_EXPORT_ACTIVE "\":%s"),
         EnergyFmt(Energy->export_active, Settings->flag2.energy_resolution, single));
-
+      if (Energy->phase_count > 1 && !Settings->flag5.energy_phase) {
+       ResponseAppend_P(PSTR(",\"" D_JSON_EXPORT_ACTIVE_TOTAL "\":%s"),
+          EnergyFmt(Energy->export_active, Settings->flag2.energy_resolution, 2));
+      }
+	        
       if (energy_tariff) {
         ResponseAppend_P(PSTR(",\"" D_JSON_EXPORT D_CMND_TARIFF "\":%s"),
           EnergyFmt(energy_return, Settings->flag2.energy_resolution, 6));
@@ -1382,6 +1396,10 @@ void EnergyShow(bool json) {
 
     ResponseAppend_P(PSTR(",\"" D_JSON_POWERUSAGE "\":%s"),
         EnergyFmt(Energy->active_power, Settings->flag2.wattage_resolution));
+    if (Energy->phase_count > 1 && !Settings->flag5.energy_phase) {
+      ResponseAppend_P(PSTR(",\"" D_JSON_POWERUSAGE_TOTAL "\":%s"),
+          EnergyFmt(Energy->active_power, Settings->flag2.wattage_resolution, 2));
+    }
     if (!Energy->type_dc) {
       if (Energy->current_available && Energy->voltage_available) {
         ResponseAppend_P(PSTR(",\"" D_JSON_APPARENT_POWERUSAGE "\":%s"),
@@ -1418,7 +1436,8 @@ void EnergyShow(bool json) {
         dtostrfd(Energy->current[0], Settings->flag2.current_resolution, temp_chr);
         DomoticzSensor(DZ_CURRENT, temp_chr);  // Current
       }
-      dtostrfd(Energy->total_sum * 1000, 1, temp_chr);
+
+      dtostrfd(energy_total_sum * 1000, 1, temp_chr);
       DomoticzSensorPowerEnergy((int)active_power_sum, temp_chr);  // PowerUsage, EnergyToday
 
       char energy_usage_chr[2][FLOATSZ];
@@ -1444,7 +1463,7 @@ void EnergyShow(bool json) {
         KnxSensor(KNX_ENERGY_POWERFACTOR, power_factor[0]);
       }
       KnxSensor(KNX_ENERGY_DAILY, Energy->daily_sum);
-      KnxSensor(KNX_ENERGY_TOTAL, Energy->total_sum);
+      KnxSensor(KNX_ENERGY_TOTAL, energy_total_sum);
       KnxSensor(KNX_ENERGY_YESTERDAY, Energy->yesterday_sum);
     }
 #endif  // USE_KNX
@@ -1536,12 +1555,6 @@ bool Xdrv03(uint32_t function)
 #endif  // USE_ENERGY_MARGIN_DETECTION
       case FUNC_COMMAND:
         result = DecodeCommand(kEnergyCommands, EnergyCommand);
-        break;
-      case FUNC_NETWORK_UP:
-        XnrgCall(FUNC_NETWORK_UP);
-        break;
-      case FUNC_NETWORK_DOWN:
-        XnrgCall(FUNC_NETWORK_DOWN);
         break;
       case FUNC_ACTIVE:
         result = true;

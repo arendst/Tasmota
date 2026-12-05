@@ -27,9 +27,19 @@
 
 #define XDRV_54             54
 
+#define LV_MAGIC    0x564C //LV
+#define CHUNK_SIZE  1024
+
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
+#include "esp_heap_caps.h"
+#include "esp_rom_sys.h"            // esp_rom_printf, used by lv_tasmota_assert_failed
+
+// callback type when a screen paint is done
+typedef void (*lv_paint_cb_t)(int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint8_t *pixels);
+// callback type when a stream buffer is ready
+typedef void (*lv_stream_cb_t)(const uint8_t *buf, size_t len, bool last);
 
 struct LVGL_Glue {
   lv_display_t *lv_display = nullptr;
@@ -38,6 +48,8 @@ struct LVGL_Glue {
   void *lv_pixel_buf2 = nullptr;
   Ticker tick;
   File * screenshot = nullptr;
+  lv_paint_cb_t paint_cb = nullptr;
+  lv_stream_cb_t stream_cb = nullptr;
 };
 LVGL_Glue * lvgl_glue;
 
@@ -85,23 +97,92 @@ void lv_flush_callback(lv_display_t *disp, const lv_area_t *area, uint8_t *color
   }
 
   uint32_t pixels_len = width * height;
-  uint32_t chrono_start = millis();
+  uint32_t chrono_start = micros();
   renderer->setAddrWindow(area->x1, area->y1, area->x1+width, area->y1+height);
   renderer->pushColors((uint16_t *)color_p, pixels_len, true);
   renderer->setAddrWindow(0,0,0,0);
   renderer->Updateframe();
-  uint32_t chrono_time = millis() - chrono_start;
+  uint32_t chrono_time = micros() - chrono_start;
 
   lv_disp_flush_ready(disp);
 
   if (pixels_len >= 10000 && (!renderer->lvgl_param.use_dma)) {
     if (HighestLogLevel() >= LOG_LEVEL_DEBUG_MORE) {
-      AddLog(LOG_LEVEL_DEBUG_MORE, D_LOG_LVGL "Refreshed %d pixels in %d ms (%i pix/ms)", pixels_len, chrono_time,
-              chrono_time > 0 ? pixels_len / chrono_time : -1);
+      AddLog(LOG_LEVEL_DEBUG_MORE, D_LOG_LVGL "Refreshed %d pixels in %d us (%i pix/ms)", pixels_len, chrono_time,
+              chrono_time > 0 ? (pixels_len * 1000 / chrono_time) : -1);
     }
+  }
+  // if there is a display callback, call it
+  if (lvgl_glue->paint_cb != nullptr) {
+    lvgl_glue->paint_cb(area->x1, area->y1, area->x2, area->y2, color_p);
+  }
+
+  // if there is a stream callback, process it
+  if (lvgl_glue->stream_cb != nullptr) {
+    lv_process_stream(area->x1, area->y1, width, height, (const uint16_t*)color_p, pixels_len);
   }
 }
 
+void lv_set_paint_cb(void* cb);
+void lv_set_paint_cb(void* cb) {
+  lvgl_glue->paint_cb = (lv_paint_cb_t) cb;
+}
+
+void * lv_get_paint_cb(void);
+void * lv_get_paint_cb(void) {
+  return (void*) lvgl_glue->paint_cb;
+}
+
+void lv_set_stream_cb(void* cb);
+void lv_set_stream_cb(void* cb) {
+  lvgl_glue->stream_cb = (lv_stream_cb_t)cb;
+}
+
+void * lv_get_stream_cb(void);
+void * lv_get_stream_cb(void) {
+  return (void*) lvgl_glue->stream_cb;
+}
+
+void lv_process_stream(int32_t x, int32_t y, int32_t width, int32_t height, const uint16_t *pixels, uint32_t len) {
+  static uint16_t chunk[CHUNK_SIZE];
+  size_t chunk_pos = 0;
+
+  auto emit = [&](uint16_t val) {
+      chunk[chunk_pos++] = val;
+      if (chunk_pos >= CHUNK_SIZE) {
+          chunk_pos = 0;
+          lvgl_glue->stream_cb((const uint8_t *)chunk, CHUNK_SIZE * 2, false);
+      }
+  };
+
+  emit(LV_MAGIC);
+  emit((uint16_t)x);
+  emit((uint16_t)y);
+  emit((uint16_t)width);
+  emit((uint16_t)height);
+
+  const uint16_t *p = pixels;
+  const uint16_t *end = pixels + len;
+  while (p < end) {
+    uint16_t run = 1;
+    uint16_t limit = min(p + 0x7FFF + 2, end) - p;
+    while (run < limit && p[run] == *p) run++;
+    if (run >= 2) {
+      emit(0x8000 | (run - 2));
+      emit(*p);
+      p += run;
+    } else {
+      uint16_t rlen = 0;
+      while (p + rlen + 1 < end && p[rlen] != p[rlen + 1]) rlen++;
+      if (rlen == 0) rlen++;
+      emit(rlen - 1);
+      for (uint16_t j = 0; j < rlen; j++)
+        emit(*p++);
+    }
+  }
+  if (chunk_pos > 0)
+    lvgl_glue->stream_cb((const uint8_t *)chunk, chunk_pos * 2, true);
+}
 
 /************************************************************
  * Emulation of stdio for FreeType
@@ -123,8 +204,9 @@ extern "C" {
   // FILE * fopen ( const char * filename, const char * mode );
   lvbe_FILE * lvbe_fopen(const char * filename, const char * mode ) {
 
-    // Add "/" prefix
-    String file_path = "/";
+    // Add "/" prefix if not already present
+    String file_path;
+    if (filename[0] != '/') { file_path = "/"; }
     file_path += filename;
 
     File f = lv_zip_ufsp.open(file_path, mode);
@@ -164,7 +246,7 @@ extern "C" {
   int lvbe_fseek(lvbe_FILE * stream, long int offset, int origin ) {
     File * f_ptr = (File*) stream;
     // AddLog(LOG_LEVEL_INFO, "LVG: lvbe_fseek(%p, %i, %i)", f_ptr, offset, origin);
-    
+
     fs::SeekMode mode = fs::SeekMode::SeekSet;
     if (SEEK_CUR == origin) {
       mode = fs::SeekMode::SeekCur;
@@ -321,6 +403,21 @@ extern "C" {
     free(ptr);
   }
 
+  // LVGL assert handler (LV_ASSERT_HANDLER, see tasmota/lvgl_berry/tasmota_lv_assert.h)
+  // Print heap state without allocating, then abort() to get a backtrace and a reboot
+  void lv_tasmota_assert_failed(void) {
+    esp_rom_printf("\nLVG: assert failed, heap internal free %u largest %u",
+                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                   heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0) {
+      esp_rom_printf(", psram free %u largest %u",
+                     heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                     heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    }
+    esp_rom_printf("\n");
+    abort();
+  }
+
 #ifdef USE_LVGL_PNG_DECODER
   // for PNG decoder, use same allocators as LVGL
   void* lodepng_malloc(size_t size) { return lvbe_malloc(size); }
@@ -339,16 +436,24 @@ static const int lv_tick_interval_ms = 5;
 
 static void lv_tick_handler(void) { lv_tick_inc(lv_tick_interval_ms); }
 
+// RGB PANEL SYNC GUARD ----------------------------------------------------
+
+#if defined(USE_UNIVERSAL_DISPLAY) && defined(SOC_LCD_RGB_SUPPORTED)
+// LVGL rendering started/finished: the RGB sync guard delays non-urgent DMA restarts meanwhile
+void udisp_rgb_guard_busy(bool busy);
+#endif
+
 // TOUCHSCREEN STUFF -------------------------------------------------------
 
 uint32_t Touch_Status(int32_t sel);
+bool Touch_PressedLatched(void);
 
 //typedef void (*lv_indev_read_cb_t)(lv_indev_t * indev, lv_indev_data_t * data);
 void lvgl_touchscreen_read(lv_indev_t *indev_drv, lv_indev_data_t *data);
 void lvgl_touchscreen_read(lv_indev_t *indev_drv, lv_indev_data_t *data) {
   data->point.x = Touch_Status(1); // Last-pressed coordinates
   data->point.y = Touch_Status(2);
-  data->state = Touch_Status(0) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+  data->state = Touch_PressedLatched() ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;  // don't lose a tap shorter than the read period
   data->continue_reading = false; /*No buffering now so no more data read*/
   // keep data for TS calibration
   lv_ts_calibration.state = data->state;
@@ -370,18 +475,21 @@ void lvgl_touchscreen_read(lv_indev_t *indev_drv, lv_indev_data_t *data) {
  ************************************************************/
 extern Renderer *Init_uDisplay(const char *desc);
 
-void start_lvgl(const char * uconfig);
-void start_lvgl(const char * uconfig) {
+// Returns true if LVGL is running (already or newly started), false on failure
+bool start_lvgl(const char * uconfig);
+bool start_lvgl(const char * uconfig) {
 
   if (lvgl_glue != nullptr) {
     AddLog(LOG_LEVEL_DEBUG_MORE, D_LOG_LVGL "LVGL was already initialized");
-    return;
+    return true;
   }
 
   if (!renderer || uconfig) {
     renderer  = Init_uDisplay((char*)uconfig);
-    AddLog(LOG_LEVEL_ERROR, "LVG: Could not start Universal Display");
-    if (!renderer) return;
+    if (!renderer) {
+      AddLog(LOG_LEVEL_ERROR, "LVG: Could not start Universal Display");
+      return false;
+    }
   }
 
   renderer->DisplayOnff(true);
@@ -402,12 +510,19 @@ void start_lvgl(const char * uconfig) {
     if (0 == flushlines) flushlines = LV_BUFFER_ROWS;
 
     lvgl_buffer_size = renderer->width() * flushlines;
+    // By default allocate preferably in internal memory which is faster than PSRAM.
+    // If bit 5 (0x20) of `:B` is set in display.ini, prefer PSRAM instead: this saves
+    // internal memory and can be faster with large flushlines on ESP32-P4 DSI panels.
+    // In both cases, fall back to the other memory type if allocation fails.
+    bool prefer_psram = renderer->lvgl_pars()->use_psram;
+    uint32_t caps_first  = MALLOC_CAP_8BIT | (prefer_psram ? MALLOC_CAP_SPIRAM : MALLOC_CAP_INTERNAL);
+    uint32_t caps_second = MALLOC_CAP_8BIT;
+    const char * mem_pref = prefer_psram ? "PSRAM" : "main memory";
     if (renderer->lvgl_pars()->use_dma) {
       lvgl_buffer_size /= 2;
       if (lvgl_buffer_size < 1000000) {
-        // allocate preferably in internal memory which is faster than PSRAM
-        AddLog(LOG_LEVEL_DEBUG, "LVG: Allocating buffer2 %i bytes in main memory (flushlines %i)", (lvgl_buffer_size * (LV_COLOR_DEPTH / 8)) / 1024, flushlines);
-        lvgl_glue->lv_pixel_buf2 = heap_caps_malloc_prefer(lvgl_buffer_size * (LV_COLOR_DEPTH / 8), 2, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL, MALLOC_CAP_8BIT);
+        AddLog(LOG_LEVEL_DEBUG, "LVG: Allocating buffer2 %i KB preferably in %s (flushlines %i)", (lvgl_buffer_size * (LV_COLOR_DEPTH / 8)) / 1024, mem_pref, flushlines);
+        lvgl_glue->lv_pixel_buf2 = heap_caps_malloc_prefer(lvgl_buffer_size * (LV_COLOR_DEPTH / 8), 2, caps_first, caps_second);
       }
       if (!lvgl_glue->lv_pixel_buf2) {
         status_ok = false;
@@ -415,9 +530,8 @@ void start_lvgl(const char * uconfig) {
       }
     }
 
-    // allocate preferably in internal memory which is faster than PSRAM
-    AddLog(LOG_LEVEL_DEBUG, "LVG: Allocating buffer1 %i KB in main memory (flushlines %i)", (lvgl_buffer_size * (LV_COLOR_DEPTH / 8)) / 1024, flushlines);
-    lvgl_glue->lv_pixel_buf = heap_caps_malloc_prefer(lvgl_buffer_size * (LV_COLOR_DEPTH / 8), 2, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL, MALLOC_CAP_8BIT);
+    AddLog(LOG_LEVEL_DEBUG, "LVG: Allocating buffer1 %i KB preferably in %s (flushlines %i)", (lvgl_buffer_size * (LV_COLOR_DEPTH / 8)) / 1024, mem_pref, flushlines);
+    lvgl_glue->lv_pixel_buf = heap_caps_malloc_prefer(lvgl_buffer_size * (LV_COLOR_DEPTH / 8), 2, caps_first, caps_second);
     if (!lvgl_glue->lv_pixel_buf) {
       status_ok = false;
       break;
@@ -436,13 +550,22 @@ void start_lvgl(const char * uconfig) {
     delete lvgl_glue;
     lvgl_glue = nullptr;
     AddLog(LOG_LEVEL_ERROR, "LVG: Could not allocate buffers");
-    return;
+    return false;
   }
 
   // Initialize LvGL display driver
   lvgl_glue->lv_display = lv_display_create(renderer->width(), renderer->height());
+  lv_display_set_dpi(lvgl_glue->lv_display, 160);          // set display to 160 DPI instead of default 130 DPI to avoid some rounding in styles
   lv_display_set_flush_cb(lvgl_glue->lv_display, lv_flush_callback);
   lv_display_set_buffers(lvgl_glue->lv_display, lvgl_glue->lv_pixel_buf, lvgl_glue->lv_pixel_buf2, lvgl_buffer_size * (LV_COLOR_DEPTH / 8), LV_DISPLAY_RENDER_MODE_PARTIAL);
+#if defined(USE_UNIVERSAL_DISPLAY) && defined(SOC_LCD_RGB_SUPPORTED)
+  {
+    // lambda, not a function: the .ino prototype generator would declare it before lvgl.h is included
+    lv_event_cb_t render_cb = [](lv_event_t * e) { udisp_rgb_guard_busy(lv_event_get_code(e) == LV_EVENT_RENDER_START); };
+    lv_display_add_event_cb(lvgl_glue->lv_display, render_cb, LV_EVENT_RENDER_START, NULL);
+    lv_display_add_event_cb(lvgl_glue->lv_display, render_cb, LV_EVENT_RENDER_READY, NULL);
+  }
+#endif
 
   // Initialize LvGL input device (touchscreen already started)
   lvgl_glue->lv_indev = lv_indev_create();
@@ -464,6 +587,7 @@ void start_lvgl(const char * uconfig) {
   // lv_disp_set_bg_opa(NULL, LV_OPA_COVER);
   lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(USE_LVGL_BG_DEFAULT), static_cast<uint32_t>(LV_PART_MAIN) | static_cast<uint32_t>(LV_STATE_DEFAULT));
   lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, static_cast<uint32_t>(LV_PART_MAIN) | static_cast<uint32_t>(LV_STATE_DEFAULT));
+
 
 #if LV_USE_LOG
   lv_log_register_print_cb(lvbe_debug);
@@ -493,13 +617,6 @@ void start_lvgl(const char * uconfig) {
 
 #endif // USE_UFILESYS
 
-#ifdef USE_LVGL_FREETYPE
-  // initialize the FreeType renderer
-  lv_freetype_init(USE_LVGL_FREETYPE_MAX_FACES);
-  // lv_freetype_init(USE_LVGL_FREETYPE_MAX_FACES,
-  //                  USE_LVGL_FREETYPE_MAX_SIZES,
-  //                  UsePSRAM() ? USE_LVGL_FREETYPE_MAX_BYTES_PSRAM : USE_LVGL_FREETYPE_MAX_BYTES);
-#endif
 #ifdef USE_LVGL_PNG_DECODER
   lv_lodepng_init();
 #endif // USE_LVGL_PNG_DECODER
@@ -512,6 +629,7 @@ void start_lvgl(const char * uconfig) {
   }
 
   AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_LVGL "LVGL initialized"));
+  return true;
 }
 
 /*********************************************************************************************\

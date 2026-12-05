@@ -130,9 +130,11 @@ class Matter_IM_Message
     var data_raw = self.data.to_TLV().tlv2raw()    # payload in cleartext
     resp.encode_frame(data_raw)    # payload in cleartext
     resp.encrypt()
+#if USE_BERRY_DEBUG
     if tasmota.loglevel(4)
       log(f"MTR: <snd       ({resp.session.local_session_id:6i}) id={resp.message_counter} exch={resp.exchange_id} rack={resp.ack_message_counter}", 4)
     end
+#endif
     responder.send_response_frame(resp)
     self.last_counter = resp.message_counter
     self.finishing = true              # we wait for final ack
@@ -161,7 +163,7 @@ matter.IM_Status = Matter_IM_Status
 #################################################################################
 # Matter_IM_InvokeResponse
 #
-# Send a simple Status Message
+# Send an Invoke Response, data is an InvokeResponseMessage
 #################################################################################
 class Matter_IM_InvokeResponse : Matter_IM_Message
 
@@ -176,7 +178,7 @@ matter.IM_InvokeResponse = Matter_IM_InvokeResponse
 #################################################################################
 # Matter_IM_WriteResponse
 #
-# Send a simple Status Message
+# Send a Write Response, data is a WriteResponseMessage
 #################################################################################
 class Matter_IM_WriteResponse : Matter_IM_Message
 
@@ -274,7 +276,7 @@ class Matter_IM_ReportData_Pull : Matter_IM_Message
       while not_full && (ctx := current_generator.next_attribute())   # 'not_full' must be first to avoid removing an item when we don't want
         # log(f">>>: ReportData_Pull {ctx=}", 3)
         var force_log = current_generator.is_direct() || debug
-        var elt_bytes = responder.im.read_single_attribute_to_bytes(current_generator.get_pi(), ctx, resp.session, force_log)   # TODO adapt no_log
+        var elt_bytes = responder.im.read_single_attribute_to_bytes(current_generator.get_pi(), ctx, resp.session, force_log)   
         if (elt_bytes == nil)   continue    end         # silently ignored, iterate to next
         # check if we overflow
         if (size(data) + size(elt_bytes) > self.MAX_MESSAGE)
@@ -391,7 +393,7 @@ class Matter_IM_ReportData_Pull : Matter_IM_Message
     end
     # InteractionModelRevision
     raw.add(0x24FF, -2)               # add 24FF
-    raw.add(0x01, 1)                  # add 01
+    raw.add(0x0D, 1)                    # InteractionModelRevision 13
     # close struct ReportDataMessage
     raw.add(0x18, 1)                  # add 18
     # log(f">>>: {raw.tohex()}", 3)
@@ -472,7 +474,7 @@ class Matter_IM_ReportDataSubscribed_Pull : Matter_IM_ReportData_Pull
   end
 
   #################################################################################
-  # ack received, confirm the heartbeat
+  # ack received for a ReportData: re-arm the subscription if it was a keep-alive report
   def ack_received(msg)
     # log(f"MTR: IM_ReportDataSubscribed_Pull ack_received sub={self.sub.subscription_id}", 3)
     super(self).ack_received(msg)
@@ -502,14 +504,15 @@ class Matter_IM_ReportDataSubscribed_Pull : Matter_IM_ReportData_Pull
     if self.report_data_phase
       return super(self).status_ok_received(msg)
     else
-      self.sub.re_arm()                       # always re_arm at last StatusReport. The only case where it does not happen is during keep-alive, hence we need to lookg for Ack (see above)
-      super(self).status_ok_received(nil)
-      return false                            # let the caller to the ack
+      self.sub.re_arm()                       # the final StatusResponse completes this report
+      self.finished = true
+      self.ready = false
+      return false                            # let the caller acknowledge the StatusResponse
     end
   end
 
   #################################################################################
-  # returns true if transaction is complete (remove object from queue)
+  # send the next packet of this report; the queue removes the message once finished is set
   # default responder for data
   def send_im(responder)
     # log(format("MTR: IM_ReportDataSubscribed_Pull send sub=%i exch=%i ready=%i", self.sub.subscription_id, self.resp.exchange_id, self.ready ? 1 : 0), 3)
@@ -523,15 +526,18 @@ class Matter_IM_ReportDataSubscribed_Pull : Matter_IM_ReportData_Pull
         # ReportData is finished
         self.report_data_phase = false
         self.ready = false
+        self.finishing = false                    # wait for StatusResponse, not a transport ACK
         self.finished = false                     # while a ReadReport would stop here, we continue for subscription
       else
         # send a simple ACK
         var resp = self.resp.build_standalone_ack(false)
         resp.encode_frame()
         resp.encrypt()
+#if USE_BERRY_DEBUG
         if tasmota.loglevel(4)
           log(format("MTR: <Ack       (%6i) ack=%i id=%i", resp.session.local_session_id, resp.ack_message_counter, resp.message_counter), 4)
         end
+#endif
         responder.send_response_frame(resp)
         self.last_counter = resp.message_counter
         # self.finished = true
@@ -539,10 +545,12 @@ class Matter_IM_ReportDataSubscribed_Pull : Matter_IM_ReportData_Pull
       end
 
     else
-      # simple heartbeat ReportData
+      # empty subscription report still requires a StatusResponse
       if self.report_data_phase
         super(self).send_im(responder)
         self.report_data_phase = false
+        self.finishing = false
+        self.ready = false
       else
         # self.finished = true
         self.sub.re_arm()           # signal that we can proceed to next sub report
@@ -555,7 +563,7 @@ matter.IM_ReportDataSubscribed_Pull = Matter_IM_ReportDataSubscribed_Pull
 #################################################################################
 # Matter_IM_SubscribedHeartbeat
 #
-# Send a subscription heartbeat, which is an empty DataReport with no SuppressResponse
+# Send a subscription heartbeat: an empty DataReport with SuppressResponse set to true
 #
 # Main difference is that we are the spontaneous initiator
 #################################################################################
@@ -621,7 +629,7 @@ matter.IM_SubscribedHeartbeat = Matter_IM_SubscribedHeartbeat
 #################################################################################
 # Matter_IM_SubscribeResponse_Pull
 #
-# Report Data for a Read Request - pull (lazy) mode
+# Subscribe response, pull (lazy) mode: ReportData for the subscription, then SubscribeResponse
 #################################################################################
 class Matter_IM_SubscribeResponse_Pull : Matter_IM_ReportData_Pull
   # inherited
@@ -636,6 +644,22 @@ class Matter_IM_SubscribeResponse_Pull : Matter_IM_ReportData_Pull
     self.sub = sub
     self.report_data_phase = true
     self.set_subscription_id(sub.subscription_id)
+  end
+
+  #################################################################################
+  # Remove an incomplete subscription, but preserve an established one if only
+  # the final SubscribeResponse acknowledgement is missing.
+  def reached_timeout()
+    if self.sub.expiration == nil
+      self.sub.remove_self()
+    end
+  end
+
+  #################################################################################
+  def status_error_received(msg)
+    if self.sub.expiration == nil
+      self.sub.remove_self()
+    end
   end
 
   #################################################################################

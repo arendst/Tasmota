@@ -41,7 +41,7 @@
 // Berry easy logging
 extern "C" {
   extern void berry_log_C(const char * berry_buf, ...);
-  extern const be_ntv_class_def_t lv_classes[];
+  extern const lv_ntv_class_def_t lv_classes[];
   extern const size_t lv_classes_size;
 }
 
@@ -50,6 +50,9 @@ extern bool lvgl_started(void);
 extern void lvgl_set_screenshot_file(File * file);
 extern void lvgl_reset_screenshot_file(void);
 File * lvgl_get_screenshot_file(void);
+extern void lv_set_paint_cb(void* cb);
+extern void* lv_get_paint_cb(void);
+extern void lv_set_stream_cb(void* cb);
 
 /********************************************************************
  * Structures used by LVGL_Berry
@@ -108,21 +111,21 @@ public:
 };
 LVBE_globals lvbe;
 
-extern void start_lvgl(const char * uconfig);
+extern bool start_lvgl(const char * uconfig);
 extern void lv_ex_get_started_1(void);
 
 extern "C" {
 
-  
+
 }
 
 /*********************************************************************************************\
  * Native functions mapped to Berry functions
- * 
+ *
  * import power
- * 
+ *
  * power.read() -> map
- * 
+ *
 \*********************************************************************************************/
 extern "C" {
 
@@ -436,7 +439,7 @@ extern "C" {
     if (font_entry->size == 0) {
       be_raisef(vm, "value_error", "unknown font size '%s-%i'", name, size);
     }
-    
+
     be_find_global_or_module_member(vm, "lv.lv_font");
     be_pushcomptr(vm, (void*)font_entry->font);
     be_call(vm, 1);
@@ -470,14 +473,18 @@ extern "C" {
    * Tasmota Logo
   \*********************************************************************************************/
   extern const lv_img_dsc_t TASMOTA_Symbol_64;
+  extern const lv_img_dsc_t TASMOTA_Symbol_36_white;
 
   void lv_image_set_tasmota_logo(lv_obj_t * img) {
     lv_image_set_src(img, &TASMOTA_Symbol_64);
   }
+  void lv_image_set_tasmota_logo36(lv_obj_t * img) {    // 36x36 for splash screen
+    lv_image_set_src(img, &TASMOTA_Symbol_36_white);
+  }
 
   /*********************************************************************************************\
    * LVGL Start
-   * 
+   *
    * Calls uDisplay and starts LVGL
   \*********************************************************************************************/
   // lv.start(instance, instance) -> nil
@@ -489,7 +496,10 @@ extern "C" {
       if (argc == 1) {
         uconfig = be_tostring(vm, 1);
       }
-      start_lvgl(uconfig);
+      if (!start_lvgl(uconfig)) {
+        // abort here, otherwise any following lv.* call crashes with LVGL not initialized
+        be_raise(vm, "internal_error", "LVGL could not start, check display configuration (display.ini, Option A3)");
+      }
 
       // call lv.splash_remove() to kill any current splash screen
       if (be_getglobal(vm, "lv")) {
@@ -508,9 +518,9 @@ extern "C" {
 
   /*********************************************************************************************\
    * LVGL Input Devices
-   * 
+   *
    * Calls uDisplay and starts LVGL
-   * 
+   *
    * lv.register_button_encoder([inv: bool]) -> nil
   \*********************************************************************************************/
   void lvbe_encoder_with_keys_read(lv_indev_t * drv, lv_indev_data_t*data);
@@ -605,8 +615,8 @@ extern "C" {
     if (f) {
       lvgl_set_screenshot_file(&f);
 
-      uint32_t bmp_width = lv_display_get_horizontal_resolution(nullptr);
-      uint32_t bmp_height = lv_display_get_vertical_resolution(nullptr);
+      uint32_t bmp_width = lv_display_get_horizontal_resolution(lv_display_get_default());
+      uint32_t bmp_height = lv_display_get_vertical_resolution(lv_display_get_default());
 
       // write BMP header
       static const uint8_t bmp_sign[] = { 0x42, 0x4d };   // BM = Windows
@@ -650,12 +660,36 @@ extern "C" {
 
       // redraw screen
       lv_obj_invalidate(lv_screen_active());
-      lv_refr_now(lv_disp_get_default());            
+      lv_refr_now(lv_disp_get_default());
 
       lvgl_reset_screenshot_file();
       f.close();
     }
     be_pushstring(vm, fname);
+    be_return(vm);
+  }
+
+  /*********************************************************************************************\
+   * Screenshot in raw format
+  \********************************************************************************************/
+  int lv0_set_paint_cb(bvm *vm);
+  int lv0_set_paint_cb(bvm *vm) {
+    int32_t argc = be_top(vm); // Get the number of arguments
+    if (argc >= 1 && be_iscomptr(vm, 1)) {
+      lv_set_paint_cb(be_tocomptr(vm, 1));
+    }
+    be_pushcomptr(vm, lv_get_paint_cb());
+    be_return(vm);
+  }
+
+  int lv0_set_stream_cb(bvm *vm);
+  int lv0_set_stream_cb(bvm *vm) {
+    int32_t argc = be_top(vm); // Get the number of arguments
+    if (argc >= 1 && be_iscomptr(vm, 1)) {
+      lv_set_stream_cb(be_tocomptr(vm, 1));
+      be_return_nil(vm);
+    }
+    be_pushcomptr(vm, lv_get_paint_cb());
     be_return(vm);
   }
 }

@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_Bridge_Sensor_Temp.be - implements base class for a Temperature Sensor via HTTP to Tasmota
+# Matter_Plugin_8_Bridge_Sensor_Temp.be - implements a Temperature Sensor via HTTP to Tasmota
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -16,6 +16,17 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
+
+#################################################################################
+# Matter 1.4.1 Bridge Variant - Temperature Sensor via HTTP
+#################################################################################
+# INHERITS FROM: Matter_Plugin_Sensor_Temp (Matter_Plugin_3_Sensor_Temp.be)
+# VARIANT TYPE: Bridge (Remote HTTP Device)
+# DEVICE TYPE: Temperature Sensor (0x0302) - See base class for specification
+# CLUSTERS: Temperature Measurement (0x0402) - See Matter_Plugin_3_Sensor_Temp.be
+# TYPE: "http_temperature" | BRIDGE: true
+# See base class for complete Matter 1.4.1 cluster specifications
+#################################################################################
 
 import matter
 

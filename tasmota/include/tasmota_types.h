@@ -82,7 +82,6 @@ typedef union {                            // Restricted by MISRA-C Rule 18.4 bu
     uint32_t tuya_serial_mqtt_publish : 1; // bit 16 (v6.6.0.21) - SetOption66  - MQTT_TUYA_RECEIVED - (Tuya) Enable (1) TuyaMcuReceived messages over Mqtt
     uint32_t buzzer_enable : 1;            // bit 17 (v6.6.0.1)  - SetOption67  - BUZZER_ENABLE - (Buzzer) Enable (1) buzzer when available
     uint32_t pwm_multi_channels : 1;       // bit 18 (v6.6.0.3)  - SetOption68  - LIGHT_CHANNEL_MODE - (Light) Enable multi-channels PWM (1) instead of Color PWM (0)
-//    uint32_t ex_tuya_dimmer_min_limit : 1; // bit 19 (v6.6.0.5)  - SetOption69  - (not used) Limits Tuya dimmers to minimum of 10% (25) when enabled
     uint32_t sb_receive_invert : 1;        // bit 19 (v14.2.0.3) - SetOption69  - (Serial) Invert Serial receive on SerialBridge (1)
     uint32_t energy_weekend : 1;           // bit 20 (v6.6.0.8)  - CMND_TARIFF
     uint32_t dds2382_model : 1;            // bit 21 (v6.6.0.14) - SetOption71  - ENERGY_DDS2382_MODE - (DDS2382) Select different Modbus registers (1) for Active Energy (#6531)
@@ -198,9 +197,9 @@ typedef union {                            // Restricted by MISRA-C Rule 18.4 bu
     uint32_t gui_no_state_text : 1;        // bit 15 (v14.3.0.7) - SetOption161 - GUI_NOSHOW_STATETEXT - (GUI) Disable display of state text (1)
     uint32_t no_export_energy_today : 1;   // bit 16 (v14.3.0.7) - SetOption162 - (Energy) Do not add export energy to energy today (1)
     uint32_t gui_device_name : 1;          // bit 17 (v14.4.1.1) - SetOption163 - GUI_NOSHOW_DEVICENAME - (GUI) Disable display of GUI device name (1)
-    uint32_t spare18 : 1;                  // bit 18
-    uint32_t spare19 : 1;                  // bit 19
-    uint32_t spare20 : 1;                  // bit 20
+    uint32_t wizmote_enabled : 1;          // bit 18 (v14.4.1.4) - SetOption164 - (WizMote) Enable WiZ Smart Remote support (1)
+    uint32_t tls_use_ecdsa : 1;            // bit 19 (v15.0.1.0) - SetOption165 - (TLS) Enable ECDSA validation in addition to RSA
+    uint32_t location_tele : 1;            // bit 20 (v16.0.0.4) - SetOption166 - (Location) Add device location/pose to tele/STATE (1)
     uint32_t spare21 : 1;                  // bit 21
     uint32_t spare22 : 1;                  // bit 22
     uint32_t spare23 : 1;                  // bit 23
@@ -214,6 +213,8 @@ typedef union {                            // Restricted by MISRA-C Rule 18.4 bu
     uint32_t spare31 : 1;                  // bit 31
   };
 } SOBitfield6;
+
+const uint8_t MAX_SETOPTION_USED = 166;    // Max number of SetOption. Used by command SetOption to display all states
 
 // Bitfield to be used for persistent multi bit
 typedef union {
@@ -252,9 +253,7 @@ typedef union {
     uint32_t spare13 : 1;                  // bit 13
     uint32_t spare14 : 1;                  // bit 14
     uint32_t spare15 : 1;                  // bit 15
-    uint32_t spare16 : 1;                  // bit 16
-    uint32_t spare17 : 1;                  // bit 17
-    uint32_t spare18 : 1;                  // bit 18
+    uint32_t json_pretty_print : 3;        // bit 16.18 (v14.6.0.1) - JSON pretty print log data no or indent
     uint32_t dali_group_sliders : 5;       // bit 19.23 (v14.3.0.3) - (DALI) Number of group sliders 0 to 16
     uint32_t FTP_Mode : 2;                 // bit 24/25
     uint32_t tariff_forced : 2;            // bit 26/27 (v12.4.0.2) - Energy forced tariff : 0=tariff change on time, 1|2=tariff forced
@@ -281,9 +280,9 @@ typedef union {
     uint32_t ex_serbridge_console : 1;     // bit 11 (v11.1.0.4) - (v14.1.0.2) Replaced by CMND_SSERIALMODE
     uint32_t telegram_disable_af : 1;      // bit 12 (v14.0.0.2) - CMND_TMSTATE 6/7 - Disable Telegram auto-fingerprint fix
     uint32_t dali_light : 1;               // bit 13 (v14.2.0.6) - CMND_DALILIGHT - Enable Tasmota light controls for DALI
-    uint32_t spare14 : 1;                  // bit 14
-    uint32_t spare15 : 1;                  // bit 15
-    uint32_t spare16 : 1;                  // bit 16
+    uint32_t dali_no_broadcast_slider : 1; // bit 14 (v15.1.0.3) - CMND_DALIBROADCASTSLIDER - Disable display of broadcast slider
+    uint32_t miel_hvac_mb_enable : 1;      // bit 15 (v15.6.0.1) - CMND_HVACMODBUS - Enable MiEL HVAC Modbus RTU slave
+    uint32_t range_extender_no_eth : 1;    // bit 16 (v16.0.0.7) - CMND_RGXETHERNET - Disable the Ethernet uplink of the Range Extender
     uint32_t spare17 : 1;                  // bit 17
     uint32_t spare18 : 1;                  // bit 18
     uint32_t spare19 : 1;                  // bit 19
@@ -351,7 +350,7 @@ typedef union {                            // Restricted by MISRA-C Rule 18.4 bu
     uint32_t contrast : 3;
     uint32_t brightness : 3;
     uint32_t saturation : 3;
-    uint32_t resolution : 4;
+    uint32_t resolution : 4;                // Resolution bits0..4
   };
 } WebCamCfg;
 
@@ -365,7 +364,7 @@ typedef union {
     uint32_t agc_gain: 5;
     uint32_t special_effect : 3;
     uint32_t auth : 1;
-    uint32_t spare29 : 1;
+    uint32_t resolution : 1;                // Resolution bit5
     uint32_t spare30 : 1;
     uint32_t upgraded : 1;
   };
@@ -462,8 +461,8 @@ typedef struct {
 } EnergyUsage;
 
 typedef struct {
-  uint8_t fnid = 0;
-  uint8_t dpid = 0;
+  uint8_t fnid;
+  uint8_t dpid;
 } TuyaFnidDpidMap;
 
 typedef union {
@@ -478,7 +477,6 @@ typedef union {
   };
 } DisplayOptions;
 
-const uint32_t settings_text_size = 699;   // Settings->text_pool[size] = Settings->display_model (2D2) - Settings->text_pool (017)
 const uint8_t MAX_TUYA_FUNCTIONS = 16;
 const uint8_t PARAM8_SIZE = 18;            // Number of param bytes (SetOption)
 
@@ -492,22 +490,7 @@ typedef struct {
   SOBitfield    flag;                      // 010
   int16_t       save_data;                 // 014
   int8_t        timezone;                  // 016
-
-  // Start of char array storing all parameter strings ********
-
-  char          text_pool[138];            // 017  Size is settings_text_size
-  char          ex_sta_ssid[2][33];        // 0A1
-  char          ex_sta_pwd[2][65];         // 0E3
-  uint8_t       text_pool_165[132];        // 165
-  char          ex_mqtt_host[33];          // 1E9
-  uint8_t       text_pool_20A[35];         // 20A
-  char          ex_mqtt_user[33];          // 22D
-  char          ex_mqtt_pwd[33];           // 24E
-  char          ex_mqtt_topic[33];         // 26F
-  uint8_t       text_pool_290[66];         // 290
-
-  // End of single char array of 698 chars max ****************
-
+  char          text_pool[699];            // 017
   uint8_t       display_model;             // 2D2
   uint8_t       display_mode;              // 2D3
   uint8_t       display_refresh;           // 2D4
@@ -535,103 +518,55 @@ typedef struct {
   uint8_t       web_time_start;            // 33C
   uint8_t       web_time_end;              // 33D
   uint8_t       sserial_config;            // 33E
-  uint8_t       tuyamcu_topic;             // 33F  Manage tuyaSend topic. ex_energy_power_delta on 6.6.0.20, replaced on 8.5.0.1
+  uint8_t       tuyamcu_topic;             // 33F
   uint16_t      domoticz_update_timer;     // 340
   uint16_t      pwm_range;                 // 342
+#if !CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_IDF_TARGET_ESP32S31
   uint32_t      domoticz_relay_idx[MAX_DOMOTICZ_IDX];  // 344
   uint32_t      domoticz_key_idx[MAX_DOMOTICZ_IDX];    // 354
-  uint32_t      energy_power_calibration;    // 364
-  uint32_t      energy_voltage_calibration;  // 368
-  uint32_t      energy_current_calibration;  // 36C
-  uint32_t      energy_power_calibration2;   // 370 - ex_energy_kWhtoday
-  uint32_t      energy_voltage_calibration2; // 374 - ex_energy_kWhyesterday
-  uint32_t      energy_current_calibration2; // 378 - ex_energy_kWhdoy, ex_energy_min_power
-  uint16_t      energy_max_power;          // 37C
-  uint16_t      energy_min_voltage;        // 37E
-  uint16_t      energy_max_voltage;        // 380
-  uint16_t      energy_min_current;        // 382
-  uint16_t      energy_max_current;        // 384
-  uint16_t      energy_max_power_limit;              // 386  MaxPowerLimit
-  uint16_t      energy_max_power_limit_hold;         // 388  MaxPowerLimitHold
-  uint16_t      energy_max_power_limit_window;       // 38A  MaxPowerLimitWindow
-  uint16_t      ex_energy_max_power_safe_limit;         // 38C  MaxSafePowerLimit - Free since 14.1.0.3
-  uint16_t      ex_energy_max_power_safe_limit_hold;    // 38E  MaxSafePowerLimitHold - Free since 14.1.0.3
-  uint16_t      ex_energy_max_power_safe_limit_window;  // 390  MaxSafePowerLimitWindow - Free since 14.1.0.3
-  uint16_t      energy_max_energy;         // 392  MaxEnergy
-  uint16_t      energy_max_energy_start;   // 394  MaxEnergyStart
-  uint16_t      mqtt_retry;                // 396
-  uint8_t       poweronstate;              // 398
-  uint8_t       last_module;               // 399
-  uint16_t      blinktime;                 // 39A
-  uint16_t      blinkcount;                // 39C
-  uint16_t      light_rotation;            // 39E
-  SOBitfield3   flag3;                     // 3A0
-  uint16_t      energy_kWhdoy;             // 3A4
-  uint16_t      energy_min_power;          // 3A6
-  uint32_t      pn532_password;            // 3A8 - ex_switchmode4-7, Free since 9.2.0.6
+#endif  // !CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_IDF_TARGET_ESP32S31
+  uint32_t      energy_power_calibration;    // 364 (P4 344)
+  uint32_t      energy_voltage_calibration;  // 368 (P4 348)
+  uint32_t      energy_current_calibration;  // 36C (P4 34C)
+  uint32_t      energy_power_calibration2;   // 370 (P4 350)
+  uint32_t      energy_voltage_calibration2; // 374 (P4 354)
+  uint32_t      energy_current_calibration2; // 378 (P4 358)
+  uint16_t      energy_max_power;          // 37C (P4 35C)
+  uint16_t      energy_min_voltage;        // 37E (P4 35E)
+  uint16_t      energy_max_voltage;        // 380 (P4 360)
+  uint16_t      energy_min_current;        // 382 (P4 362)
+  uint16_t      energy_max_current;        // 384 (P4 364)
+  uint16_t      energy_max_power_limit;        // 386 (P4 366)  MaxPowerLimit
+  uint16_t      energy_max_power_limit_hold;   // 388 (P4 368)  MaxPowerLimitHold
+  uint16_t      energy_max_power_limit_window; // 38A (P4 36A)  MaxPowerLimitWindow
 
-#ifdef CONFIG_IDF_TARGET_ESP32S3
-  // ------------------------------------
-  // Remapping of the section for ESP32S3
-  // ------------------------------------
-  myio          my_gp;                     // 3AC  (+x62) 2x49 bytes (ESP32-S3)
-  uint8_t       eth_type;                  // 40E
-  uint8_t       eth_clk_mode;              // 40F
-  mytmplt       user_template;             // 410  (9x4E) 2x39 bytes (ESP32-S3)
-  uint8_t       eth_address;               // 45E
-  uint8_t       module;                    // 45F
-  WebCamCfg     webcam_config;             // 460
-  uint8_t       ws_width[3];               // 464
-  char          serial_delimiter;          // 467
-  uint8_t       seriallog_level;           // 468
-  uint8_t       sleep;                     // 469
-  uint16_t      domoticz_switch_idx[MAX_DOMOTICZ_IDX];      // 46A (+8)
-  uint16_t      domoticz_sensor_idx[MAX_DOMOTICZ_SNS_IDX];  // 472 (+x18)
-  uint8_t       ws_color[4][3];            // 48A (+xC)
-                                           // 496
+  uint8_t       free_38C[6];               // 38C (P4 36C)
 
-  // ----------------------------------------
-  // End of remapping, next is all other CPUs
-  // ----------------------------------------
-#else
-  myio          my_gp;                     // 3AC  2x18 bytes (ESP8266) / 2x40 bytes (ESP32) / 2x21 bytes (ESP32-C2) / 2x22 bytes (ESP32-C3) / 2x31 bytes (ESP32-C6) / 2x47 bytes (ESP32-S2)
+  uint16_t      energy_max_energy;         // 392 (P4 372)  MaxEnergy
+  uint16_t      energy_max_energy_start;   // 394 (P4 374)  MaxEnergyStart
+  uint16_t      mqtt_retry;                // 396 (P4 376)
+  uint8_t       poweronstate;              // 398 (P4 378)
+  uint8_t       last_module;               // 399 (P4 379)
+  uint16_t      blinktime;                 // 39A (P4 37A)
+  uint16_t      blinkcount;                // 39C (P4 37C)
+  uint16_t      light_rotation;            // 39E (P4 37E)
+  SOBitfield3   flag3;                     // 3A0 (P4 380)
+  uint16_t      energy_kWhdoy;             // 3A4 (P4 384)
+  uint16_t      energy_min_power;          // 3A6 (P4 386)
+  uint32_t      pn532_password;            // 3A8 (P4 388)
+
 #ifdef ESP8266
-  uint16_t      gpio16_converted;          // 3D0
-  uint8_t       free_esp8266_3D2[42];      // 3D2
-#endif  // ESP8266
-#ifdef ESP32
-  #if CONFIG_IDF_TARGET_ESP32C2
-  uint8_t       free_esp32c2_3D6[38];      // 3D6  - Due to smaller myio
-  #elif CONFIG_IDF_TARGET_ESP32C3
-  uint8_t       free_esp32c3_3D8[36];      // 3D8  - Due to smaller myio
-  #elif CONFIG_IDF_TARGET_ESP32C6
-  uint8_t       free_esp32c6_3EA[18];      // 3EA  - Due to smaller myio
-  #endif  // CONFIG_IDF_TARGET_ESP32C2/3/6
-#endif  // ESP32
-  mytmplt       user_template;             // 3FC  2x15 bytes (ESP8266) / 2x37 bytes (ESP32) / 2x22 bytes (ESP32-C2) / 2x23 bytes (ESP32-C3) / 2x32 bytes (ESP32-C6) / 2x37 bytes (ESP32-S2)
-#ifdef ESP8266
+  // --------------------------------------------------------------
+  // Mapping 0x3AC to 0x496 for ESP8266
+  // --------------------------------------------------------------
+  myio          my_gp;                     // 3AC  2x18 bytes (ESP8266)
+
+  uint8_t       location_packed[12];       // 3D0  Device local pose packed into 96 bits, used without file system (USE_LOCATION)
+  uint8_t       free_esp8266_3DC[32];      // 3DC
+
+  mytmplt       user_template;             // 3FC  2x15 bytes (ESP8266)
+
   uint8_t       free_esp8266_41A[55];      // 41A
-#endif  // ESP8266
-#ifdef ESP32
-  #if CONFIG_IDF_TARGET_ESP32C2
-  uint8_t       free_esp32c2_428[30];      // 428  - Due to smaller mytmplt
-  #elif CONFIG_IDF_TARGET_ESP32C3
-  uint8_t       free_esp32c3_42A[28];      // 42A  - Due to smaller mytmplt
-  #elif CONFIG_IDF_TARGET_ESP32C6
-  uint8_t       free_esp32c3_43C[10];      // 43C  - Due to smaller mytmplt
-  #endif  // CONFIG_IDF_TARGET_ESP32C2/3/6
-
-  uint8_t       eth_type;                  // 446
-  uint8_t       eth_clk_mode;              // 447
-
-  uint8_t       free_esp32_448[4];         // 448
-  #ifdef CONFIG_IDF_TARGET_ESP32S2
-  uint8_t       free_esp32s2_456[2];       // 456 - fix 32-bit offset for WebCamCfg
-  #endif
-
-  WebCamCfg     webcam_config;             // 44C
-  uint8_t       eth_address;               // 450
-#endif  // ESP32
 
   char          serial_delimiter;          // 451
   uint8_t       seriallog_level;           // 452
@@ -642,23 +577,142 @@ typedef struct {
   uint8_t       ws_color[4][3];            // 475
   uint8_t       ws_width[3];               // 481
 
-#ifdef ESP8266
-  myio8         ex_my_gp8;                 // 484 17 bytes (ESP8266) - Free since 9.0.0.1
+  uint8_t       free_esp8266_484[18];      // 484
+                                           // 496
 #endif  // ESP8266
 #ifdef ESP32
-#ifdef CONFIG_IDF_TARGET_ESP32S2
-  uint8_t       free_esp32s2_494[1];       // 494 - 2 bytes extra because of WebCamCfg 32-bit offset
+#if CONFIG_IDF_TARGET_ESP32S31
+  // S31 needs the P4-sized GPIO mapping plus 14 additional bytes each for myio and mytmplt (28 bytes total) for its GPIOs.
+  myio          my_gp;                     // 38C  2x62 bytes (ESP32-S31)
+  uint8_t       eth_type;                  // 408
+  uint8_t       eth_clk_mode;              // 409
+  mytmplt       user_template;             // 40A  2x63 bytes (ESP32-S31)
+  WebCamCfg     webcam_config;             // 488
+  int8_t        eth_address;               // 48C
+  uint8_t       module;                    // 48D
+  uint8_t       ws_width[3];               // 48E
+  char          serial_delimiter;          // 491
+  uint8_t       seriallog_level;           // 492
+  uint8_t       sleep;                     // 493
+  uint16_t      ldo_mv[1];                 // 494  ESP32-S31 LDO3 voltage
+#elif CONFIG_IDF_TARGET_ESP32P4
+  // --------------------------------------------------------------
+  // Mapping 0x38C to 0x496 for ESP32P4 (Domoticz in filesystem)
+  // --------------------------------------------------------------
+  myio          my_gp;                     // 38C  2x55 bytes (ESP32-P4)
+  uint8_t       eth_type;                  // 3FA
+  uint8_t       eth_clk_mode;              // 3FB
+  mytmplt       user_template;             // 3FC  2x56 bytes (ESP32-P4)
+  WebCamCfg     webcam_config;             // 46C
+  int8_t        eth_address;               // 470
+  uint8_t       module;                    // 471
+  uint8_t       ws_width[3];               // 472
+  char          serial_delimiter;          // 475
+  uint8_t       seriallog_level;           // 476
+  uint8_t       sleep;                     // 477
+  uint8_t       ws_color[4][3];            // 478  (+xC)
+  uint16_t      ldo_mv[2];                 // 484  ESP32-P4 LDO3 and LDO4 voltage
+
+  uint8_t       free_esp32p4_488[14];      // 488
+                                           // 496
+#elif CONFIG_IDF_TARGET_ESP32S3
+  // --------------------------------------------------------------
+  // Mapping 0x3AC to 0x496 for ESP32S3
+  // --------------------------------------------------------------
+  myio          my_gp;                     // 3AC  2x49 bytes (ESP32-S3)
+  uint8_t       eth_type;                  // 40E
+  uint8_t       eth_clk_mode;              // 40F
+  mytmplt       user_template;             // 410  2x39 bytes (ESP32-S3)
+  int8_t        eth_address;               // 45E
+  uint8_t       module;                    // 45F
+  WebCamCfg     webcam_config;             // 460
+  uint8_t       ws_width[3];               // 464
+  char          serial_delimiter;          // 467
+  uint8_t       seriallog_level;           // 468
+  uint8_t       sleep;                     // 469
+  uint16_t      domoticz_switch_idx[MAX_DOMOTICZ_IDX];      // 46A (+8)
+  uint16_t      domoticz_sensor_idx[MAX_DOMOTICZ_SNS_IDX];  // 472 (+x18)
+  uint8_t       ws_color[4][3];            // 48A  (+xC)
+                                           // 496
+#elif CONFIG_IDF_TARGET_ESP32S2
+  // --------------------------------------------------------------
+  // Mapping 0x3AC to 0x496 for ESP32S2
+  // --------------------------------------------------------------
+  myio          my_gp;                     // 3AC  2x47 bytes (ESP32-S2)
+  mytmplt       user_template;             // 40A  2x37 bytes (ESP32-S2)
+  uint8_t       eth_type;                  // 454
+  uint8_t       eth_clk_mode;              // 455
+
+  uint8_t       free_esp32s2_456[6];       // 456
+
+  WebCamCfg     webcam_config;             // 45C
+  int8_t        eth_address;               // 460
+  char          serial_delimiter;          // 461
+  uint8_t       seriallog_level;           // 462
+  uint8_t       sleep;                     // 463
+  uint16_t      domoticz_switch_idx[MAX_DOMOTICZ_IDX];      // 464
+  uint16_t      domoticz_sensor_idx[MAX_DOMOTICZ_SNS_IDX];  // 46C
+  uint8_t       module;                    // 484
+  uint8_t       ws_color[4][3];            // 485
+  uint8_t       ws_width[3];               // 491
+
+  uint8_t       free_esp32s2_494[2];       // 494
+                                           // 496
 #else
-  uint8_t       free_esp32_484[17];        // 484
-#endif
+  // -----------------------------------------------------------------------------------
+  // Mapping 0x3AC to 0x496 for ESP32, ESP32C2, ESP32C3, ESP32C5, ESP32C6 and ESP32C61
+  // -----------------------------------------------------------------------------------
+  myio          my_gp;                     // 3AC  2x40 bytes (ESP32) / 2x21 bytes (ESP32-C2) / 2x22 bytes (ESP32-C3) / 2x29 bytes (ESP32-C5) / 2x30 bytes (ESP32-C61) / 2x31 bytes (ESP32-C6)
+
+  #if CONFIG_IDF_TARGET_ESP32C2
+  uint8_t       free_esp32c2_3D6[38];      // 3D6  - Due to smaller myio
+  #elif CONFIG_IDF_TARGET_ESP32C3
+  uint8_t       free_esp32c3_3D8[36];      // 3D8  - Due to smaller myio
+  #elif CONFIG_IDF_TARGET_ESP32C5
+  uint8_t       free_esp32c5_3E6[22];      // 3E6  - Due to smaller myio
+  #elif CONFIG_IDF_TARGET_ESP32C61
+  uint8_t       free_esp32c61_3E8[20];     // 3E8  - Due to smaller myio
+  #elif CONFIG_IDF_TARGET_ESP32C6
+  uint8_t       free_esp32c6_3EA[18];      // 3EA  - Due to smaller myio
+  #endif  // CONFIG_IDF_TARGET_ESP32C2/3/5/6/61
+
+  mytmplt       user_template;             // 3FC  2x37 bytes (ESP32) / 2x22 bytes (ESP32-C2) / 2x23 bytes (ESP32-C3) / 2x30 bytes (ESP32-C5) / 2x31 bytes (ESP32-C61) / 2x32 bytes (ESP32-C6)
+
+  #if CONFIG_IDF_TARGET_ESP32C2
+  uint8_t       free_esp32c2_428[30];      // 428  - Due to smaller mytmplt
+  #elif CONFIG_IDF_TARGET_ESP32C3
+  uint8_t       free_esp32c3_42A[28];      // 42A  - Due to smaller mytmplt
+  #elif CONFIG_IDF_TARGET_ESP32C5
+  uint8_t       free_esp32c5_438[14];      // 438  - Due to smaller mytmplt
+  #elif CONFIG_IDF_TARGET_ESP32C61
+  uint8_t       free_esp32c61_43A[12];     // 43A  - Due to smaller mytmplt
+  #elif CONFIG_IDF_TARGET_ESP32C6 
+  uint8_t       free_esp32c6_43C[10];      // 43C  - Due to smaller mytmplt
+  #endif  // CONFIG_IDF_TARGET_ESP32C2/3/5/6/61
+
+  uint8_t       eth_type;                  // 446
+  uint8_t       eth_clk_mode;              // 447
+
+  uint8_t       free_esp32_448[4];         // 448
+
+  WebCamCfg     webcam_config;             // 44C
+  int8_t        eth_address;               // 450
+  char          serial_delimiter;          // 451
+  uint8_t       seriallog_level;           // 452
+  uint8_t       sleep;                     // 453
+  uint16_t      domoticz_switch_idx[MAX_DOMOTICZ_IDX];      // 454
+  uint16_t      domoticz_sensor_idx[MAX_DOMOTICZ_SNS_IDX];  // 45C
+  uint8_t       module;                    // 474
+  uint8_t       ws_color[4][3];            // 475
+  uint8_t       ws_width[3];               // 481
+
+  uint8_t       free_esp32_484[18];        // 484
+                                           // 496
+#endif  // ESP32 Mapping
 #endif  // ESP32
-
-  uint8_t       ex_my_adc0;                // 495  Free since 9.0.0.1 - Do not use anymore because of ESP32S3
-
-  // ----------------------------------------
-  // End of remapping for non-ESP32S3
-  // ----------------------------------------
-#endif // ESP32S3
+  // --------------------------------------------------------------
+  // End of CPU specific Mapping
+  // --------------------------------------------------------------
 
   uint16_t      light_pixels : 15;         // 496
   uint16_t      light_pixels_reverse : 1;  // 496
@@ -685,7 +739,7 @@ typedef struct {
   uint16_t      mqtt_socket_timeout;       // 52E
   uint8_t       mqtt_wifi_timeout;         // 530
   uint8_t       ina219_mode;               // 531
-  uint8_t       weight_precision;          // 532  ex_pulse_timer free since 11.0.0.3
+  uint8_t       weight_precision;          // 532
   uint8_t       knx_CB_registered;         // 533 4A8  Number of Group Address to write
   int8_t        shutter_tilt_pos[MAX_SHUTTERS];  // 534 51C
   uint16_t      influxdb_period;           // 538 520
@@ -722,11 +776,13 @@ typedef struct {
   uint16_t      mcp230xx_int_timer;        // 718
   uint8_t       rgbwwTable[5];             // 71A
   uint8_t       user_template_base;        // 71F
-  char          user_template_name[15];    // 720  15 bytes - Backward compatibility since v8.2.0.3
+  uint32_t      sensors2[2];               // 720  Disable individual (0) sensor drivers 129..160 / (1) GUI sensor 129..160 output
 
+  uint8_t       free_728[7];               // 728
 #ifdef ESP8266
-  uint8_t       ex_user_template8[5];      // 72F  14 bytes (ESP8266) - Free since 9.0.0.1 - only 5 bytes referenced now
+  uint8_t       free_esp8266_72F[5];       // 72F
 #endif  // ESP8266
+
 #ifdef ESP32
   uint8_t       webcam_clk;                // 72F
   WebCamCfg2    webcam_config2;            // 730
@@ -743,7 +799,7 @@ typedef struct {
   uint16_t      baudrate;                  // 778
   uint16_t      sbaudrate;                 // 77A
   EnergyUsage   energy_usage;              // 77C
-  uint32_t      sensors[2][4];             // 794  Disable individual (0) sensor drivers / (1) GUI sensor output
+  uint32_t      sensors[2][4];             // 794  Disable individual (0) sensor drivers 1..128 / (1) GUI sensor 1..128 output
   uint32_t      energy_kWhtotal_time;      // 7B4
   uint32_t      weight_item;               // 7B8  Weight of one item in gram * 10
   uint16_t      ledmask;                   // 7BC
@@ -761,7 +817,7 @@ typedef struct {
   uint16_t      shutter_opentime[MAX_SHUTTERS];      // E40
   uint16_t      shutter_closetime[MAX_SHUTTERS];     // E48
   int16_t       shuttercoeff[5][MAX_SHUTTERS];       // E50
-  uint8_t       shutter_options[MAX_SHUTTERS];       // E78
+  uint8_t       shutter_options[MAX_SHUTTERS];       // E78 (ESP8266 only) – bit1: INVERT (1)  bit2: LOCK (2)  bit3: ExtraOpenEndStopTime (4)  bit4: INVert WebButtons (8)  bit4: ExtraCloseEndStopTime (16)
   uint8_t       shutter_set50percent[MAX_SHUTTERS];  // E7C
   uint8_t       shutter_position[MAX_SHUTTERS];      // E80
   uint8_t       shutter_startrelay[MAX_SHUTTERS];    // E84
@@ -777,11 +833,16 @@ typedef struct {
   uint8_t       shutter_motordelay[MAX_SHUTTERS];    // E9A
   int8_t        temp_comp;                 // E9E
   uint8_t       weight_change;             // E9F
-  uint8_t       web_color2[2][3];          // EA0  Needs to be on integer / 3 distance from web_color
-  uint16_t      zcdimmerset[5];            // EA6
+  uint8_t       web_color2[2][3];          // EA0
+  uint16_t      zcdimmerset[MAX_PWMS_LEGACY]; // EA6
 
-  uint8_t       free_eb0[20];              // EB0  20 bytes
+#if CONFIG_IDF_TARGET_ESP32S31
+  uint8_t       ws_color[4][3];            // EB0
+#else
+  uint8_t       free_no_esp32s31eb0[12];   // EB0
+#endif
 
+  uint16_t      bme680_iaq_baseline[4];    // EBC
   uint16_t      light_pixels_height_1 : 15;// EC4  Pixels height minus 1, default 0 (0 means 1 line)
   uint16_t      light_pixels_alternate : 1;// EC4  Indicates alternate lines in Pixels Matrix
   uint8_t       shift595_device_count;     // EC6
@@ -838,13 +899,10 @@ typedef struct {
   uint8_t       shd_warmup_time;           // F5E
   uint8_t       tcp_config;                // F5F
   uint8_t       light_step_pixels;				 // F60
-  uint8_t       hdmi_cec_device_type;      // F61  - v13.1.0.1 (was ex_modbus_sbaudrate v12.2.0.5)
+  uint8_t       hdmi_cec_device_type;      // F61
   uint8_t       modbus_sconfig;            // F62
   uint8_t       windmeter_measure_intvl;   // F63
-
-  uint8_t       free_f64[8];               // F64 - Decrement if adding new Setting variables just above and below
-
-  // Only 32 bit boundary variables below
+  uint32_t      i2c_drivers2[2];           // F64
   float         ms5837_pressure_offset;    // F6C
   uint32_t      touch_threshold;           // F70
   SOBitfield6   flag6;                     // F74
@@ -859,10 +917,23 @@ typedef struct {
   SOBitfield5   flag5;                     // FB4
   uint16_t      pulse_counter_debounce_low;   // FB8
   uint16_t      pulse_counter_debounce_high;  // FBA
-  uint32_t      keeloq_master_msb;         // FBC
-  uint32_t      keeloq_master_lsb;         // FC0
-  uint32_t      keeloq_serial;             // FC4
-  uint32_t      keeloq_count;              // FC8
+  union {
+    struct {
+      uint32_t  keeloq_master_msb;         // FBC
+      uint32_t  keeloq_master_lsb;         // FC0
+      uint32_t  keeloq_serial;             // FC4
+      uint32_t  keeloq_count;              // FC8
+    };
+    struct {
+      uint32_t  marbella_serial;           // FBC  TFA Marbella sensor the receiver is bound to
+      int16_t   marbella_frequency;        // FC0  TFA Marbella receiver tuning offset in 100 Hz steps
+      uint8_t   free_fc2[2];               // FC2
+      uint32_t  wizmote_comm_id;           // FC4  WizMote ESP-Now remote control comm id
+      uint16_t  miel_hvac_mb_baudrate;     // FC8  MiEL HVAC Modbus RTU slave baudrate / 300
+      uint8_t   miel_hvac_mb_address;      // FCA  MiEL HVAC Modbus RTU slave address 1..247
+      uint8_t   miel_hvac_mb_sconfig;      // FCB  MiEL HVAC Modbus RTU slave serial config (TS_SERIAL_*)
+    };
+  };
   uint32_t      device_group_share_in;     // FCC  Bitmask of device group items imported
   uint32_t      device_group_share_out;    // FD0  Bitmask of device group items exported
   uint32_t      bootcount_reset_time;      // FD4
@@ -874,6 +945,8 @@ typedef struct {
 } TSettings;
 
 static_assert(sizeof(TSettings) == 4096, "TSettings Size is not correct");
+
+
 
 typedef union {                            // Restricted by MISRA-C Rule 18.4 but so useful...
   uint16_t data;                           // Allow bit manipulation

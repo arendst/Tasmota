@@ -32,7 +32,9 @@ extern "C" {
   #include "berry_matter.h"
 #endif
 #ifdef USE_WS2812
-  #include "berry_animate.h"
+  #ifdef USE_BERRY_ANIMATION
+    #include "berry_animation.h"
+  #endif // USE_BERRY_ANIMATION
 #endif
 #include "be_vm.h"
 #include "ZipReadFS.h"
@@ -63,7 +65,7 @@ void checkBeTop(void) {
   int32_t top = be_top(berry.vm);
   if (top != 0) {
     be_pop(berry.vm, top);   // TODO should not be there
-    AddLog(LOG_LEVEL_DEBUG, D_LOG_BERRY "Error be_top is non zero=%d", top);
+    AddLog(LOG_LEVEL_DEBUG, D_LOG_BERRY "Warning be_top is non zero=%d", top);
   }
 }
 
@@ -150,7 +152,7 @@ int32_t callBerryEventDispatcher(const char *type, const char *cmd, int32_t idx,
       be_pushstring(vm, cmd != nullptr ? cmd : "");
       be_pushint(vm, idx);
       be_pushstring(vm, payload != nullptr ? payload : "");  // empty json
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       if (data_len > 0) {
         be_pushbytes(vm, payload, data_len);    // if data_len is set, we also push raw bytes
         ret = be_pcall(vm, 6);   // 6 arguments
@@ -158,7 +160,7 @@ int32_t callBerryEventDispatcher(const char *type, const char *cmd, int32_t idx,
       } else {
         ret = be_pcall(vm, 5);   // 5 arguments
       }
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       if (ret != 0) {
         be_error_pop_all(berry.vm);             // clear Berry stack
         return ret;
@@ -176,6 +178,49 @@ int32_t callBerryEventDispatcher(const char *type, const char *cmd, int32_t idx,
   return ret;
 }
 
+// execute an arbitrary string containing Berry code
+int32_t callBerryString(bvm *vm, const char *code_source);
+int32_t callBerryString(bvm *vm, const char *code_source) {
+  // do nothing if NULL or empty string
+  if (code_source == nullptr || code_source[0] == '\0') { return 0; }
+
+  int32_t ret_code;
+  ret_code = be_loadstring(vm, code_source);
+  if (ret_code == 0) {
+    ret_code = be_pcall(berry.vm, 0);
+    if (ret_code == 0) {
+      if (be_top(vm) > 1) {
+        be_error_pop_all(berry.vm);             // clear Berry stack
+      } else {
+        be_pop(berry.vm, 1);
+      }
+      return 0;                     // no error
+    }
+  }
+  be_error_pop_all(vm);             // clear Berry stack
+  return ret_code;
+}
+
+// simple wrapper to call `tasmota.<method_name>()`
+static void callBerryTasmotaFunc(const char * method_name) {
+  bvm *vm = berry.vm;
+  if (be_getglobal(vm, "tasmota")) {
+    if (be_getmethod(vm, -1, method_name)) {
+      be_pushvalue(vm, -2); // add instance as first arg
+      bool br_outermost = BrTimeoutStart();
+      int32_t ret = be_pcall(vm, 1);
+      if (ret != 0) {
+        be_error_pop_all(berry.vm);             // clear Berry stack
+      }
+      BrTimeoutEnd(br_outermost);
+      be_pop(vm, 1);
+    }
+    be_pop(vm, 1);  // remove method
+  }
+  be_pop(vm, 1);  // remove instance object
+  be_pop(vm, be_top(vm));   // clean
+}
+
 // Simplified version of event loop. Just call `tasmota.fast_loop()`
 // `every_5ms` is a flag to wait at least 5ms between calss to `tasmota.fast_loop()`
 void callBerryFastLoop(bool every_5ms) {
@@ -191,28 +236,20 @@ void callBerryFastLoop(bool every_5ms) {
   fast_loop_last_call = now;
 
   // TODO - can we make this dereferencing once for all?
-  if (be_getglobal(vm, "tasmota")) {
-    if (be_getmethod(vm, -1, "fast_loop")) {
-      be_pushvalue(vm, -2); // add instance as first arg
-      BrTimeoutStart();
-      int32_t ret = be_pcall(vm, 1);
-      if (ret != 0) {
-        be_error_pop_all(berry.vm);             // clear Berry stack
-      }
-      BrTimeoutReset();
-      be_pop(vm, 1);
-    }
-    be_pop(vm, 1);  // remove method
-  }
-  be_pop(vm, 1);  // remove instance object
-  be_pop(vm, be_top(vm));   // clean
+  callBerryTasmotaFunc("fast_loop");
+}
+
+// call `tasmota.run_immediate()`
+void callBerryRunDeferred(void) {
+  if (nullptr == berry.vm) { return; }
+  callBerryTasmotaFunc("run_deferred");
 }
 
 /*********************************************************************************************\
  * VM Observability
 \*********************************************************************************************/
-void BerryObservability(bvm *vm, int event...);
-void BerryObservability(bvm *vm, int event...) {
+void BerryObservability(bvm *vm, int event, ...);
+void BerryObservability(bvm *vm, int event, ...) {
   va_list param;
   va_start(param, event);
   static int32_t vm_usage = 0;
@@ -230,6 +267,7 @@ void BerryObservability(bvm *vm, int event...) {
           be_dumpstack(vm);
         }
       }
+      break;
     case BE_OBS_GC_START:
       {
         gc_time = millis();
@@ -246,10 +284,15 @@ void BerryObservability(bvm *vm, int event...) {
         size_t slots_allocated_before_gc = va_arg(param, size_t);
         size_t slots_used_after_gc = va_arg(param, size_t);
         size_t slots_allocated_after_gc = va_arg(param, size_t);
-        AddLog(LOG_LEVEL_DEBUG_MORE, D_LOG_BERRY "GC from %i to %i bytes, objects freed %i/%i (in %d ms) - slots from %i/%i to %i/%i",
-                                vm_usage, vm_usage2, vm_freed, vm_scanned, gc_elapsed,
-                                slots_used_before_gc, slots_allocated_before_gc,
-                                slots_used_after_gc, slots_allocated_after_gc);
+        if (HighestLogLevel() >= LOG_LEVEL_DEBUG_MORE) {
+          AddLog(LOG_LEVEL_DEBUG_MORE, D_LOG_BERRY "GC from %i to %i bytes, objects freed %i/%i (in %d ms) - slots from %i/%i to %i/%i",
+                                  vm_usage, vm_usage2, vm_freed, vm_scanned, gc_elapsed,
+                                  slots_used_before_gc, slots_allocated_before_gc,
+                                  slots_used_after_gc, slots_allocated_after_gc);
+        }
+        // record last seen values
+        berry.last_gc_tims_ms = gc_elapsed;
+        berry.last_gc_heap_free = ESP_getFreeHeap();
 
 #ifdef UBE_BERRY_DEBUG_GC
         // Add more in-deptch metrics
@@ -277,7 +320,11 @@ void BerryObservability(bvm *vm, int event...) {
         );
 #endif
         // make new threshold tighter when we reach high memory usage
-        if (!UsePSRAM() && vm->gc.threshold > 20*1024) {
+        if (UsePSRAM()) {
+          if (vm->gc.threshold > 200*1024) {
+            vm->gc.threshold = vm->gc.usage + 100*1024;    // increase by 100 KB
+          }
+        } else if (vm->gc.threshold > 20*1024) {
           vm->gc.threshold = vm->gc.usage + 10*1024;    // increase by only 10 KB
         }
       }
@@ -352,10 +399,10 @@ void BerryInit(void) {
     be_set_obs_micros(berry.vm, (bmicrosfnct)&micros);
     comp_set_named_gbl(berry.vm);  /* Enable named globals in Berry compiler */
     comp_set_strict(berry.vm);  /* Enable strict mode in Berry compiler, equivalent of `import strict` */
-    be_set_ctype_func_hanlder(berry.vm, be_call_ctype_func);
+    be_set_ctype_func_handler(berry.vm, be_call_ctype_func);
 
-    if (UsePSRAM()) {     // if PSRAM is available, raise the max size to 512kb
-      berry.vm->bytesmaxsize = 512 * 1024;
+    if (UsePSRAM()) {     // if PSRAM is available, raise the max size to 1024kb
+      berry.vm->bytesmaxsize = BERRY_MAX_BYTES_SIZE_PSRAM;
     }
 
     be_load_custom_libs(berry.vm);  // load classes and modules
@@ -363,22 +410,8 @@ void BerryInit(void) {
     // Set the GC threshold to 3584 bytes to avoid the first useless GC
     berry.vm->gc.threshold = 3584;
 
-    ret_code1 = be_loadstring(berry.vm, berry_prog);
-    if (ret_code1 != 0) {
-      be_error_pop_all(berry.vm);             // clear Berry stack
+    if (callBerryString(berry.vm, be_berry_init_code) != 0) {
       break;
-    }
-    // AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_BERRY "Berry code loaded, RAM used=%u"), be_gc_memcount(berry.vm));
-    ret_code2 = be_pcall(berry.vm, 0);
-    if (ret_code1 != 0) {
-      be_error_pop_all(berry.vm);             // clear Berry stack
-      break;
-    }
-    // AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_BERRY "Berry code ran, RAM used=%u"), be_gc_memcount(berry.vm));
-    if (be_top(berry.vm) > 1) {
-      be_error_pop_all(berry.vm);             // clear Berry stack
-    } else {
-      be_pop(berry.vm, 1);
     }
 
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_BERRY "Berry initialized, RAM used %u bytes"), callBerryGC());
@@ -390,7 +423,7 @@ void BerryInit(void) {
     berry.leds_panel_loaded = !PinUsed(GPIO_WS2812);
 #endif // USE_BERRY_LEDS_PANEL
 
-    // we generate a synthetic event `autoexec`
+    // we generate a synthetic event `preinit`
     callBerryEventDispatcher(PSTR("preinit"), nullptr, 0, nullptr);
 
     // Run pre-init
@@ -438,12 +471,13 @@ void BrLoad(const char * script_name) {
   if (!be_isnil(berry.vm, -1)) {
     be_pushstring(berry.vm, script_name);
 
-    BrTimeoutStart();
-    if (be_pcall(berry.vm, 1) != 0) {
+    bool br_outermost = BrTimeoutStart();
+    int32_t ret = be_pcall(berry.vm, 1);
+    BrTimeoutEnd(br_outermost);
+    if (ret != 0) {
       be_error_pop_all(berry.vm);             // clear Berry stack
       return;
     }
-    BrTimeoutReset();
     bool loaded = be_tobool(berry.vm, -2);  // did it succeed?
     be_pop(berry.vm, 2);
     if (loaded) {
@@ -466,9 +500,14 @@ void CmndBrRun(void) {
 
   if (berry.vm == nullptr) { ResponseCmndChar_P(PSTR(D_BR_NOT_STARTED)); return; }
 
-  char br_cmd[XdrvMailbox.data_len+12];
+  // Use stack VLA for small payloads (≤ 2048 bytes); heap for large ones to avoid stack overflow
+  const uint32_t br_cmd_len = XdrvMailbox.data_len + 12;
+  char* br_cmd_heap = (br_cmd_len > 2048) ? (char*)malloc(br_cmd_len) : nullptr;
+  if (br_cmd_len > 2048 && br_cmd_heap == nullptr) { ResponseCmndChar_P(PSTR("out of memory")); return; }
+  char br_cmd_vla[br_cmd_len <= 2048 ? br_cmd_len : 1];  // only used when br_cmd_len <= 2048
+  char* br_cmd = (br_cmd_len <= 2048) ? br_cmd_vla : br_cmd_heap;
   // encapsulate into a function, copied from `be_repl.c` / `try_return()`
-  snprintf_P(br_cmd, sizeof(br_cmd), PSTR("return (%s)"), XdrvMailbox.data);
+  snprintf_P(br_cmd, br_cmd_len, PSTR("return (%s)"), XdrvMailbox.data);
 
   checkBeTop();
   do {
@@ -481,9 +520,9 @@ void CmndBrRun(void) {
     }
     if (0 != ret_code) break;
 
-    BrTimeoutStart();
+    bool br_outermost = BrTimeoutStart();
     ret_code = be_pcall(berry.vm, 0);     // execute code
-    BrTimeoutReset();
+    BrTimeoutEnd(br_outermost);
   } while (0);
 
   if (0 == ret_code) {
@@ -497,15 +536,13 @@ void CmndBrRun(void) {
     be_pop(berry.vm, 1);
   } else {
     Response_P(PSTR("{\"" D_PRFX_BR "\":\"[%s] %s\"}"), EscapeJSONString(be_tostring(berry.vm, -2)).c_str(), EscapeJSONString(be_tostring(berry.vm, -1)).c_str());
-    be_pop(berry.vm, 2);
+    be_pop(berry.vm, 3);
   }
 
   checkBeTop();
+  if (br_cmd_heap != nullptr) { free(br_cmd_heap); }
 }
 
-/*********************************************************************************************\
- * Berry console
-\*********************************************************************************************/
 #ifdef USE_WEBSERVER
 
 void BrREPLRun(char * cmd) {
@@ -514,6 +551,7 @@ void BrREPLRun(char * cmd) {
   size_t cmd_len = strlen(cmd);
   size_t cmd2_len = cmd_len + 12;
   char * cmd2 = (char*) malloc(cmd2_len);
+  if (!cmd2) { return; }  // guard against malloc failure
   do {
     int32_t ret_code;
 
@@ -527,9 +565,9 @@ void BrREPLRun(char * cmd) {
       // AddLog(LOG_LEVEL_INFO, PSTR(">>>> be_loadbuffer cmd1 '%s', ret=%i"), cmd, ret_code);
     }
     if (0 == ret_code) {    // code is ready to run
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       ret_code = be_pcall(berry.vm, 0);     // execute code
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       // AddLog(LOG_LEVEL_INFO, PSTR(">>>> be_pcall ret=%i"), ret_code);
       if (0 == ret_code) {
         if (!be_isnil(berry.vm, 1)) {
@@ -600,10 +638,22 @@ const char HTTP_SCRIPT_BERRY_CONSOLE[] PROGMEM =
           "sn=t.scrollTop;"
           "clearTimeout(ft);"
           "lt=setTimeout(l,ltm);" // webrefresh timer....
+        "}else if(x.readyState==4&&x.status>0){"  // HTTP error (status 0 is abort/network, ignored)
+          "var t1=document.createElement('div');"
+          "t1.classList.add('br1');"
+          "t1.style.color='#f44';"
+          "t1.innerText='HTTP error '+x.status+' '+x.statusText;"
+          "t.appendChild(t1);"
+          "t.scrollTop=1e8;"
+          "sn=t.scrollTop;"
+          "clearTimeout(ft);"
+          "lt=setTimeout(l,ltm);" // keep polling
         "}"
       "};"
-      "x.open('GET','bc?c2='+id+o,true);"  // Related to Webserver->hasArg("c2") and WebGetArg("c2", stmp, sizeof(stmp))
-      "x.send();"
+      // POST body has no request-target length limit (WebServer WEBSERVER_MAX_URI_LEN, 414 URI Too Long)
+      "x.open('POST','bc',true);"
+      "x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');"
+      "x.send('c2='+id+o);"  // Related to Webserver->hasArg("c2") and Webserver->arg("c1")
       "ft=setTimeout(l,2e4);" // fail timeout, triggered 20s after asking for XHR
     "}else{"
       "lt=setTimeout(l,ltm);" // webrefresh timer....
@@ -708,15 +758,11 @@ const char HTTP_BERRY_FORM_CMND[] PROGMEM =
   "<button type='submit'>Run code (or press 'Enter' twice)</button>"
   "</form>"
 #ifdef USE_BERRY_DEBUG
-  "<p><form method='post' >"
+  "<p></p><form method='post' >"
   "<button type='submit' name='rst' class='bred' onclick=\"if(confirm('Confirm removing endpoint')){clearTimeout(lt);return true;}else{return false;}\">Restart Berry VM (for devs only)</button>"
-  "</form></p>"
+  "</form>"
 #endif // USE_BERRY_DEBUG
   ;
-
-const char HTTP_BTN_BERRY_CONSOLE[] PROGMEM =
-  "<p><form action='bc' method='get'><button>Berry Scripting console</button></form></p>";
-
 
 void HandleBerryConsoleRefresh(void)
 {
@@ -762,6 +808,7 @@ void HandleBerryConsole(void)
     BerryInit();
     Webserver->sendHeader("Location", "/bc", true);
     Webserver->send(302, "text/plain", "");
+    return;                               // Don't send the console page after the redirect
   }
 
   AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_HTTP "Berry " D_CONSOLE));
@@ -777,106 +824,6 @@ void HandleBerryConsole(void)
   WSContentStop();
 }
 
-
-// const BeBECCode_t BECCode[] = {
-// struct BeBECCode_t {
-//   const char * display_name;      // display name in Web UI (must be URL encoded)
-//   const char * id;                // id in requested URL
-//   const char * url;               // absolute URL to download the bec file
-//   const char * redirect;          // relative URI to redirect after loading
-// };
-
-// Display Buttons to dynamically load bec files
-void HandleBerryBECLoaderButton(void) {
-  bvm * vm = berry.vm;
-  if (vm == NULL) { return; }       // Berry vm is not initialized
-
-  for (int32_t i = 0; i < ARRAY_SIZE(BECCode); i++) {
-    const BeBECCode_t &bec = BECCode[i];
-    if (!(*bec.loaded)) {
-      if (be_global_find(vm, be_newstr(vm, bec.id)) < 0) {    // the global name  doesn't exist
-        WSContentSend_P("<form id=but_part_mgr style='display: block;' action='tapp' method='get'><input type='hidden' name='n' value='%s'/><button>[Load %s]</button></form><p></p>", bec.id, bec.display_name);
-      } else {
-        *bec.loaded = true;
-      }
-    }
-  }
-}
-
-extern "C" bbool BerryBECLoader(const char * url);
-
-void HandleBerryBECLoader(void) {
-  String n = Webserver->arg("n");
-  for (int32_t i = 0; i < ARRAY_SIZE(BECCode); i++) {
-    const BeBECCode_t &bec = BECCode[i];
-    if (n.equals(bec.id)) {
-      if (BerryBECLoader(bec.url)) {
-        // All good, redirect
-        Webserver->sendHeader("Location", bec.redirect, true);
-        Webserver->send(302, "text/plain", "");
-        *bec.loaded  = true;
-      } else {
-        Webserver->sendHeader("Location", "/mn?", true);
-        Webserver->send(302, "text/plain", "");
-      }
-    }
-  }
-}
-
-// return true if successful
-extern "C" bbool BerryBECLoader(const char * url) {
-  bvm *vm = berry.vm;
-
-  HTTPClientLight cl;
-  cl.setUserAgent(USE_BERRY_WEBCLIENT_USERAGENT);
-  cl.setConnectTimeout(USE_BERRY_WEBCLIENT_TIMEOUT);   // set default timeout
-  cl.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-
-  if (!cl.begin(url)) {
-    AddLog(LOG_LEVEL_INFO, "BRY: unable to load URL '%s'", url);
-    // cl.end();
-    return false;
-  }
-  
-  uint32_t http_connect_time = millis();
-  int32_t httpCode = cl.GET();
-  if (httpCode != 200) {
-    AddLog(LOG_LEVEL_INFO, "BRY: unable to load URL '%s' code %i", url, httpCode);
-    // cl.end();
-    return false;
-  }
-
-  int32_t sz = cl.getSize();
-  AddLog(LOG_LEVEL_DEBUG, "BRY: Response http_code %i size %i bytes in %i ms", httpCode, sz, millis() - http_connect_time);
-  // abort if we exceed 32KB size, things will not go well otherwise
-  if (sz >= 32767 || sz <= 0) {
-    AddLog(LOG_LEVEL_DEBUG, "BRY: Response size too big %i bytes", sz);
-    return false;
-  }
-
-  // create a bytes object at top of stack.
-  // the streamwriter knows how to get it. 
-  uint8_t * buf = (uint8_t*) be_pushbytes(vm, nullptr, sz);
-  StreamBeBytesWriter memory_writer(vm);
-  int32_t written = cl.writeToStream(&memory_writer);
-  cl.end();  // free allocated memory ~16KB
-
-  size_t loaded_sz = 0;
-  const void * loaded_buf = be_tobytes(vm, -1, &loaded_sz);
-
-  FlashFileImplPtr fp = FlashFileImplPtr(new FlashFileImpl(loaded_buf, loaded_sz));
-  File * f_ptr = new File(fp);   // we need to allocate dynamically because be_close calls `delete` on it
-  bclosure* loaded_bec = be_bytecode_load_from_fs(vm, f_ptr);
-  be_pop(vm, 1);
-  if (loaded_bec != NULL) {
-    be_pushclosure(vm, loaded_bec);
-    be_call(vm, 0);
-    be_pop(vm, 1);
-  }
-   be_gc_collect(vm);   // force a GC to free the buffer now
-  return true;
-}
-
 #endif // USE_WEBSERVER
 
 /*********************************************************************************************\
@@ -885,9 +832,13 @@ extern "C" bbool BerryBECLoader(const char * url) {
 bool Xdrv52(uint32_t function)
 {
   bool result = false;
+  if (berry.vm == NULL) { return result; }
 
   switch (function) {
     case FUNC_SLEEP_LOOP:
+      if (TasmotaGlobal.berry_deferred_ready) {      // there are immediate functions registered, call them first
+        callBerryRunDeferred();      // call `tasmota.run_immediate()`
+      }
       if (TasmotaGlobal.berry_fast_loop_enabled) {    // call only if enabled at global level
         callBerryFastLoop(true);      // call `tasmota.fast_loop()` optimized for minimal performance impact
       }
@@ -898,7 +849,9 @@ bool Xdrv52(uint32_t function)
         callBerryEventDispatcher(PSTR("autoexec"), nullptr, 0, nullptr);
 
         BrLoad("autoexec.be");   // run autoexec.be at first tick, so we know all modules are initialized
+        callBerryString(berry.vm, be_post_autoxec_code);
         berry.autoexec_done = true;
+        HEAP_MAP(PSTR("autoexec"))
 
 #ifdef USE_WEBSERVER
         // check if `web_add_handler` was missed, for example because of Berry VM restart
@@ -913,6 +866,9 @@ bool Xdrv52(uint32_t function)
           }
         }
 #endif  // USE_WEBSERVER
+      }
+      if (TasmotaGlobal.berry_deferred_ready) {      // there are immediate functions registered, call them first
+        callBerryRunDeferred();      // call `tasmota.run_immediate()`
       }
       if (TasmotaGlobal.berry_fast_loop_enabled) {    // call only if enabled at global level
         callBerryFastLoop(false);      // call `tasmota.fast_loop()` optimized for minimal performance impact
@@ -1001,9 +957,8 @@ bool Xdrv52(uint32_t function)
     case FUNC_WEB_ADD_CONSOLE_BUTTON:
       if (XdrvMailbox.index) {
         XdrvMailbox.index++;
-      } else if (berry.vm != NULL) {
-        WSContentSend_P(HTTP_BTN_BERRY_CONSOLE);
-        HandleBerryBECLoaderButton();               // display buttons to load BEC files
+      } else {
+        WSContentSend_P(HTTP_FORM_BUTTON, PSTR("bc"), PSTR("Berry Scripting console"));
         callBerryEventDispatcher(PSTR("web_add_button"), nullptr, 0, nullptr);
         callBerryEventDispatcher(PSTR("web_add_console_button"), nullptr, 0, nullptr);
       }
@@ -1023,8 +978,15 @@ bool Xdrv52(uint32_t function)
         berry.web_add_handler_done = true;
       }
       WebServer_on("/bc", HandleBerryConsole);
-      WebServer_on("/tapp", HandleBerryBECLoader, HTTP_GET);
       break;
+#ifdef USE_WEB_STATUS_LINE
+      case FUNC_WEB_STATUS_LEFT:
+        callBerryEventDispatcher(PSTR("web_status_line_left"), nullptr, 0, nullptr);
+        break;
+      case FUNC_WEB_STATUS_RIGHT:
+        callBerryEventDispatcher(PSTR("web_status_line_right"), nullptr, 0, nullptr);
+        break;
+#endif  // USE_WEB_STATUS_LINE
 #endif // USE_WEBSERVER
     case FUNC_SAVE_BEFORE_RESTART:
       callBerryEventDispatcher(PSTR("save_before_restart"), nullptr, 0, nullptr);
@@ -1041,6 +1003,13 @@ bool Xdrv52(uint32_t function)
       break;
     case FUNC_AFTER_TELEPERIOD:
       callBerryEventDispatcher(PSTR("after_teleperiod"), nullptr, 0, nullptr);
+      break;
+
+    case FUNC_NETWORK_UP:
+      callBerryEventDispatcher(PSTR("network_up"), nullptr, 0, nullptr);
+      break;
+    case FUNC_NETWORK_DOWN:
+      callBerryEventDispatcher(PSTR("network_down"), nullptr, 0, nullptr);
       break;
 
     case FUNC_ACTIVE:

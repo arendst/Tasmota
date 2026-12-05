@@ -39,7 +39,7 @@ class Matter_UDPPacket_sent
   var msg_id                      # (int) message identifier that needs to be acknowledged, or `nil` if no ack needed
   var exchange_id                 # (int) exchange id, to match ack
   var session_id                  # (int) session id, for logging only
-  var retries                     # 0 in first attempts, goes up to RETRIES
+  var retries                     # number of retransmissions already done, from 0 up to RETRIES
   var next_try                    # timestamp (millis) when to try again
 
   def init(msg)
@@ -63,7 +63,7 @@ matter.UDPPacket_sent = Matter_UDPPacket_sent
 #
 #################################################################################
 class Matter_UDPServer
-  static var RETRIES = 5            # 6 transmissions max (5 retries) - 1 more than spec `MRP_MAX_TRANSMISSIONS` 4.11.8 p.146
+  static var RETRIES = 4            # retransmissions after the first send, 5 transmissions max as spec `MRP_MAX_TRANSMISSIONS` 4.11.8 p.146
   static var MAX_PACKETS_READ = 4   # read at most 4 packets per tick
   var addr, port                    # local addr and port
   var device
@@ -89,7 +89,7 @@ class Matter_UDPServer
 
   #############################################################
   # Starts the server.
-  # Registers as device handler to Tasmota
+  # Registers the loop with tasmota.add_fast_loop()
   #
   # `cb(packet, from_addr, from_port)`: callback to call when a message is received.
   # Raises an exception if something is wrong.
@@ -109,10 +109,37 @@ class Matter_UDPServer
   # Stops the server and remove driver
   def stop()
     if self.listening
-      self.udp_socket.stop()
+      self.udp_socket.close()
       self.listening = false
       # tasmota.remove_driver(self)
       tasmota.remove_fast_loop(self.loop_cb)
+    end
+  end
+
+  #############################################################
+  # Flush the UDP socket by closing it.
+  # Called before WiFi teardown to discard any queued packets
+  # whose pbufs reference the WiFi netif (which is about to be
+  # destroyed).  The fast_loop stays registered so that the
+  # server can be reopened without re-registering.
+  def flush_socket()
+    if self.listening && self.udp_socket != nil
+      self.udp_socket.close()
+      self.udp_socket = nil
+      self.packets_sent = []        # clear all packets awaiting ack, the remote will retry
+    end
+  end
+
+  #############################################################
+  # Reopen the UDP socket after WiFi teardown is complete.
+  # Creates a fresh socket with an empty receive buffer.
+  def reopen_socket()
+    if self.listening && self.udp_socket == nil
+      self.udp_socket = udp()
+      var ok = self.udp_socket.begin(self.addr, self.port)
+      if !ok
+        log("MTR: error reopening UDP server", 2)
+      end
     end
   end
 
@@ -134,9 +161,11 @@ class Matter_UDPServer
       packet_read += 1
       var from_addr = self.udp_socket.remote_ip
       var from_port = self.udp_socket.remote_port
+#if USE_BERRY_DEBUG
       if tasmota.loglevel(4)
         log(format("MTR: UDP received from [%s]:%i", from_addr, from_port), 4)
       end
+#endif
       # log("MTR: Perf/UDP_received = " + str(debug.counters()), 4)
       if self.dispatch_cb
         # profiler.log("udp_loop_dispatch")
@@ -161,12 +190,15 @@ class Matter_UDPServer
   #
   # Returns `true` if packet was successfully sent.
   def send(packet)
+    if self.udp_socket == nil   return false end
     var ok = self.udp_socket.send(packet.addr ? packet.addr : self.udp_socket.remote_ip, packet.port ? packet.port : self.udp_socket.remote_port, packet.raw)
     
     if ok
+#if USE_BERRY_DEBUG
       if tasmota.loglevel(4)
         log(format("MTR: sending packet to '[%s]:%i'", packet.addr, packet.port), 4)
       end
+#endif
     else
       if tasmota.loglevel(3)
         log(format("MTR: error sending packet to '[%s]:%i'", packet.addr, packet.port), 3)
@@ -180,20 +212,20 @@ class Matter_UDPServer
   # either with direct Ack packet or ack embedded in another packet.
   # Packets with `id`=`nil` are not resent.
   # <BR>
-  # Packets are re-sent at most `RETRIES` (4) times, i.e. sent maximum 5 times.
-  # Exponential backoff is added after each resending.
+  # Packets are re-sent at most `RETRIES` (4) times, i.e. sent maximum 5 times (`MRP_MAX_TRANSMISSIONS`).
+  # Exponential backoff is added after each resending, using the send count of the packet.
   # <BR>
   # If all retries expired, remove packet and log.
   def _resend_packets()
     var idx = 0
-    while idx < size(self.packets_sent)
+    while (idx < size(self.packets_sent)) && (idx < 4)              # limit to 4 packets in output queue
       var packet = self.packets_sent[idx]
       if tasmota.time_reached(packet.next_try)
-        if packet.retries <= self.RETRIES
-          log("MTR: .          Resending packet id=" + str(packet.msg_id), 4)
+        if packet.retries < self.RETRIES
+          log(f"MTR: .          Resending packet id={packet.msg_id} {packet.retries=}", 3)
           self.send(packet)
-          packet.next_try = tasmota.millis() + self._backoff_time(packet.retries)
           packet.retries += 1
+          packet.next_try = tasmota.millis() + self._backoff_time(packet.retries)   # `retries` is now the sendCount of this transmission
           idx += 1
         else
           self.packets_sent.remove(idx)
@@ -217,9 +249,11 @@ class Matter_UDPServer
       var packet = self.packets_sent[idx]
       if packet.msg_id == id && packet.exchange_id == exch
         self.packets_sent.remove(idx)
+#if USE_BERRY_DEBUG
         if tasmota.loglevel(4)
           log("MTR: .          Removed packet from sending list id=" + str(id), 4)
         end
+#endif
       else
         idx += 1
       end
@@ -242,7 +276,9 @@ class Matter_UDPServer
   end
 
   #############################################################
-  # Compute exponential backoff as per 4.11.2.1 p.137
+  # Compute exponential backoff `mrpBackoffTime` as per 4.11.2.1 p.137
+  # `n` is the sendCount: 0 for the first transmission, 1 for the first retransmission...
+  # Backoff factor is 1.6^max(0, n - MRP_BACKOFF_THRESHOLD (1)), jitter 0..25%
   static def _backoff_time(n)
     def power_int(v, n)
       var r = 1

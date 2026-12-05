@@ -1050,9 +1050,6 @@ void KnxSensor(uint8_t sensor_type, float value)
 
 #ifdef USE_WEBSERVER
 #ifdef USE_KNX_WEB_MENU
-const char HTTP_BTN_MENU_KNX[] PROGMEM =
-  "<p><form action='kn' method='get'><button>" D_CONFIGURE_KNX "</button></form></p>";
-
 const char HTTP_FORM_KNX[] PROGMEM =
   "<fieldset style='min-width:530px;'>"
   "<legend style='text-align:left;'><b>&nbsp;" D_KNX_PARAMETERS "&nbsp;</b></legend>"
@@ -1443,9 +1440,9 @@ void CmndKnxPa(void)
     if (strchr(XdrvMailbox.data, '.') != nullptr) {  // Process parameter entry
       char sub_string[XdrvMailbox.data_len];
 
-      int pa_area = atoi(subStr(sub_string, XdrvMailbox.data, ".", 1));
-      int pa_line = atoi(subStr(sub_string, XdrvMailbox.data, ".", 2));
-      int pa_member = atoi(subStr(sub_string, XdrvMailbox.data, ".", 3));
+      int pa_area = atoi(subStr(sub_string, sizeof(sub_string), XdrvMailbox.data, ".", 1));
+      int pa_line = atoi(subStr(sub_string, sizeof(sub_string), XdrvMailbox.data, ".", 2));
+      int pa_member = atoi(subStr(sub_string, sizeof(sub_string), XdrvMailbox.data, ".", 3));
 
       if ( ((pa_area == 0) && (pa_line == 0) && (pa_member == 0))
             || (pa_area > 15) || (pa_line > 15) || (pa_member > 255) ) {
@@ -1583,7 +1580,7 @@ bool Xdrv11(uint32_t function)
 #ifdef USE_WEBSERVER
 #ifdef USE_KNX_WEB_MENU
       case FUNC_WEB_ADD_BUTTON:
-        WSContentSend_P(HTTP_BTN_MENU_KNX);
+        WSContentSend_P(HTTP_FORM_BUTTON, PSTR("kn"), PSTR(D_CONFIGURE_KNX));
         break;
       case FUNC_WEB_ADD_HANDLER:
         WebServer_on(PSTR("/kn"), HandleKNXConfiguration);
