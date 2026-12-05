@@ -213,6 +213,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Berry console failing silently on code larger than about 2KB [#25346](https://github.com/arendst/Tasmota/issues/25346)
 - Berry `lv.start()` raises an error instead of crashing when the display can't start [#25193](https://github.com/arendst/Tasmota/issues/25193)
 - Berry `USE_BERRY_IRAM` no longer consumes internal heap on ESP32-S3 and other unified-RAM targets [#25334](https://github.com/arendst/Tasmota/issues/25334)
+- Berry `tasmota.yield()` not feeding the watchdog and timeout lost after a nested Berry call [#25377](https://github.com/arendst/Tasmota/issues/25377)
 - Matter event EpochTimestamp sent as seconds instead of milliseconds, using new Berry `tasmota.rtc_utc_ms()` [#25234](https://github.com/arendst/Tasmota/issues/25234)
 - Matter Fan advertising the unsupported Auto mode [#25293](https://github.com/arendst/Tasmota/issues/25293)
 - Matter Air Quality PM1, PM2.5 and PM10 reported in ppm instead of µg/m³, and TVOC in ppm instead of ppb [#25294](https://github.com/arendst/Tasmota/issues/25294)

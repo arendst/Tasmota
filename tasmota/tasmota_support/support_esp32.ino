@@ -152,7 +152,7 @@ void SettingsErase(uint8_t type) {
   // cal_data - SDK PHY calibration data as documented in esp_phy_init.h
   // qpc      - Tasmota Quick Power Cycle state
   // main     - Tasmota Settings data
-  int32_t r1, r2, r3, r4 = 0;
+  int32_t r1, r2, r3 = 0;
   switch (type) {
     case 0:               // Reset 2 = Erase all flash from program end to end of physical flash
     case 2:               // Reset 5, 6 = Erase all flash from program end to end of physical flash excluding filesystem
@@ -181,9 +181,11 @@ void SettingsErase(uint8_t type) {
 //      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_APPLICATION D_ERASE " Tasmota (%d,%d) and PHY data (%d)"), r1, r2, r3);
 #ifdef USE_UFILESYS
       r3 = TfsDeleteFile(TASM_FILE_SETTINGS);
-      r4 = TfsDeleteFile(TASM_FILE_SETTINGS_LKG);  // Remove LastKnownGood too
+      if (!r3) {          // ./settings already removed so remove ./settings.lkg this time
+        r3 = TfsDeleteFile(TASM_FILE_SETTINGS_LKG);  // Remove LastKnownGood
+      }
 #endif
-      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_APPLICATION D_ERASE " Tasmota data (%d,%d,%d,%d)"), r1, r2, r3, r4);
+      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_APPLICATION D_ERASE " Tasmota data (%d,%d,%d)"), r1, r2, r3);
       break;
   }
 }
