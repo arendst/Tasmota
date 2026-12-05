@@ -35,7 +35,7 @@ const char kTasmotaCommands[] PROGMEM = "|"  // No prefix
   D_CMND_TIME "|" D_CMND_TIMEZONE "|" D_CMND_TIMESTD "|" D_CMND_TIMEDST "|" D_CMND_ALTITUDE "|"
   D_CMND_LEDPOWER "|" D_CMND_LEDSTATE "|" D_CMND_LEDMASK "|" D_CMND_LEDPWM_ON "|" D_CMND_LEDPWM_OFF "|" D_CMND_LEDPWM_MODE "|"
   D_CMND_WIFIPOWER "|" D_CMND_TEMPOFFSET "|" D_CMND_HUMOFFSET "|" D_CMND_SPEEDUNIT "|" D_CMND_GLOBAL_TEMP "|" D_CMND_GLOBAL_HUM"|" D_CMND_GLOBAL_PRESS "|" D_CMND_SWITCHTEXT "|"
-  D_CMND_WIFISCAN "|" D_CMND_WIFITEST "|" D_CMND_ZIGBEE_BATTPERCENT "|" 
+  D_CMND_WIFISCAN "|" D_CMND_WIFITEST "|" D_CMND_ZIGBEE_BATTPERCENT "|" D_CMND_VRELAY "|" 
 
 #ifdef USE_I2C
   D_CMND_I2CSCAN "|" D_CMND_I2CDRIVER "|"
@@ -87,7 +87,7 @@ void (* const TasmotaCommand[])(void) PROGMEM = {
   &CmndTime, &CmndTimezone, &CmndTimeStd, &CmndTimeDst, &CmndAltitude,
   &CmndLedPower, &CmndLedState, &CmndLedMask, &CmndLedPwmOn, &CmndLedPwmOff, &CmndLedPwmMode,
   &CmndWifiPower, &CmndTempOffset, &CmndHumOffset, &CmndSpeedUnit, &CmndGlobalTemp, &CmndGlobalHum, &CmndGlobalPress, &CmndSwitchText,
-  &CmndWifiScan, &CmndWifiTest, &CmndBatteryPercent,
+  &CmndWifiScan, &CmndWifiTest, &CmndBatteryPercent, &CmndVirtualRelay,
 
 #ifdef USE_I2C
   &CmndI2cScan, &CmndI2cDriver,
@@ -3082,6 +3082,14 @@ void UpdateBatteryPercent(int batt_percentage) {
 void CmndBatteryPercent(void) {
   UpdateBatteryPercent(XdrvMailbox.payload);
   ResponseCmndNumber(Settings->battery_level_percent);
+}
+
+void CmndVirtualRelay(void) {
+  static uint8_t hw_devices = TasmotaGlobal.devices_present;
+  if (XdrvMailbox.payload >= 0) {
+    UpdateDevicesPresent(tmin(hw_devices + XdrvMailbox.payload, POWER_SIZE) - TasmotaGlobal.devices_present);
+  }
+  ResponseCmndNumber(TasmotaGlobal.devices_present - hw_devices);
 }
 
 #ifdef USE_I2C
