@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 - BLE EQ3-TRV handle button and wheel events (#25358)
 - BLE EQ3-TRV publish button and wheel events (#25379)
 - BLE improve scan state handling and command responses (#25378)
+- Optional filesystem favicon `/favicon.ico` with `#define USE_CUSTOM_FAVICON`
 
 ### Fixed
 - Removed migration steps from v9.1.0 to v9.5.0.9 as regression from v16.0.0.3 (#25286)
