@@ -63,10 +63,18 @@ const uint16_t HTTP_OTA_RESTART_RECONNECT_TIME = 10000;  // milliseconds - Allow
 #include "TasmotaWebServer.h"
 #include <DNSServer.h>
 
-#ifdef USE_UNISHOX_COMPRESSION
-  #include "./html_compressed/HTTP_HEADER1_ES6.h"
+#if defined(USE_CUSTOM_FAVICON) && defined(USE_UFILESYS)
+  #ifdef USE_UNISHOX_COMPRESSION
+    #include "./html_compressed/HTTP_HEADER1_FAVICON_ES6.h"
+  #else
+    #include "./html_uncompressed/HTTP_HEADER1_FAVICON_ES6.h"
+  #endif
 #else
-  #include "./html_uncompressed/HTTP_HEADER1_ES6.h"
+  #ifdef USE_UNISHOX_COMPRESSION
+    #include "./html_compressed/HTTP_HEADER1_ES6.h"
+  #else
+    #include "./html_uncompressed/HTTP_HEADER1_ES6.h"
+  #endif
 #endif
 
 const char HTTP_SCRIPT_COUNTER[] PROGMEM =
