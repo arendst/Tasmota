@@ -46,6 +46,7 @@ All notable changes to this project will be documented in this file.
 - QPC settings erase did not remove LastKnownGood file
 - Berry `tasmota.yield()` not feeding the watchdog and timeout lost after a nested Berry call (#25377)
 - MQTT connect waiting the full `MqttTimeout` after a short CONNECT write (#25387)
+- ESP32 initial I2C timeout on restart (#25384)
 
 ### Removed
 
