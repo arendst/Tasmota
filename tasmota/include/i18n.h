@@ -416,6 +416,7 @@
 #define D_CMND_GLOBAL_TEMP "GlobalTemp"
 #define D_CMND_GLOBAL_HUM "GlobalHum"
 #define D_CMND_GLOBAL_PRESS "GlobalPress"
+#define D_CMND_VRELAY "vRelay"
 
 #define D_SO_WIFINOSLEEP "WifiNoSleep"
 
