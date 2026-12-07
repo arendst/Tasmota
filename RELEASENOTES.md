@@ -181,6 +181,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Configure Wi-Fi page hang when the Wi-Fi scan cannot start [#25267](https://github.com/arendst/Tasmota/issues/25267)
 - WifiManager name the setup AP as it is turned on [#25169](https://github.com/arendst/Tasmota/issues/25169)
 - MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet` [#25364](https://github.com/arendst/Tasmota/issues/25364)
+- MQTT connect waiting the full `MqttTimeout` after a short CONNECT write [#25387](https://github.com/arendst/Tasmota/issues/25387)
 - WebUI incomplete or corrupt HTTP responses after a short TCP write [#25335](https://github.com/arendst/Tasmota/issues/25335)
 - WebUI upload refused after a previous upload was cut off [#25367](https://github.com/arendst/Tasmota/issues/25367)
 - Filelog correct filesystem use and checks if both flash and SDCard is present [#25208](https://github.com/arendst/Tasmota/issues/25208)
