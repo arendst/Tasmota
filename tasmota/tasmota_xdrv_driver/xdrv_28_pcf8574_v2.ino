@@ -445,8 +445,7 @@ bool Pcf8574AddSwitch(void) {
 \*********************************************************************************************/
 
 void Pcf8574SwitchRelay(void) {
-  uint32_t devices_present = TasmotaGlobal.devices_present - Pcf8574.relay_offset;
-  for (uint32_t i = 0; i < devices_present; i++) {
+  for (uint32_t i = 0; i < Pcf8574.max_connected_ports; i++) {
     uint8_t relay_state = bitRead(XdrvMailbox.index, Pcf8574.relay_offset + i);
 
     if (Pcf8574.max_devices > 0 && Pcf8574_pin[i] < 99) {

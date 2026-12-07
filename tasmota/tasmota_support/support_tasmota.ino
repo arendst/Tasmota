@@ -884,7 +884,7 @@ void MqttShowState(void)
 
   for (uint32_t i = 1; i <= TasmotaGlobal.devices_present; i++) {
 #ifdef USE_LIGHT
-    if ((LightDevice()) && (i >= LightDevice())) {
+    if (LightDevice() && (i >= LightDevice()) && (i < LightDevice() + LightDevices())) {
       if (i == LightDevice())  { ResponseLightState(1); }    // call it only once
     } else {
 #endif

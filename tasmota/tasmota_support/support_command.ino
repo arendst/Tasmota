@@ -3085,11 +3085,31 @@ void CmndBatteryPercent(void) {
 }
 
 void CmndVirtualRelay(void) {
-  static uint8_t hw_devices = TasmotaGlobal.devices_present;
+  int32_t count = __builtin_popcount(TasmotaGlobal.rel_virtual);
+
   if (XdrvMailbox.payload >= 0) {
-    UpdateDevicesPresent(tmin(hw_devices + XdrvMailbox.payload, POWER_SIZE) - TasmotaGlobal.devices_present);
+    int32_t target = tmin(XdrvMailbox.payload, POWER_SIZE);
+    while ((count < target) && (TasmotaGlobal.devices_present < POWER_SIZE)) {
+      bitSet(TasmotaGlobal.rel_virtual, TasmotaGlobal.devices_present);
+      UpdateDevicesPresent(1);
+      count++;
+    }
+    while ((count > target) && TasmotaGlobal.devices_present) {
+      uint32_t index = TasmotaGlobal.devices_present - 1;
+      // Only remove virtual relays at the end of the device list
+      if (!bitRead(TasmotaGlobal.rel_virtual, index)) {
+        break;
+      }
+      // Do not remove active virtual relays
+      if (bitRead(TasmotaGlobal.power | TasmotaGlobal.blink_mask, index)) {
+        break;
+      }
+      bitClear(TasmotaGlobal.rel_virtual, index);
+      UpdateDevicesPresent(-1);
+      count--;
+    }
   }
-  ResponseCmndNumber(TasmotaGlobal.devices_present - hw_devices);
+  ResponseCmndNumber(count);
 }
 
 #ifdef USE_I2C
