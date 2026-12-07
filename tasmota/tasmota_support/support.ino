@@ -747,6 +747,16 @@ String UrlEncode(const String& text) {
 	return encoded;
 }
 
+// Replace characters that could break out of HTML or JSON context in names received over the air
+void NoHtmlJsonToUnderscore(char *name) {
+  for (; *name; name++){
+    unsigned char c = (unsigned char)*name;
+    if ((c < 0x20) || (c == 0x7F) || strchr("\"\\<>&'`", c)) {
+      *name = '_';
+    }
+  }
+}
+
 char* NoAlNumToUnderscore(char* dest, const char* source)
 {
   char* write = dest;

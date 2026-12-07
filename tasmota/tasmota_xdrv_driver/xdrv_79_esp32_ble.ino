@@ -687,6 +687,7 @@ int addSeenDevice(const uint8_t *mac, uint8_t addrtype, const char *name, int8_t
       if ((!seenDevices[i]->name[0]) && name[0]){
         strncpy(seenDevices[i]->name, name, sizeof(seenDevices[i]->name));
         seenDevices[i]->name[sizeof(seenDevices[i]->name)-1] = 0;
+        NoHtmlJsonToUnderscore(seenDevices[i]->name);  // GHSA-gj34-3p5v-q8rv
       }
       devicefound = 1;
       break;
@@ -718,6 +719,7 @@ int addSeenDevice(const uint8_t *mac, uint8_t addrtype, const char *name, int8_t
       memcpy(dev->mac, mac, 6);
       strncpy(dev->name, name, sizeof(dev->name));
       dev->name[sizeof(dev->name)-1] = 0;
+      NoHtmlJsonToUnderscore(dev->name);  // GHSA-gj34-3p5v-q8rv
       dev->lastseen = now;
       dev->addrtype = addrtype;
       dev->RSSI = RSSI;
@@ -3884,7 +3886,7 @@ void HandleBleConfiguration(void)
         uint32_t lastseenS = (uint32_t) lastseen;
         uint32_t ageS = nowS-lastseenS;
 
-        WSContentSend_P(HTTP_BLE_DEV, addr, addrtype, alias, dev->name, dev->RSSI, ageS, dev->maxAge);
+        WSContentSend_P(HTTP_BLE_DEV, addr, addrtype, HtmlEscape(alias).c_str(), HtmlEscape(dev->name).c_str(), dev->RSSI, ageS, dev->maxAge);
       }
       WSContentSend_P(HTTP_BLE_DEV_END);
     }
