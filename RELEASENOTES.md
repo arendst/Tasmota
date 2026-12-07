@@ -130,6 +130,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP8266 WebUI HTTP/1.1 keep-alive with `#define USE_WEBSERVER_KEEPALIVE`, disabled by default [#25363](https://github.com/arendst/Tasmota/issues/25363)
 - TasMesh keep known nodes reachable when MeshBroker is run again [#25352](https://github.com/arendst/Tasmota/issues/25352)
 - Range Extender allow Ethernet as the uplink on ESP32, add command `RgxEthernet 0/1` [#25354](https://github.com/arendst/Tasmota/issues/25354)
+- Optional filesystem favicon `/favicon.ico` with `#define USE_CUSTOM_FAVICON` [#25385](https://github.com/arendst/Tasmota/issues/25385)
 - Zigbee support EZSP V13 [#25225](https://github.com/arendst/Tasmota/issues/25225)
 - TLS support for SHA384 and Letsencrypt Root X2 CA [#25302](https://github.com/arendst/Tasmota/issues/25302)
 - TLS handshake timeout configurable [#25309](https://github.com/arendst/Tasmota/issues/25309)
