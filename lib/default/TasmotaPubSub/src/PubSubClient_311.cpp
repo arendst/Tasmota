@@ -289,7 +289,16 @@ boolean PubSubClient::connect(const char *id, const char *user, const char *pass
                 }
             }
 
-            write(MQTTCONNECT,this->buffer,length-MQTT_MAX_HEADER_SIZE);
+            // A CONNECT that did not fully leave cannot get a CONNACK: fail now instead of
+            // waiting out the socket timeout. A partial write already closed the socket;
+            // a zero-byte write or a refused header left it open.
+            if (!write(MQTTCONNECT,this->buffer,length-MQTT_MAX_HEADER_SIZE)) {
+                if (_client->connected()) {
+                    _client->stop();
+                }
+                _state = MQTT_CONNECT_FAILED;
+                return false;
+            }
 
             lastInActivity = lastOutActivity = millis();
 

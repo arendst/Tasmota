@@ -66,6 +66,9 @@ public:
     // while deterministically failing a chosen replay packet during connect().
     // Passing maxPerWrite == 0 disables this scheduled cap.
     void setWriteLimitAfter(size_t successfulWriteCalls, size_t maxPerWrite);
+    // When refused, every write accepts nothing and returns 0, modelling a transport
+    // whose send buffer never frees up before its write timeout (lwIP ERR_MEM).
+    void setWriteRefused(bool refused);
 
     // Trickle delivery (Requirement 6.5). When bytesPerReveal is nonzero,
     // available() reveals at most bytesPerReveal bytes immediately and
@@ -130,6 +133,7 @@ private:
     size_t        _writeLimitAfterCalls;   // complete writes permitted before scheduled cap
     size_t        _writeLimitAfterValue;   // scheduled cap (0 = disabled)
     size_t        _writeCallsSinceLimit;   // calls observed since scheduled cap was configured
+    bool          _writeRefused;           // every write accepts 0 bytes
     size_t        _trickleBytesPerReveal;  // bytes revealed per step (0 = reveal all)
     unsigned long _trickleMsPerReveal;     // virtual ms between reveal steps
     unsigned long _trickleBaseMs;          // virtual time the trickle schedule started
