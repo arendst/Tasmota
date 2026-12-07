@@ -43,6 +43,11 @@
 
 #define PAJ7620_BANK_SEL		        0xEF 	          // 8 bit, write -> 0 or 1
 
+// After power-up the PAJ7620 I2C interface is asleep and does not ACK until it has been woken up
+// by a first access (PixArt datasheet v0.8, p.32). Allow a few retries for that wake-up.
+#define PAJ7620_WAKEUP_RETRIES      5
+#define PAJ7620_WAKEUP_DELAY_MS     5
+
 // the registers are organized in 2 banks
 // bank: 0
 #define PAJ7620_GET_GESTURE         0x43            // 8 bit, read
@@ -309,13 +314,22 @@ void PAJ7620ReadGesture(void)
 
 void PAJ7620Detect(void)
 {
-  if (!I2cSetDevice(PAJ7620_ADDR)) { return; }
+  // The very first access after a cold boot only wakes the sensor up and is NACKed (datasheet v0.8, p.32).
+  // Therefore the probe and the ID check are retried instead of giving up on the first NACK.
+  uint16_t PAJ7620_id = 0;
+  uint8_t PAJ7620_ver = 0;
+  for (uint32_t retry = 0; retry < PAJ7620_WAKEUP_RETRIES; retry++) {
+    if (retry) { delay(PAJ7620_WAKEUP_DELAY_MS); }
+    if (!I2cSetDevice(PAJ7620_ADDR)) { continue; }
 
-  PAJ7620SelectBank(0);
-  PAJ7620SelectBank(0); // do it twice
-  uint16_t PAJ7620_id = I2cRead16LE(PAJ7620_ADDR,0); // read ID from reg 1 and 0
-	uint8_t PAJ7620_ver = I2cRead8(PAJ7620_ADDR,2);
+    PAJ7620SelectBank(0);
+    PAJ7620SelectBank(0); // do it twice
+    PAJ7620_id = I2cRead16LE(PAJ7620_ADDR,0); // read ID from reg 1 and 0
+    if (0x7620 == PAJ7620_id) { break; }
+  }
+
   if (0x7620 == PAJ7620_id) { // this device ID makes sense ;)
+    PAJ7620_ver = I2cRead8(PAJ7620_ADDR,2);
     I2cSetActiveFound(PAJ7620_ADDR, PAJ7620_name);
     AddLog(LOG_LEVEL_DEBUG, PSTR("PAJ: ID: 0x%x and VER: %u"), PAJ7620_id, PAJ7620_ver);
     PAJ7620_next_job = 1; // now init
