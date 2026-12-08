@@ -238,6 +238,10 @@ void SettingsInit(void) {
 void UpdateQuickPowerCycle(bool update) {
 #ifndef FIRMWARE_MINIMAL
   if (Settings->flag3.fast_power_cycle_disable) { return; }  // SetOption65 - Disable fast power cycle detection for device reset
+#ifdef ESP8266
+  struct eboot_command ebcmd;
+  if (Update.isRunning() || !eboot_command_read(&ebcmd)) { return; }  // Counter is in the OTA staging area - leave it while an update is staged or pending
+#endif  // ESP8266
 
   const uint32_t QPC_COUNT = 7;  // Number of Power Cycles before Settings erase
   const uint32_t QPC_SIGNATURE = 0xFFA55AFF;
