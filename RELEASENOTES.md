@@ -189,6 +189,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - VEML7700 lux/white rounding, add new command [#25150](https://github.com/arendst/Tasmota/issues/25150)
 - MPR121 sizeof [#25203](https://github.com/arendst/Tasmota/issues/25203)
 - AHT20/AHT30 stale readings when used with deep sleep, with optional `#define USE_AHT_DIAG` [#25258](https://github.com/arendst/Tasmota/issues/25258)
+- PAJ7620 gesture sensor not being detected after a cold boot (power-up) [#25388](https://github.com/arendst/Tasmota/issues/25388)
 - Flowratemeter usage on ESP32 [#25334](https://github.com/arendst/Tasmota/issues/25334)
 - OpenTherm no silent cooldown after a lost connection (default 0) [#25296](https://github.com/arendst/Tasmota/issues/25296)
 - SML ESP8266 serial mode [#25201](https://github.com/arendst/Tasmota/issues/25201)
