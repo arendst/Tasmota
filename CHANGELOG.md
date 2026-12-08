@@ -40,7 +40,7 @@ All notable changes to this project will be documented in this file.
 - TasMesh do not run on the broker a command that is too long for its node (#25351)
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
 - ESP32 Shutter compilation without `USE_ENERGY_SENSOR` (#25356)
-- ESP8266 OTA update corrupted by quick power cycle counter reset just after upload
+- ESP8266 OTA update corrupted by quick power cycle counter reset just after upload (#25369)
 - WebUI upload refused after a previous upload was cut off (#25367)
 - MiEL HVAC temperatures below 0 C wrapping to about 127 C (#25368)
 - MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet` (#25364)
@@ -49,6 +49,7 @@ All notable changes to this project will be documented in this file.
 - MQTT connect waiting the full `MqttTimeout` after a short CONNECT write (#25387)
 - ESP32 initial I2C timeout on restart (#25384)
 - PAJ7620 gesture sensor not being detected after a cold boot (power-up) (#25388)
+- PCF8574 Mode 1 out-of-bounds access and configuration handling (#25390)
 
 ### Removed
 
