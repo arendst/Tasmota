@@ -115,6 +115,8 @@ private:
    boolean readByte(uint8_t * result);
    boolean readByte(uint8_t * result, uint16_t * index);
    boolean write(uint8_t header, uint8_t* buf, uint16_t length);
+   // Close the transport after a short write that already sent part of a packet
+   void abortPartialWrite(void);
    uint16_t writeString(const char* string, uint8_t* buf, uint16_t pos);
    // Build up the header ready to send
    // Returns the size of the header, or 0 if `length` cannot be encoded

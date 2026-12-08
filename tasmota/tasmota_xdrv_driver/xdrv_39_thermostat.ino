@@ -1413,7 +1413,9 @@ void ThermostatGetLocalSensor(uint8_t ctr_output) {
         if (value != Thermostat[ctr_output].temp_measured) {
           int32_t temp_delta = (value - Thermostat[ctr_output].temp_measured); // in tenths of degrees
           uint32_t time_delta = (timestamp - Thermostat[ctr_output].timestamp_temp_meas_change_update); // in seconds
-          Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          if (time_delta > 0) { // two changes in the same second give no rate: keep the last gradient
+            Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          }
           Thermostat[ctr_output].temp_measured = value;
           Thermostat[ctr_output].timestamp_temp_meas_change_update = timestamp;
         }
@@ -1621,7 +1623,9 @@ void CmndTempMeasuredSet(void)
         if (value != Thermostat[ctr_output].temp_measured) {
           int32_t temp_delta = (value - Thermostat[ctr_output].temp_measured); // in tenths of degrees
           uint32_t time_delta = (timestamp - Thermostat[ctr_output].timestamp_temp_meas_change_update); // in seconds
-          Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          if (time_delta > 0) { // two changes in the same second give no rate: keep the last gradient
+            Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          }
           Thermostat[ctr_output].temp_measured = value;
           Thermostat[ctr_output].timestamp_temp_meas_change_update = timestamp;
         }

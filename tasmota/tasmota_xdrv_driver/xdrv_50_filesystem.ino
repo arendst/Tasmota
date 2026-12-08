@@ -1353,6 +1353,41 @@ void UFSRun(void) {
 
 #ifdef USE_WEBSERVER
 
+#ifdef USE_CUSTOM_FAVICON
+// Default Tasmota favicon as lossless WebP (78 bytes, pixel exact vs the 198-byte ICO)
+static const uint8_t kFaviconDefault[] PROGMEM = {
+  0x52, 0x49, 0x46, 0x46, 0x46, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+  0x56, 0x50, 0x38, 0x4C, 0x39, 0x00, 0x00, 0x00, 0x2F, 0x0F, 0xC0, 0x03,
+  0x00, 0x85, 0x83, 0x36, 0x92, 0x1C, 0xC9, 0xFC, 0x49, 0xD7, 0x87, 0xDE,
+  0xFD, 0x80, 0x20, 0xA2, 0xFF, 0x13, 0xD0, 0xA6, 0x7B, 0xB8, 0xA2, 0xB8,
+  0xA0, 0x8A, 0x03, 0x4D, 0x06, 0x15, 0x15, 0x15, 0x65, 0x16, 0x51, 0x44,
+  0x14, 0x8A, 0xDE, 0xA2, 0x54, 0x5A, 0x69, 0xFE, 0x81, 0xE5, 0x10, 0x6F,
+  0x74, 0x5E, 0x5D, 0xD3, 0x06, 0x00
+};
+
+void UfsServeFavicon(void) {
+  if (ffsp) {
+    File file = ffsp->open("/favicon.ico", UFS_FILE_READ);
+    if (file && !file.isDirectory()) {
+      WiFiClient client = Webserver->client();
+      Webserver->setContentLength(file.size());
+      Webserver->send(200, PSTR("image/x-icon"), "");
+      uint8_t buff[256];
+      while (file.available()) {
+        size_t len = file.read(buff, sizeof(buff));
+        if (!len || !WSClientWrite(client, buff, len)) { break; }
+        yield();
+      }
+      file.close();
+      client.stop();
+      return;
+    }
+    if (file) { file.close(); }
+  }
+  Webserver->send_P(200, PSTR("image/webp"), (const char*)kFaviconDefault, sizeof(kFaviconDefault));
+}
+#endif  // USE_CUSTOM_FAVICON
+
 const char UFS_WEB_DIR[] PROGMEM =
   "<p></p><form action='ufsd' method='get'><input type='hidden' name='download' value='%s' /> <button>%s</button></form>";
 
@@ -2069,6 +2104,9 @@ bool Xdrv50(uint32_t function) {
       Webserver->on("/ufsd", UfsDirectory);
       Webserver->on("/ufsu", HTTP_GET, UfsDirectory);
       Webserver->on("/ufsu", HTTP_POST, HandleUploadUFSDone, HandleUploadUFSLoop);
+#ifdef USE_CUSTOM_FAVICON
+      Webserver->on("/favicon.ico", HTTP_GET, UfsServeFavicon);
+#endif
 #ifdef GUI_EDIT_FILE
       Webserver->on("/ufse", HTTP_GET, UfsEditor);
       Webserver->on("/ufse", HTTP_POST, UfsEditorUpload);

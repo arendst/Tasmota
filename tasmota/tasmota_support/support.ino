@@ -747,6 +747,16 @@ String UrlEncode(const String& text) {
 	return encoded;
 }
 
+// Replace characters that could break out of HTML or JSON context in names received over the air
+void NoHtmlJsonToUnderscore(char *name) {
+  for (; *name; name++){
+    unsigned char c = (unsigned char)*name;
+    if ((c < 0x20) || (c == 0x7F) || strchr("\"\\<>&'`", c)) {
+      *name = '_';
+    }
+  }
+}
+
 char* NoAlNumToUnderscore(char* dest, const char* source)
 {
   char* write = dest;
@@ -2609,23 +2619,22 @@ void SyslogAsync(bool refresh) {
       TasConsole.write((uint8_t*)msg_start, msg_len);
       TasConsole.printf((char*)"'\r\n");
 */
-#ifdef ESP8266
-      // Packets over 1460 bytes are not send
-      uint32_t package_len;
-      int32_t log_len = msg_len;
-      while (log_len > 0) {
-        PortUdp.write(header);
-        package_len = (log_len > 1460) ? 1460 : log_len;
-        PortUdp.write((uint8_t*)msg_start, package_len);
+      // UDP packets are limited to 1460 bytes (ESP8266 MTU, ESP32 NetworkUDP tx_buffer).
+      // On ESP32 NetworkUDP::write() silently flushes a full tx_buffer and continues in a new
+      // packet WITHOUT syslog header. Split long messages here and prefix every chunk with the header.
+      uint32_t header_len = strlen(header);
+      uint32_t max_chunk = 1460 - header_len;      // header is max 128 bytes
+      bool first_chunk = true;
+      do {
+        if (!first_chunk && !PortUdp.beginPacket(syslog_host_addr, Settings->syslog_port)) { break; }
+        first_chunk = false;
+        uint32_t chunk_len = (msg_len > max_chunk) ? max_chunk : msg_len;
+        PortUdp.write((const uint8_t*)header, header_len);
+        PortUdp.write((const uint8_t*)msg_start, chunk_len);
         PortUdp.endPacket();
-        log_len -= 1460;
-        msg_start += 1460;
-      }
-#else
-      PortUdp.write((const uint8_t*)header, strlen(header));
-      PortUdp.write((uint8_t*)msg_start, msg_len);
-      PortUdp.endPacket();
-#endif
+        msg_start += chunk_len;
+        msg_len -= chunk_len;
+      } while (msg_len > 0);
 
       delay(1);                          // Add time for UDP handling (#5512)
     }

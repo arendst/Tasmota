@@ -1327,7 +1327,16 @@ boolean PubSubClient::connect(const char *id, const char *user, const char *pass
             // No state that identifies an exchange changes until every CONNECT field
             // has been assembled successfully.
             nextMsgId = 1;
-            write(MQTTCONNECT,this->buffer,length-MQTT_MAX_HEADER_SIZE);
+            // A short CONNECT write has already closed the transport through transportWriteFailed()
+            // (errorState WriteFailed). No CONNACK can follow, so fail now instead of waiting out
+            // the socket timeout. The stop() covers a refused header, where nothing was sent.
+            if (!write(MQTTCONNECT,this->buffer,length-MQTT_MAX_HEADER_SIZE)) {
+                if (_client->connected()) {
+                    _client->stop();
+                }
+                _state = MQTT_CONNECT_FAILED;
+                return false;
+            }
 
             lastInActivity = lastOutActivity = millis();
 
