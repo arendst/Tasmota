@@ -175,7 +175,9 @@
  *   40007 0x0006  remote prohibit: 0 off, 1 power, 2 mode, 3 mode+power, 4 temperature,
  *                 5 temperature+power, 6 temperature+mode, 7 all
  *   40008 0x0007  air direction (needs vertical vane and i-See): 0 even, 1 indirect,
- *                 2 direct, 3 off
+ *                 2 direct, 3 off.  Even, indirect and direct also set the vertical vane
+ *                 to auto, the unit ignores them (and reports even) while the vane is
+ *                 fixed.  Off puts the vane positions from before i-See back
  *   40009 0x0008  air purifier: 0 off, any other value on
  *   40010 0x0009  night mode: 0 off, any other value on
  *   40011 0x000a  econocool: 0 off, any other value on
@@ -1091,6 +1093,9 @@ struct miel_hvac_softc
 	int sc_remotetemp_half;        /* last remote temp in 0.5°C units */
 	uint8_t sc_last_airdirection;  /* last EVEN/DIRECT/INDIRECT (never OFF), for
 	                                 * re-engaging air direction from SwingH=I-See */
+	bool sc_isee_saved;            /* vane positions from before i-See were remembered */
+	uint8_t sc_isee_saved_vane;    /* vertical vane before i-See was engaged */
+	uint8_t sc_isee_saved_widevane; /* horizontal vane before i-See was engaged */
 
 	struct miel_hvac_data sc_settings;
 	struct miel_hvac_data sc_roomtemp;
@@ -1831,6 +1836,45 @@ miel_hvac_cmnd_setwidevane(void)
 	ResponseCmndChar_P(e->name);
 }
 
+/*
+ * The unit does not restore the vane positions when i-See is switched off, the
+ * remote control does that. Remember them when i-See is engaged from a plain
+ * position and send them back on OFF.
+ */
+static void
+miel_hvac_isee_remember(struct miel_hvac_softc *sc)
+{
+	const struct miel_hvac_data_settings *set = &sc->sc_settings.data.settings;
+
+	if (sc->sc_settings.type == 0)
+		return;
+	if (set->widevane == MIEL_HVAC_SETTINGS_WIDEVANE_ISEE
+	    || set->widevane == 0x28 || set->widevane == 0xaa)
+		return;		/* already engaged, keep what was saved */
+
+	sc->sc_isee_saved_vane = set->vane;
+	sc->sc_isee_saved_widevane = set->widevane & MIEL_HVAC_SETTINGS_WIDEVANE_MASK;
+	sc->sc_isee_saved = true;
+}
+
+static void
+miel_hvac_isee_off(struct miel_hvac_softc *sc,
+    struct miel_hvac_msg_update_settings *update)
+{
+	update->flags |= htons(MIEL_HVAC_SETTINGS_F_WIDEVANE);
+	if (!sc->sc_isee_saved)
+	{
+		update->widevane = 0x8c;
+		return;
+	}
+
+	/* 0x80 | position: i-See off, last horizontal position kept */
+	update->widevane = 0x80 | sc->sc_isee_saved_widevane;
+	update->flags |= htons(MIEL_HVAC_SETTINGS_F_VANE);
+	update->vane = sc->sc_isee_saved_vane;
+	sc->sc_isee_saved = false;
+}
+
 static void
 miel_hvac_cmnd_setairdirection(void)
 {
@@ -1875,8 +1919,16 @@ miel_hvac_cmnd_setairdirection(void)
 		 * The dispatcher sends the settings (0x01) packet before the
 		 * runstate (0x41) packet, so this reaches the unit ahead of the
 		 * airdirection value below. */
+		miel_hvac_isee_remember(sc);
 		update->flags     |= htons(MIEL_HVAC_SETTINGS_F_WIDEVANE);
 		update->widevane   = MIEL_HVAC_SETTINGS_WIDEVANE_ISEE;
+
+		/* The unit ignores indirect / direct (and reports even) while the
+		 * vertical vane is on a fixed position. The remote control sets
+		 * the vertical vane to auto on every i-See selection, so do the same.
+		 * OFF puts the remembered positions back. */
+		update->flags |= htons(MIEL_HVAC_SETTINGS_F_VANE);
+		update->vane   = MIEL_HVAC_SETTINGS_VANE_AUTO;
 
 		rs->eight          = 0x08;
 		rs->flags         |= htons(MIEL_HVAC_RUNSTATE_F_AIRDIRECTION);
@@ -1885,8 +1937,7 @@ miel_hvac_cmnd_setairdirection(void)
 		break;
 	}
 	case MIEL_HVAC_SETTINGS_AIRDIRECTION_OFF:
-		update->flags   |= htons(MIEL_HVAC_SETTINGS_F_WIDEVANE);
-		update->widevane = 0x8c;
+		miel_hvac_isee_off(sc, update);
 		break;
 	}
 
@@ -2971,8 +3022,16 @@ miel_hvac_apply_airdirection(struct miel_hvac_softc *sc, uint8_t dir)
 	{
 		struct miel_hvac_msg_update_runstate *rs = &sc->sc_runstate_update;
 
+		miel_hvac_isee_remember(sc);
 		update->flags   |= htons(MIEL_HVAC_SETTINGS_F_WIDEVANE);
 		update->widevane = MIEL_HVAC_SETTINGS_WIDEVANE_ISEE;
+
+		/* The unit ignores indirect / direct (and reports even) while the
+		 * vertical vane is on a fixed position. The remote control sets
+		 * the vertical vane to auto on every i-See selection, so do the same.
+		 * OFF puts the remembered positions back. */
+		update->flags |= htons(MIEL_HVAC_SETTINGS_F_VANE);
+		update->vane   = MIEL_HVAC_SETTINGS_VANE_AUTO;
 
 		rs->eight        = 0x08;
 		rs->flags       |= htons(MIEL_HVAC_RUNSTATE_F_AIRDIRECTION);
@@ -2981,8 +3040,7 @@ miel_hvac_apply_airdirection(struct miel_hvac_softc *sc, uint8_t dir)
 		break;
 	}
 	case MIEL_HVAC_SETTINGS_AIRDIRECTION_OFF:
-		update->flags   |= htons(MIEL_HVAC_SETTINGS_F_WIDEVANE);
-		update->widevane = 0x8c;
+		miel_hvac_isee_off(sc, update);
 		break;
 	}
 
