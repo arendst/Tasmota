@@ -1470,6 +1470,7 @@ const char PINS_WEMOS[] PROGMEM = "AOAOAOAOAOIOIOIOIOIOIOFLFLFLFLFLFLFLIORXTX";
 const char PINS_WEMOS[] PROGMEM = "AOAOAOAOAOAOIOIOIOIOIOFLFLFLFLFLFLFLIOIORXTX";
 
 #elif CONFIG_IDF_TARGET_ESP32C5  // ESP32-C5
+
 /* ****************************************
  * ESP32C5
  * ****************************************/
@@ -1507,6 +1508,21 @@ const char PINS_WEMOS[] PROGMEM = "AOAOAOAOAOAOAOIOIOIOIOIOIOIOIOIOTXRXIOIOIOIOI
 //                                  0 1 2 3 4 5 6 7 8 91011121314151617181920212223242526272829
 const char PINS_WEMOS[] PROGMEM = "IOAOIOAOAOAOIOIOIOIORXTXIOIOFLFLFLFLFLFLFLFLIOIOIOIOIOIOIOIO";
 
+#elif CONFIG_IDF_TARGET_ESP32P4
+
+/* ****************************************
+ * ESP32P4
+ * GPIOs 0..54
+ * - 34..38 strapping pins
+ * ****************************************/
+#define MAX_GPIO_PIN       55   // Number of supported GPIO, 0..55
+#define MIN_FLASH_PINS     0    // Number of flash chip pins unusable for configuration (22-25 don't exist, 26-32 for SPI)
+#define MAX_USER_PINS      55   // MAX_GPIO_PIN - MIN_FLASH_PINS
+#define WEMOS_MODULE       0    // Wemos module
+
+//                                  0 1 2 3 4 5 6 7 8 9101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354
+const char PINS_WEMOS[] PROGMEM = "IOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOAOAOAOAOAOAOAOAOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOAOAOAOAOAOAO";
+
 #elif CONFIG_IDF_TARGET_ESP32S2
 
 /* ****************************************
@@ -1521,6 +1537,7 @@ const char PINS_WEMOS[] PROGMEM = "IOAOIOAOAOAOIOIOIOIORXTXIOIOFLFLFLFLFLFLFLFLI
 const char PINS_WEMOS[] PROGMEM = "IOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOIO--------FLFLFLFLFLFLFLIOIOIOIOIOIOIOIOIOIOIOIOIOI ";
 
 #elif CONFIG_IDF_TARGET_ESP32S3
+
 /* ****************************************
  * ESP32S3
  * GPIOs 0..21 + 33..48
@@ -1536,39 +1553,26 @@ const char PINS_WEMOS[] PROGMEM = "IOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOIO-
 //                                  0 1 2 3 4 5 6 7 8 9101112131415161718192021222324252627282930313233343536373839404142434445464748
 const char PINS_WEMOS[] PROGMEM = "IOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAOIO--------FLFLFLFLFLFLFLIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIO";
 
-#elif CONFIG_IDF_TARGET_ESP32P4
-/* ****************************************
- * ESP32P4
- * GPIOs 0..54
- * - 34..38 strapping pins
- * ****************************************/
-#define MAX_GPIO_PIN       55   // Number of supported GPIO, 0..55
-#define MIN_FLASH_PINS     00   // Number of flash chip pins unusable for configuration (22-25 don't exist, 26-32 for SPI)
-#define MAX_USER_PINS      55   // MAX_GPIO_PIN - MIN_FLASH_PINS
-#define WEMOS_MODULE       0    // Wemos module
-
-//                                  0 1 2 3 4 5 6 7 8 9101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354
-const char PINS_WEMOS[] PROGMEM = "IOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOAOAOAOAOAOAOAOAOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOIOAOAOAOAOAOAO";
-
 #elif CONFIG_IDF_TARGET_ESP32S31
+
 /* ****************************************
  * ESP32-S31
  * GPIOs 0..61 (GPIO29 and GPIO41 are not bonded)
  * ****************************************/
-#define MAX_GPIO_PIN       62
+#define MAX_GPIO_PIN       62   // Number of supported GPIO, 0..61
 #define MIN_FLASH_PINS     0
-#define MAX_USER_PINS      62
-#define WEMOS_MODULE       0
+#define MAX_USER_PINS      62   // Number of supported GPIO, 0..61
+#define WEMOS_MODULE       0    // Wemos module
 
 const char PINS_WEMOS[] PROGMEM =
-  "AOAOIOIOIOIO"                    // GPIO0..5: 32 kHz crystal analog functions on GPIO0..1
-  "AOAOAOAOAOAOAOAOAOAOAOAOAOAO"    // GPIO6..19: touch-capable GPIOs
-  "IOIOIOIOIOIOFLFLFL"              // GPIO20..28: GPIO26..28 are SPI flash pins
-  "--"                              // GPIO29 is not bonded
-  "FLFLFLAOAOIOIOAOAOAOAO"          // GPIO30..40: GPIO30..32 are SPI flash pins
-  "--"                              // GPIO41 is not bonded
-  "AOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAO" // GPIO42..57: ADC-capable GPIOs
-  "IOIOIOIO";                       // GPIO58..61
+  "AOAOIOIOIOIO"                      // GPIO0..5: 32 kHz crystal analog functions on GPIO0..1
+  "AOAOAOAOAOAOAOAOAOAOAOAOAOAO"      // GPIO6..19: touch-capable GPIOs
+  "IOIOIOIOIOIOFLFLFL"                // GPIO20..28: GPIO26..28 are SPI flash pins
+  "--"                                // GPIO29 is not bonded
+  "FLFLFLAOAOIOIOAOAOAOAO"            // GPIO30..40: GPIO30..32 are SPI flash pins
+  "--"                                // GPIO41 is not bonded
+  "AOAOAOAOAOAOAOAOAOAOAOAOAOAOAOAO"  // GPIO42..57: ADC-capable GPIOs
+  "IOIOIOIO";                         // GPIO58..61
 
 #else  // not CONFIG_IDF_TARGET_ESP32C2/C3/C6 nor CONFIG_IDF_TARGET_ESP32S2 - ESP32
 
@@ -1604,9 +1608,9 @@ const char PINS_WEMOS[] PROGMEM = "IOTXIORXIOIOFLFLFLFLFLFLIOIOIOIOIOIOIOIOIOIOI
 #endif  // ESP32/S2/C2/C3/C6/P4 selection
 #endif  // ESP32
 
-/********************************************************************************************\
+/*********************************************************************************************\
  * !!! Changes in below type sizes impact Settings layout - Add fill bytes in Settings !!!
-\********************************************************************************************/
+\*********************************************************************************************/
 
 typedef struct MYIO {
   uint16_t      io[MAX_GPIO_PIN];
@@ -1645,14 +1649,14 @@ typedef struct MYTMPLT {
   gpio_flag    flag;            // 2 bytes
 } mytmplt;                      // 30 / 74 / 46 / 74 bytes
 
-//********************************************************************************************
+//*********************************************************************************************
 
 #ifdef ESP8266
 #include "include/tasmota_template_legacy.h"
 
-/********************************************************************************************\
+/*********************************************************************************************\
  * ESP8266 Module Templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3062,9 +3066,10 @@ const mytmplt8285 kModules8285[TMP_MAXMODULE_8266 - TMP_WEMOS] PROGMEM = {
 
 #ifdef ESP32
 #if CONFIG_IDF_TARGET_ESP32C2
-/********************************************************************************************\
+
+/*********************************************************************************************\
  * ESP32-C2 Module templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3112,13 +3117,14 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
 \*********************************************************************************************/
 
 #elif CONFIG_IDF_TARGET_ESP32C3
-/********************************************************************************************\
+
+/*********************************************************************************************\
  * ESP32-C3 Module templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3167,13 +3173,14 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
 \*********************************************************************************************/
 
 #elif CONFIG_IDF_TARGET_ESP32C5
-/********************************************************************************************\
+
+/*********************************************************************************************\
  * ESP32-C5 Module templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3227,13 +3234,14 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
 \*********************************************************************************************/
 
 #elif CONFIG_IDF_TARGET_ESP32C6
-/********************************************************************************************\
+
+/*********************************************************************************************\
  * ESP32-C6 Module templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3291,12 +3299,14 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
 \*********************************************************************************************/
+
 #elif CONFIG_IDF_TARGET_ESP32C61
-/********************************************************************************************\
+
+/*********************************************************************************************\
  * ESP32-C61 Module templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3353,12 +3363,14 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
 \*********************************************************************************************/
+
 #elif CONFIG_IDF_TARGET_ESP32P4
-/********************************************************************************************\
+
+/*********************************************************************************************\
  * ESP32-P4 Module templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3442,108 +3454,14 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
 \*********************************************************************************************/
- #elif CONFIG_IDF_TARGET_ESP32S31
-/********************************************************************************************\
-  * ESP32-S31 Module templates
- \********************************************************************************************/
 
- #define USER_MODULE        255
- #define WT32_ETH01         4 // Legacy Ethernet module identifier used by the driver
+#elif CONFIG_IDF_TARGET_ESP32S2
 
-   /*********************************************************************************************\
-   Known templates
-  \*********************************************************************************************/
-
- enum SupportedModulesESP32S31 {
-   WEMOS,
-   MAXMODULE };
-
- const uint8_t kModuleNiceList[] PROGMEM = {
-   WEMOS,
- };
-
- const char kModuleNames[] PROGMEM =
-   "ESP32S31|"
-   ;
-
- const mytmplt kModules[] PROGMEM = {
-   {
-     AGPIO(GPIO_USER),            // 0
-     AGPIO(GPIO_USER),            // 1
-     AGPIO(GPIO_USER),            // 2
-     AGPIO(GPIO_USER),            // 3
-     AGPIO(GPIO_USER),            // 4
-     AGPIO(GPIO_USER),            // 5
-     AGPIO(GPIO_USER),            // 6
-     AGPIO(GPIO_USER),            // 7
-     AGPIO(GPIO_USER),            // 8
-     AGPIO(GPIO_USER),            // 9
-     AGPIO(GPIO_USER),            // 10
-     AGPIO(GPIO_USER),            // 11
-     AGPIO(GPIO_USER),            // 12
-     AGPIO(GPIO_USER),            // 13
-     AGPIO(GPIO_USER),            // 14
-     AGPIO(GPIO_USER),            // 15
-     AGPIO(GPIO_USER),            // 16
-     AGPIO(GPIO_USER),            // 17
-     AGPIO(GPIO_USER),            // 18
-     AGPIO(GPIO_USER),            // 19
-     AGPIO(GPIO_USER),            // 20
-     AGPIO(GPIO_USER),            // 21
-     AGPIO(GPIO_USER),            // 22
-     AGPIO(GPIO_USER),            // 23
-     AGPIO(GPIO_USER),            // 24
-     AGPIO(GPIO_USER),            // 25
-     AGPIO(GPIO_NONE),            // 26: SPI flash
-     AGPIO(GPIO_NONE),            // 27: SPI flash
-     AGPIO(GPIO_NONE),            // 28: SPI flash
-     AGPIO(GPIO_NONE),            // 29: not bonded
-     AGPIO(GPIO_NONE),            // 30: SPI flash
-     AGPIO(GPIO_NONE),            // 31: SPI flash
-     AGPIO(GPIO_NONE),            // 32: SPI flash
-     AGPIO(GPIO_USER),            // 33
-     AGPIO(GPIO_USER),            // 34
-     AGPIO(GPIO_USER),            // 35
-     AGPIO(GPIO_USER),            // 36
-     AGPIO(GPIO_USER),            // 37
-     AGPIO(GPIO_USER),            // 38
-     AGPIO(GPIO_USER),            // 39
-     AGPIO(GPIO_USER),            // 40
-     AGPIO(GPIO_NONE),            // 41: not bonded
-     AGPIO(GPIO_USER),            // 42
-     AGPIO(GPIO_USER),            // 43
-     AGPIO(GPIO_USER),            // 44
-     AGPIO(GPIO_USER),            // 45
-     AGPIO(GPIO_USER),            // 46
-     AGPIO(GPIO_USER),            // 47
-     AGPIO(GPIO_USER),            // 48
-     AGPIO(GPIO_USER),            // 49
-     AGPIO(GPIO_USER),            // 50
-     AGPIO(GPIO_USER),            // 51
-     AGPIO(GPIO_USER),            // 52
-     AGPIO(GPIO_USER),            // 53
-     AGPIO(GPIO_USER),            // 54
-     AGPIO(GPIO_USER),            // 55
-     AGPIO(GPIO_USER),            // 56
-     AGPIO(GPIO_USER),            // 57
-     AGPIO(GPIO_USER),            // 58
-     AGPIO(GPIO_USER),            // 59
-     AGPIO(GPIO_USER),            // 60
-     AGPIO(GPIO_USER),            // 61
-     0                            // Flag
-   },
- };
-
- /*********************************************************************************************\
-  Known templates
- \*********************************************************************************************/
-
- #elif CONFIG_IDF_TARGET_ESP32S2
- /********************************************************************************************\
-  * ESP32-S2 Module templates
-\********************************************************************************************/
+/*********************************************************************************************\
+ * ESP32-S2 Module templates
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3617,10 +3535,11 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
 \*********************************************************************************************/
 
 #elif CONFIG_IDF_TARGET_ESP32S3
+
 /********************************************************************************************\
  * ESP32-S3 Module templates
 \********************************************************************************************/
@@ -3699,13 +3618,107 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
+ * Known templates
+\*********************************************************************************************/
+
+#elif CONFIG_IDF_TARGET_ESP32S31
+
+/*********************************************************************************************\
+ * ESP32-S31 Module templates
+\*********************************************************************************************/
+
+#define USER_MODULE        255
+#define WT32_ETH01         4 // Legacy Ethernet module identifier used by the driver
+
+enum SupportedModulesESP32S31 {
+  WEMOS,
+  MAXMODULE };
+
+const uint8_t kModuleNiceList[] PROGMEM = {
+  WEMOS,
+};
+
+const char kModuleNames[] PROGMEM =
+  "ESP32S31|"
+  ;
+
+const mytmplt kModules[] PROGMEM = {
+  {
+    AGPIO(GPIO_USER),            // 0
+    AGPIO(GPIO_USER),            // 1
+    AGPIO(GPIO_USER),            // 2
+    AGPIO(GPIO_USER),            // 3
+    AGPIO(GPIO_USER),            // 4
+    AGPIO(GPIO_USER),            // 5
+    AGPIO(GPIO_USER),            // 6
+    AGPIO(GPIO_USER),            // 7
+    AGPIO(GPIO_USER),            // 8
+    AGPIO(GPIO_USER),            // 9
+    AGPIO(GPIO_USER),            // 10
+    AGPIO(GPIO_USER),            // 11
+    AGPIO(GPIO_USER),            // 12
+    AGPIO(GPIO_USER),            // 13
+    AGPIO(GPIO_USER),            // 14
+    AGPIO(GPIO_USER),            // 15
+    AGPIO(GPIO_USER),            // 16
+    AGPIO(GPIO_USER),            // 17
+    AGPIO(GPIO_USER),            // 18
+    AGPIO(GPIO_USER),            // 19
+    AGPIO(GPIO_USER),            // 20
+    AGPIO(GPIO_USER),            // 21
+    AGPIO(GPIO_USER),            // 22
+    AGPIO(GPIO_USER),            // 23
+    AGPIO(GPIO_USER),            // 24
+    AGPIO(GPIO_USER),            // 25
+    AGPIO(GPIO_NONE),            // 26: SPI flash
+    AGPIO(GPIO_NONE),            // 27: SPI flash
+    AGPIO(GPIO_NONE),            // 28: SPI flash
+    AGPIO(GPIO_NONE),            // 29: not bonded
+    AGPIO(GPIO_NONE),            // 30: SPI flash
+    AGPIO(GPIO_NONE),            // 31: SPI flash
+    AGPIO(GPIO_NONE),            // 32: SPI flash
+    AGPIO(GPIO_USER),            // 33
+    AGPIO(GPIO_USER),            // 34
+    AGPIO(GPIO_USER),            // 35
+    AGPIO(GPIO_USER),            // 36
+    AGPIO(GPIO_USER),            // 37
+    AGPIO(GPIO_USER),            // 38
+    AGPIO(GPIO_USER),            // 39
+    AGPIO(GPIO_USER),            // 40
+    AGPIO(GPIO_NONE),            // 41: not bonded
+    AGPIO(GPIO_USER),            // 42
+    AGPIO(GPIO_USER),            // 43
+    AGPIO(GPIO_USER),            // 44
+    AGPIO(GPIO_USER),            // 45
+    AGPIO(GPIO_USER),            // 46
+    AGPIO(GPIO_USER),            // 47
+    AGPIO(GPIO_USER),            // 48
+    AGPIO(GPIO_USER),            // 49
+    AGPIO(GPIO_USER),            // 50
+    AGPIO(GPIO_USER),            // 51
+    AGPIO(GPIO_USER),            // 52
+    AGPIO(GPIO_USER),            // 53
+    AGPIO(GPIO_USER),            // 54
+    AGPIO(GPIO_USER),            // 55
+    AGPIO(GPIO_USER),            // 56
+    AGPIO(GPIO_USER),            // 57
+    AGPIO(GPIO_USER),            // 58
+    AGPIO(GPIO_USER),            // 59
+    AGPIO(GPIO_USER),            // 60
+    AGPIO(GPIO_USER),            // 61
+    0                            // Flag
+  },
+};
+
+/*********************************************************************************************\
+ * Known templates
 \*********************************************************************************************/
 
 #else  // not CONFIG_IDF_TARGET_ESP32C2/C3/C6 nor CONFIG_IDF_TARGET_ESP32S2 - ESP32
-/********************************************************************************************\
+
+/*********************************************************************************************\
  * ESP32 Module templates
-\********************************************************************************************/
+\*********************************************************************************************/
 
 #define USER_MODULE        255
 
@@ -3944,13 +3957,13 @@ const mytmplt kModules[] PROGMEM = {
 };
 
 /*********************************************************************************************\
- Known templates
-
-{"NAME":"AITHINKER CAM","GPIO":[4992,1,1,1,1,5088,1,1,1,1,1,1,1,1,5089,5090,0,5091,5184,5152,0,5120,5024,5056,0,0,0,0,4928,1,5094,5095,5092,0,0,5093],"FLAG":0,"BASE":1}
-{"NAME":"Olimex ESP32-PoE","GPIO":[1,1,1,1,1,1,0,0,5536,1,1,1,1,0,5600,0,0,0,0,5568,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,1],"FLAG":0,"BASE":1}
-{"NAME":"wESP32","GPIO":[1,1,1,1,1,1,0,0,0,1,1,1,5568,5600,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,1],"FLAG":0,"BASE":1}
-{"NAME":"Denky (Teleinfo)","GPIO":[1,1,1,1,5664,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1376,1,1,0,0,0,0,1,5632,1,1,1,0,0,1],"FLAG":0,"BASE":1}
-
+ * Known templates
+ *
+ * {"NAME":"AITHINKER CAM","GPIO":[4992,1,1,1,1,5088,1,1,1,1,1,1,1,1,5089,5090,0,5091,5184,5152,0,5120,5024,5056,0,0,0,0,4928,1,5094,5095,5092,0,0,5093],"FLAG":0,"BASE":1}
+ * {"NAME":"Olimex ESP32-PoE","GPIO":[1,1,1,1,1,1,0,0,5536,1,1,1,1,0,5600,0,0,0,0,5568,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,1],"FLAG":0,"BASE":1}
+ * {"NAME":"wESP32","GPIO":[1,1,1,1,1,1,0,0,0,1,1,1,5568,5600,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,1],"FLAG":0,"BASE":1}
+ * {"NAME":"Denky (Teleinfo)","GPIO":[1,1,1,1,5664,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1376,1,1,0,0,0,0,1,5632,1,1,1,0,0,1],"FLAG":0,"BASE":1}
+ *
 \*********************************************************************************************/
 
 #endif  // ESP32/S2/C3 selection
