@@ -2399,11 +2399,7 @@ uint16_t WebGetGpioArg(uint32_t i) {
 
 void TemplateSaveSettings(void) {
   char tmp[TOPSZ];                                      // WebGetArg NAME and GPIO/BASE/FLAG byte value
-#ifdef ESP8266
-  char command[300];                                    // Template command string
-#else
-  char command[500];                                    // Template command string supporting P4 (55 GPIOs)
-#endif
+  char command[TOPSZ + 60 + (MAX_GPIO_PIN * 6)];        // Template command string
 
   WebGetArg(PSTR("s1"), tmp, sizeof(tmp));              // NAME
   snprintf_P(command, sizeof(command), PSTR(D_CMND_TEMPLATE " {\"" D_JSON_NAME "\":\"%s\",\"" D_JSON_ARCH "\":\"%s\",\"" D_JSON_GPIO "\":["), tmp, ArchName().c_str());
