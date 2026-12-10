@@ -50,6 +50,8 @@ All notable changes to this project will be documented in this file.
 - ESP32 initial I2C timeout on restart (#25384)
 - PAJ7620 gesture sensor not being detected after a cold boot (power-up) (#25388)
 - PCF8574 Mode 1 out-of-bounds access and configuration handling (#25390)
+- MiEL HVAC set the vertical vane to auto for AirDirection and restore the vanes on off (#25391)
+- ESP32 fix boot loop in delay() with toolchain 15.3 (follow-up #25237) (#25393)
 
 ### Removed
 
