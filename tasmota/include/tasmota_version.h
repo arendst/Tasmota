@@ -22,6 +22,6 @@
 
 #define TASMOTA_SHA_SHORT                      // Filled by Github sed
 
-const uint32_t TASMOTA_VERSION = 0x10000007;   // 16.0.0.7
+const uint32_t TASMOTA_VERSION = 0x10000008;   // 16.0.0.8
 
 #endif  // _TASMOTA_VERSION_H_

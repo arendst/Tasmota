@@ -115,7 +115,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 
 [Complete list](BUILDS.md) of available feature and sensors.
 
-## Changelog v16.0.0.7
+## Changelog v16.0.0.8
 ### Added
 - Support for ESP32-S31
 - Heap Map optional feature fur detailed memory usage at boot [#25186](https://github.com/arendst/Tasmota/issues/25186)
@@ -150,8 +150,8 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Matter lights Level Control MinLevel 1 and On/Off behavior aligned with Matter 1.6.1 [#25279](https://github.com/arendst/Tasmota/issues/25279)
 
 ### Changed
-- ESP8266 platform update from 2026.09.00 to 2026.11.00 [#25097](https://github.com/arendst/Tasmota/issues/25097)
-- ESP32 Platform from 2026.09.50 to 2026.11.51, Framework (Arduino Core) from v3.3.12 to v3.3.12-3 and IDF v5.5.5 [#25275](https://github.com/arendst/Tasmota/issues/25275)
+- ESP8266 platform update from 2026.09.00 to 2026.12.00 [#25395](https://github.com/arendst/Tasmota/issues/25395)
+- ESP32 Platform from 2026.09.50 to 2026.12.50, Framework (Arduino Core) from v3.3.12 to v3.3.12-3 and IDF v5.5.5 [#25395](https://github.com/arendst/Tasmota/issues/25395)
 - JPEGDEC library from v1.8.4 to v1.8.5 [#25282](https://github.com/arendst/Tasmota/issues/25282)
 - GPIO pin definitions for new camera models
 - Modify command args in settings.json for upload port
