@@ -21,8 +21,13 @@
 
 #ifndef NO_PIN_FUNCTIONS
 #if SOC_TOUCH_SENSOR_SUPPORTED
+// IDF 5.x and earlier: soc/touch_sensor_periph.h; IDF 6.x+: moved to hal/touch_sensor_periph.h
+#if __has_include("soc/touch_sensor_periph.h")
+#include "soc/touch_sensor_periph.h"
+#else
 #include "hal/touch_sensor_periph.h"
-#define GPIOVIEWER_V4_SUPPORTS_TOUCH
+#endif
+#define GPIOVIEWER_SUPPORTS_TOUCH
 #endif
 
 #if SOC_GPIO_SUPPORT_HP_PERIPH_PD_SLEEP_WAKEUP && defined(GPIO_IS_HP_PERIPH_PD_WAKEUP_VALID_IO)
@@ -37,6 +42,7 @@ namespace gpio_viewer_detail
         return 1UL << resolution;
     }
 
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
     inline const char *imageFlashMode()
     {
         // The descriptor uses ESP-IDF's CONFIG_ESPTOOLPY_FLASHMODE_VAL encoding.
@@ -188,6 +194,7 @@ namespace gpio_viewer_detail
         return {clockKHz, card.cardIsDDR(), card.cardIsUHS1()};
     }
 #endif
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
 
     inline peripheral_bus_type_t readPinOwner(int pin)
     {
@@ -247,7 +254,7 @@ namespace gpio_viewer_detail
         return json;
     }
 
-#ifdef GPIOVIEWER_V4_SUPPORTS_TOUCH
+#ifdef GPIOVIEWER_SUPPORTS_TOUCH
     inline uint8_t readTouchPins(uint8_t *pins, uint8_t capacity)
     {
         // The SDK map lists physical GPIOs. The channel bounds exclude internal channels.

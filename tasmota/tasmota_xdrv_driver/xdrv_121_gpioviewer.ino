@@ -123,9 +123,9 @@ const char *GVRelease = "1.8.0";
 #define GV_OUTPUT_OPEN_DRAIN  0x13
 #define GV_ANALOG             0xC0
 
-#if ESP_ARDUINO_VERSION_MAJOR >= 4
-#include "include/gpio_viewer_core_v4.h"
-#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+#ifdef ESP32
+#include "include/gpio_viewer.h"
+#endif  // ESP32
 
 #ifdef USE_UNISHOX_COMPRESSION
 #include "./html_compressed/HTTP_GV_PAGE.h"
@@ -146,12 +146,14 @@ enum GVPinTypes {
   GV_AnalogPin = 2
 };
 
+#ifdef ESP32
 #if ESP_ARDUINO_VERSION_MAJOR >= 4
 #if SOC_SDMMC_HOST_SUPPORTED
   gpio_viewer_detail::SDMMCBusStatus sdmmcBusStatus;
   portMUX_TYPE sdmmcBusStatusMux = portMUX_INITIALIZER_UNLOCKED;
 #endif  // SOC_SDMMC_HOST_SUPPORTED
 #endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+#endif  // ESP32
 
 typedef struct {
   TasmotaWebServer *WebServer;
@@ -173,13 +175,9 @@ typedef struct {
   uint8_t ADCPins[MAX_GPIO_PIN];
   uint8_t TouchPins[MAX_GPIO_PIN];
   uint8_t TouchPinsCount;
-
   bool skipPeripheralPins;
-#if ESP_ARDUINO_VERSION_MAJOR >= 4
   std::array<peripheral_bus_type_t, MAX_GPIO_PIN> lastPinOwners{};
   uint32_t lastPinOwnershipSent;
-#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
-
 #endif  // ESP32
   bool mutex;
   bool sse_ready;
@@ -441,9 +439,9 @@ void GVHandleEspInfo(void) {
   }
 #endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
   appendField("flash_chip_size", String(ESP.getFlashChipSize()), false);
-#else  // ESP8266
+#else   // ESP8266
   appendField("flash_chip_size", String(ESP.getFlashChipRealSize()), false);
-#endif
+#endif  // ESP32
 
   appendField("flash_chip_speed", String(ESP_getFlashChipSpeed()), false);
   appendField("heap_size", String(ESP_getHeapSize()), false);
@@ -801,7 +799,7 @@ void GVEventSend(const char *message, const char *event, uint32_t id) {
 
 /*********************************************************************************************/
 
-#if ESP_ARDUINO_VERSION_MAJOR >= 4
+#ifdef ESP32
 bool GVcheckPinOwnership(void) {
   const auto owners = gpio_viewer_detail::readPinOwners<MAX_GPIO_PIN>();
   const auto now = millis();
@@ -819,7 +817,7 @@ bool GVcheckPinOwnership(void) {
   GV->lastPinOwnershipSent = now;
   return true;
 }
-#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+#endif  // ESP32
 
 /*-------------------------------------------------------------------------------------------*/
 
@@ -909,11 +907,11 @@ void GVMonitorTask(void) {
     GVEventSend(jsonMessage.c_str(), "gpio-state", millis());
   }
 
-#if ESP_ARDUINO_VERSION_MAJOR >= 4
+#ifdef ESP32
   if (GVcheckPinOwnership()) {
     hasChanges = true;
   }
-#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+#endif  // ESP32
 
   if (GV->init_done) {
     GV->init_done--;
