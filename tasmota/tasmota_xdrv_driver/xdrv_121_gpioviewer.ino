@@ -30,6 +30,10 @@
  *   GvUrl 1                - Select default url (GV_BASE_URL)
  *   GvUrl https://thelastoutpostworkshop.github.io/microcontroller_devkit/gpio_viewer_1_5/
  *
+ * Note 20261211
+ * - GVRelease 1.8.0
+ * - Add support for Arduino Core 4
+ *
  * Note 20261114
  * - Add label to pinmodes request - Needs Web application >= v2.3.4
  *
@@ -100,7 +104,7 @@
 
 #define GV_KEEP_ALIVE         1000         // milliseconds - If no activity after this do a heap size event anyway
 
-const char *GVRelease = "1.7.0";
+const char *GVRelease = "1.8.0";
 
 /*********************************************************************************************/
 
@@ -119,10 +123,14 @@ const char *GVRelease = "1.7.0";
 #define GV_OUTPUT_OPEN_DRAIN  0x13
 #define GV_ANALOG             0xC0
 
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+#include "include/gpio_viewer_core_v4.h"
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+
 #ifdef USE_UNISHOX_COMPRESSION
-  #include "./html_compressed/HTTP_GV_PAGE.h"
+#include "./html_compressed/HTTP_GV_PAGE.h"
 #else
-  #include "./html_uncompressed/HTTP_GV_PAGE.h"
+#include "./html_uncompressed/HTTP_GV_PAGE.h"
 #endif  // USE_UNISHOX_COMPRESSION
 
 const char HTTP_GV_EVENT[] PROGMEM =
@@ -138,6 +146,13 @@ enum GVPinTypes {
   GV_AnalogPin = 2
 };
 
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+#if SOC_SDMMC_HOST_SUPPORTED
+  gpio_viewer_detail::SDMMCBusStatus sdmmcBusStatus;
+  portMUX_TYPE sdmmcBusStatusMux = portMUX_INITIALIZER_UNLOCKED;
+#endif  // SOC_SDMMC_HOST_SUPPORTED
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+
 typedef struct {
   TasmotaWebServer *WebServer;
   Ticker ticker;
@@ -147,6 +162,7 @@ typedef struct {
   uint32_t lastSentWithNoActivity;
   uint32_t freeHeap;
   uint32_t freePSRAM;
+  uint32_t eventsCount;
   uint16_t sampling;
   uint16_t init_done;
   uint16_t port;
@@ -157,6 +173,13 @@ typedef struct {
   uint8_t ADCPins[MAX_GPIO_PIN];
   uint8_t TouchPins[MAX_GPIO_PIN];
   uint8_t TouchPinsCount;
+
+  bool skipPeripheralPins;
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+  std::array<peripheral_bus_type_t, MAX_GPIO_PIN> lastPinOwners{};
+  uint32_t lastPinOwnershipSent;
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+
 #endif  // ESP32
   bool mutex;
   bool sse_ready;
@@ -211,6 +234,34 @@ int8_t GVDigitalPinToAnalogChannel(uint8_t pin) {
   return -1;
 }
 #endif  // SOC_ADC_SUPPORTED
+
+#ifndef NO_PIN_FUNCTIONS
+#if SOC_GPIO_SUPPORT_HP_PERIPH_PD_SLEEP_WAKEUP && defined(GPIO_IS_HP_PERIPH_PD_WAKEUP_VALID_IO)
+#define GPIOVIEWER_V4_SUPPORTS_GPIO_WAKEUP
+#endif
+#endif
+
+#ifdef GPIOVIEWER_V4_SUPPORTS_GPIO_WAKEUP
+constexpr bool GVisWakeCapablePin(int pin)
+{
+  return GPIO_IS_HP_PERIPH_PD_WAKEUP_VALID_IO(pin);
+}
+#endif  // GPIOVIEWER_V4_SUPPORTS_GPIO_WAKEUP
+
+/*
+#if ESP_ARDUINO_VERSION_MAJOR >= 4 && SOC_SDMMC_HOST_SUPPORTED
+// Call from the sketch's card-management code after mounting or unmounting.
+template <typename SdmmcCard>
+void updateSDMMCBusStatus(SdmmcCard &card)
+{
+  const auto status = gpio_viewer_detail::readSDMMCBusStatus(card);
+  portENTER_CRITICAL(&sdmmcBusStatusMux);
+  sdmmcBusStatus = status;
+  portEXIT_CRITICAL(&sdmmcBusStatusMux);
+}
+#endif  // SOC_SDMMC_HOST_SUPPORTED
+*/
+
 #endif  // ESP32
 
 /*********************************************************************************************/
@@ -240,6 +291,7 @@ bool GVInit(void) {
           GV->TouchPins[GV->TouchPinsCount++] = i;
         }
       }
+      GV->skipPeripheralPins = true;
 #endif  // ESP32
       return true;
     }
@@ -267,6 +319,7 @@ void GVBegin(void) {
     GV->WebServer->on("/pinmodes", GVHandlePinModes);
     GV->WebServer->on("/pinfunctions", GVHandlePinFunctions);
     GV->WebServer->begin();
+    GV->eventsCount = 0;
   }
 }
 
@@ -319,6 +372,7 @@ void GVHandleEvents(void) {
   GVWebClient.setSSE(true);
 #endif
   GV->sse_ready = true;                                     // Ready for async updates
+
   if (GV->sampling != 100) {
     GV->ticker.attach_ms(GV->sampling, GVMonitorTask);      // Use Tasmota Scheduler (100) or Ticker (20..99,101..1000)
   }
@@ -381,6 +435,11 @@ void GVHandleEspInfo(void) {
   appendField("flash_mode", D_TASMOTA_FLASHMODE, true);
 
 #ifdef ESP32
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+  if (const char *imageFlashModeText = gpio_viewer_detail::imageFlashMode()) {
+    appendField("image_flash_mode", imageFlashModeText, true);
+  }
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
   appendField("flash_chip_size", String(ESP.getFlashChipSize()), false);
 #else  // ESP8266
   appendField("flash_chip_size", String(ESP.getFlashChipRealSize()), false);
@@ -428,6 +487,43 @@ void GVHandleEspInfo(void) {
 
 #ifdef ESP32
   appendField("chip_features", GetDeviceFeatures(), false);
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+  if (const char *bluetoothController = gpio_viewer_detail::bluetoothControllerStatus())
+  {
+    appendField("bluetooth_controller", bluetoothController, true);
+  }
+  const auto network = gpio_viewer_detail::readStationNetworkInfo(WiFi.STA.netif());
+  if (network.mtu > 0)
+  {
+    appendField("network_mtu", String(network.mtu), false);
+  }
+  if (network.hasApInfo)
+  {
+    appendField("wifi_rssi", String(network.rssi), false);
+  }
+  if (network.channel > 0)
+  {
+    appendField("wifi_channel", String(network.channel), false);
+  }
+
+#if SOC_SDMMC_HOST_SUPPORTED
+  portENTER_CRITICAL(&sdmmcBusStatusMux);
+  const auto storage = sdmmcBusStatus;
+  portEXIT_CRITICAL(&sdmmcBusStatusMux);
+  if (storage.clockKHz > 0)
+  {
+    appendField("sdmmc_clock_khz", String(storage.clockKHz), false);
+    appendField("sdmmc_ddr", storage.ddr ? "true" : "false", false);
+    appendField("sdmmc_uhs1", storage.uhs1 ? "true" : "false", false);
+  }
+#endif  // SOC_SDMMC_HOST_SUPPORTED
+
+  const String lastWakeSources = gpio_viewer_detail::lastWakeSourcesJson(esp_sleep_get_wakeup_causes());
+  if (!lastWakeSources.isEmpty())
+  {
+    appendField("last_wake_sources", lastWakeSources, false);
+  }
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
 #endif  // ESP32
 
   appendField("reset_reason_code", String(ResetReason()), false);
@@ -531,7 +627,6 @@ void GVHandlePartition(void) {
         }
       }
       jsonResponse += "\"label\":\"" + label + "\",";
-
       jsonResponse += "\"type\":" + String(partition->type) + ",";
       jsonResponse += "\"subtype\":" + String(partition->subtype) + ",";
       jsonResponse += "\"address\":\"0x" + String(partition->address, HEX) + "\",";
@@ -651,6 +746,17 @@ void GVHandlePinFunctions(void) {
     GVAddPinFunction("Touch", GV->TouchPins[i], &jsonResponse);
   }
   jsonResponse += "]}";
+
+#ifdef GPIOVIEWER_V4_SUPPORTS_GPIO_WAKEUP
+  // Wakeup pins
+  jsonResponse += ",";
+  GVStartPinFunction("Wake-capable", &jsonResponse);
+  for (int i = 0; i < MAX_GPIO_PIN; i++)
+  {
+    GVAddPinFunction("Wake-capable", GVisWakeCapablePin(i), &jsonResponse);
+  }
+  jsonResponse += "]}";
+#endif  // GPIOVIEWER_V4_SUPPORTS_GPIO_WAKEUP
 #endif  // ESP32
 
   jsonResponse += "]}";
@@ -684,12 +790,38 @@ void GVEventSend(const char *message, const char *event, uint32_t id) {
     // generateEventMessage() in AsyncEventSource.cpp
 //    GVWebClient.printf_P(PSTR("retry:1000\nid:%u\nevent:%s\ndata:%s\n\n"), id, event, message);
     GVWebClient.printf_P(PSTR("id:%u\nevent:%s\ndata:%s\n\n"), id, event, message);
+    GV->eventsCount++;
+#ifdef GV_DEBUG
+//    AddLog(LOG_LEVEL_DEBUG, PSTR("IOV: GVEventSend id:%u, event:'%s', data:'%s'"), id, event, message);
+#endif  // GV_DEBUG
   } else {
     GVEventDisconnected();
   }
 }
 
 /*********************************************************************************************/
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+bool GVcheckPinOwnership(void) {
+  const auto owners = gpio_viewer_detail::readPinOwners<MAX_GPIO_PIN>();
+  const auto now = millis();
+
+  // Refresh periodically so clients also recover from a missed event.
+  if (owners == GV->lastPinOwners && now - GV->lastPinOwnershipSent < 5000UL) {
+    return false;
+  }
+  if (GV->eventsCount == 0) {
+    return false;
+  }
+
+  GVEventSend(gpio_viewer_detail::pinOwnersJson(owners).c_str(), "pin-ownership", now);
+  GV->lastPinOwners = owners;
+  GV->lastPinOwnershipSent = now;
+  return true;
+}
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
+
+/*-------------------------------------------------------------------------------------------*/
 
 void GVMonitorTask(void) {
   // Monitor GPIO Values
@@ -776,6 +908,12 @@ void GVMonitorTask(void) {
   if (hasChanges) {
     GVEventSend(jsonMessage.c_str(), "gpio-state", millis());
   }
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 4
+  if (GVcheckPinOwnership()) {
+    hasChanges = true;
+  }
+#endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
 
   if (GV->init_done) {
     GV->init_done--;

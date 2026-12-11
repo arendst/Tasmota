@@ -153,6 +153,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP8266 platform update from 2026.09.00 to 2026.12.00 [#25395](https://github.com/arendst/Tasmota/issues/25395)
 - ESP32 Platform from 2026.09.50 to 2026.12.50, Framework (Arduino Core) from v3.3.12 to v3.3.12-3 and IDF v5.5.5 [#25395](https://github.com/arendst/Tasmota/issues/25395)
 - JPEGDEC library from v1.8.4 to v1.8.5 [#25282](https://github.com/arendst/Tasmota/issues/25282)
+- GPIOViewer from v1.7.0 to v1.8.0
 - GPIO pin definitions for new camera models
 - Modify command args in settings.json for upload port
 - OTA give up on a stalled OTA after 30s, not 300 reads [#25177](https://github.com/arendst/Tasmota/issues/25177)
