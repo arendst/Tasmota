@@ -2,9 +2,6 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - Development
-## [16.0.0.9]
-### Added
-- Support for MCP41U83 10-bit digital potentiometer in I2C mode with commands `Mcp41Wiper`, `Mcp41NvWiper`, `Mcp41Tcon` and `Mcp41Reset`
 
 ## [16.0.0.8]
 ### Added

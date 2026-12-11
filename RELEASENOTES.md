@@ -114,10 +114,6 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 [List](MODULES.md) of embedded modules.
 
 [Complete list](BUILDS.md) of available feature and sensors.
-## Changelog v16.0.0.9
-### Added
-- Support for MCP41U83 10-bit digital potentiometer in I2C mode with commands `Mcp41Wiper`, `Mcp41NvWiper`, `Mcp41Tcon` and `Mcp41Reset`
-
 
 ## Changelog v16.0.0.8
 ### Added
