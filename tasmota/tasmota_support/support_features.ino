@@ -982,7 +982,9 @@ constexpr uint32_t feature[] = {
 #ifdef USE_LOCATION
   0x04000000 |  // xdrv_95_location
 #endif
-//  0x08000000 |  // 
+#if defined(USE_I2C) && defined(USE_MCP41U83)
+  0x08000000 |  // xdrv_96_mcp41u83
+#endif
 //  0x10000000 |  // 
 //  0x20000000 |  //
 //  0x40000000 |  //
