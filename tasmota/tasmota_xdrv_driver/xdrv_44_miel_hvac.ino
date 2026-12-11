@@ -177,7 +177,10 @@
  *   40008 0x0007  air direction (needs vertical vane and i-See): 0 even, 1 indirect,
  *                 2 direct, 3 off.  Even, indirect and direct also set the vertical vane
  *                 to auto, the unit ignores them (and reports even) while the vane is
- *                 fixed.  Off puts the vane positions from before i-See back
+ *                 fixed.  Off puts the vane positions from before i-See back.
+ *                 Even, indirect and direct are rejected (exception 03) outside
+ *                 the *_isee modes, only the remote control can turn i-See control
+ *                 on.  The web panel and MQTT show air direction in those modes only
  *   40009 0x0008  air purifier: 0 off, any other value on
  *   40010 0x0009  night mode: 0 off, any other value on
  *   40011 0x000a  econocool: 0 off, any other value on
@@ -869,6 +872,7 @@ enum miel_hvac_apply_result
 	MIEL_HVAC_APPLY_BAD_VALUE,   /* value outside the protocol's domain */
 	MIEL_HVAC_APPLY_BAD_ADDR,    /* no such setting */
 	MIEL_HVAC_APPLY_UNSUPPORTED, /* rejected by unit capabilities */
+	MIEL_HVAC_APPLY_SENSOR_OFF,  /* needs i-See control, off on the unit */
 };
 
 enum miel_hvac_parser_state
@@ -1093,6 +1097,7 @@ struct miel_hvac_softc
 	int sc_remotetemp_half;        /* last remote temp in 0.5°C units */
 	uint8_t sc_last_airdirection;  /* last EVEN/DIRECT/INDIRECT (never OFF), for
 	                                 * re-engaging air direction from SwingH=I-See */
+	bool sc_isee_control;          /* unit reports heat_isee, dry_isee or cool_isee */
 	bool sc_isee_saved;            /* vane positions from before i-See were remembered */
 	uint8_t sc_isee_saved_vane;    /* vertical vane before i-See was engaged */
 	uint8_t sc_isee_saved_widevane; /* horizontal vane before i-See was engaged */
@@ -1613,6 +1618,25 @@ miel_hvac_cmnd_setfanspeed(void)
 	ResponseCmndChar_P(e->name);
 }
 
+/*
+ * Air direction is offered only while the unit reports one of the *_isee modes.
+ * Even, indirect and direct all belong to i-See, and the unit ignores indirect
+ * and direct without it.  The i-See control can be switched on with the SENSOR
+ * button of the remote control only, the *_isee modes are read-only.
+ */
+static bool
+miel_hvac_airdirection_sensor_off(const struct miel_hvac_softc *sc, uint8_t dir)
+{
+	return (!sc->sc_isee_control
+	    && dir != MIEL_HVAC_SETTINGS_AIRDIRECTION_OFF);
+}
+
+static void
+miel_hvac_respond_sensor_off(void)
+{
+	ResponseCmndChar_P(PSTR("SensorOff"));
+}
+
 /* Translate a miel_hvac_apply_* result into the console cmnd response. */
 static void
 miel_hvac_cmnd_apply_response(uint8_t result, const char *name)
@@ -1624,6 +1648,9 @@ miel_hvac_cmnd_apply_response(uint8_t result, const char *name)
 		break;
 	case MIEL_HVAC_APPLY_UNSUPPORTED:
 		miel_hvac_respond_not_supported();
+		break;
+	case MIEL_HVAC_APPLY_SENSOR_OFF:
+		miel_hvac_respond_sensor_off();
 		break;
 	default:
 		miel_hvac_respond_unsupported();
@@ -1899,6 +1926,12 @@ miel_hvac_cmnd_setairdirection(void)
 	    && (!sc->sc_caps.cap_vane_v || !sc->sc_has_isee))
 	{
 		miel_hvac_respond_not_supported();
+		return;
+	}
+
+	if (miel_hvac_airdirection_sensor_off(sc, e->byte))
+	{
+		miel_hvac_respond_sensor_off();
 		return;
 	}
 
@@ -2441,7 +2474,7 @@ miel_hvac_append_settings_json(struct miel_hvac_softc *sc)
 	 * discovery preset_modes gate (isee_capable) and the web panel's Air
 	 * Direction control, so all three stay in sync on the same criterion. */
 	if (sc->sc_caps.sc_caps_valid
-	    && sc->sc_caps.cap_vane_v && sc->sc_has_isee)
+	    && sc->sc_caps.cap_vane_v && sc->sc_has_isee && sc->sc_isee_control)
 	{
 		name = widevane_isee
 			? miel_hvac_map_byval(set->airdirection,
@@ -2518,6 +2551,7 @@ miel_hvac_input_settings(struct miel_hvac_softc *sc,
 	uint32_t state = set->power ? 1 : 0;
 	bool publish;
 	bool had_isee = sc->sc_has_isee;
+	bool had_isee_control = sc->sc_isee_control;
 	bool had_widevane = sc->sc_has_widevane;
 
 	if (miel_hvac_update_settings_pending(sc))
@@ -2532,6 +2566,12 @@ miel_hvac_input_settings(struct miel_hvac_softc *sc,
 
 	if (bitRead(TasmotaGlobal.power, sc->sc_device) != !!state)
 		ExecuteCommandPower(sc->sc_device, state, SRC_SWITCH);
+
+	/* Taken from the unit's report, not from sc_settings which also holds
+	 * commanded values. */
+	sc->sc_isee_control = (set->mode == MIEL_HVAC_SETTINGS_MODE_HEAT_ISEE
+	                    || set->mode == MIEL_HVAC_SETTINGS_MODE_DRY_ISEE
+	                    || set->mode == MIEL_HVAC_SETTINGS_MODE_COOL_ISEE);
 
 	/* There is no reliable C9 capability bit for horizontal-vane hardware,
 	 * and a static read-back is not enough to decide it: the MSZ-GE35VA has
@@ -2629,10 +2669,12 @@ miel_hvac_input_settings(struct miel_hvac_softc *sc,
 	}
 
 	/* Republish discovery whenever VaneHSupported changes in either direction,
-	 * or when i-See is first learned, so HA adds/removes horizontal swing
-	 * without requiring an MQTT reconnect or restart. */
+	 * when i-See is first learned, or when the i-See control is switched, so HA
+	 * adds/removes horizontal swing and air direction without requiring an
+	 * MQTT reconnect or restart. */
 	if ((had_widevane != sc->sc_has_widevane)
-	    || (!had_isee && sc->sc_has_isee))
+	    || (!had_isee && sc->sc_has_isee)
+	    || (had_isee_control != sc->sc_isee_control))
 		miel_hvac_hass_discovery(sc);
 
 	publish = (sc->sc_settings_set == 0)
@@ -3013,6 +3055,9 @@ miel_hvac_apply_airdirection(struct miel_hvac_softc *sc, uint8_t dir)
 	if (sc->sc_caps.sc_caps_valid
 	    && (!sc->sc_caps.cap_vane_v || !sc->sc_has_isee))
 		return (MIEL_HVAC_APPLY_UNSUPPORTED);
+
+	if (miel_hvac_airdirection_sensor_off(sc, dir))
+		return (MIEL_HVAC_APPLY_SENSOR_OFF);
 
 	switch (dir)
 	{
@@ -5041,10 +5086,18 @@ miel_hvac_web_readout(struct miel_hvac_softc *sc, bool js)
 				WSContentSend_P(PSTR("S('hvf','%s');"), fn);
 			if (vn != NULL)
 				WSContentSend_P(PSTR("S('hvv','%s');"), vn);
+			/* add or remove I-See before the current value is selected */
+			WSContentSend_P(PSTR("var h=eb('hvh'),o=h&&h.querySelector('option[value=isee]');"));
+			if (sc->sc_has_isee && sc->sc_isee_control)
+				WSContentSend_P(PSTR("if(h&&!o)h.add(new Option('I-See','isee'));"));
+			else
+				WSContentSend_P(PSTR("if(o)o.remove();"));
 			if (wn != NULL)
 				WSContentSend_P(PSTR("S('hvh','%s');"), wn);
 			if (ad != NULL)
 				WSContentSend_P(PSTR("S('hvd','%s');"), ad);
+			WSContentSend_P(PSTR("if(eb('hvdw'))eb('hvdw').style.display='%s';"),
+				sc->sc_isee_control ? "" : "none");
 			if (pr != NULL)
 				WSContentSend_P(PSTR("S('hvpr','%s');"), pr);
 
@@ -5452,17 +5505,18 @@ miel_hvac_web_panel(struct miel_hvac_softc *sc)
 	 * I-See remains separately gated as before. */
 	if (sc->sc_has_widevane)
 	{
-		uint8_t hskip[1];
-		size_t nh = 0;
 		uint8_t vhcur = wv_isee ? MIEL_HVAC_SETTINGS_WIDEVANE_ISEE
 			: (set->widevane & MIEL_HVAC_SETTINGS_WIDEVANE_MASK);
 
-		if (!cv || !caps->cap_vane_v || !sc->sc_has_isee)
-			hskip[nh++] = MIEL_HVAC_SETTINGS_WIDEVANE_ISEE;
-
 		miel_hvac_web_select("Vane horizontal", "hvh", MIEL_HVAC_WEBARG_VANEH,
 			miel_hvac_widevane_map, nitems(miel_hvac_widevane_map),
-			vhcur, hskip, nh);
+			vhcur, NULL, 0);
+
+		/* I-See is offered only while the i-See control is on,
+		 * FUNC_WEB_SENSOR adds or removes it later */
+		if (!cv || !caps->cap_vane_v || !sc->sc_has_isee || !sc->sc_isee_control)
+			WSContentSend_P(PSTR("<script>var o=document.querySelector("
+				"'#hvh option[value=isee]');if(o)o.remove();</script>"));
 	}
 
 	/* Air direction (i-See) — separate function; needs a confirmed vertical
@@ -5475,9 +5529,13 @@ miel_hvac_web_panel(struct miel_hvac_softc *sc)
 			? set->airdirection
 			: MIEL_HVAC_SETTINGS_AIRDIRECTION_OFF;
 
+		/* Hidden while the i-See control is off, FUNC_WEB_SENSOR toggles it */
+		WSContentSend_P(PSTR("<div id='hvdw'%s>"),
+			sc->sc_isee_control ? "" : " style='display:none'");
 		miel_hvac_web_select("Air direction", "hvd", MIEL_HVAC_WEBARG_AIRDIR,
 			miel_hvac_airdirection_map, nitems(miel_hvac_airdirection_map),
 			adcur, NULL, 0);
+		WSContentSend_P(PSTR("</div>"));
 	}
 
 	/* Prohibit — lock out RC changes (power / mode / temperature) */
@@ -5885,7 +5943,7 @@ miel_hvac_tick(struct miel_hvac_softc *sc)
  * sub-mode -- it is engaged via AirDirection (the preset), not by sending
  * SwingH="I-See" directly, and only exists on units with an i-See sensor.
  * So it's listed as a swing_horizontal_modes option (and mapped in its
- * templates) only once the unit is actually known to support it.
+ * templates) only while the unit reports i-See control as active.
 \*********************************************************************************************/
 /* Ordered left-to-right by physical vane position, then the non-positional
  * extras, matching miel_hvac_widevane_map. */
@@ -5896,8 +5954,9 @@ static const char miel_hvac_swingh_modes_noisee[] PROGMEM =
 
 static const char miel_hvac_swingh_state_tpl_isee[] PROGMEM =
 	"{{ {'left':'Left','left_middle':'Left Middle','left_center':'Left Center','center':'Center','right_center':'Right Center','right_middle':'Right Middle','right':'Right','split':'Split','swing':'Swing','isee':'I-See'}.get(value_json.MiElHVAC.SwingH, 'Center') }}";
+/* "None" clears the selection in Home Assistant, I-See is not listed here */
 static const char miel_hvac_swingh_state_tpl_noisee[] PROGMEM =
-	"{{ {'left':'Left','left_middle':'Left Middle','left_center':'Left Center','center':'Center','right_center':'Right Center','right_middle':'Right Middle','right':'Right','split':'Split','swing':'Swing'}.get(value_json.MiElHVAC.SwingH, 'Center') }}";
+	"{{ {'left':'Left','left_middle':'Left Middle','left_center':'Left Center','center':'Center','right_center':'Right Center','right_middle':'Right Middle','right':'Right','split':'Split','swing':'Swing','isee':'None'}.get(value_json.MiElHVAC.SwingH, 'Center') }}";
 
 static const char miel_hvac_swingh_cmd_tpl_isee[] PROGMEM =
 	"{{ {'Left':'left','Left Middle':'left_middle','Left Center':'left_center','Center':'center','Right Center':'right_center','Right Middle':'right_middle','Right':'right','Split':'split','Swing':'swing','I-See':'isee'}[value] }}";
@@ -5968,14 +6027,15 @@ miel_hvac_hass_discovery(struct miel_hvac_softc *sc)
 	bool widevane_capable = sc->sc_has_widevane;
 	bool isee_capable = caps_valid && sc->sc_caps.cap_vane_v
 	    && widevane_capable && sc->sc_has_isee;
+	bool swingh_isee = isee_capable && sc->sc_isee_control;
+	PGM_P swingh_modes = swingh_isee ? miel_hvac_swingh_modes_isee : miel_hvac_swingh_modes_noisee;
+	PGM_P swingh_state_tpl = swingh_isee ? miel_hvac_swingh_state_tpl_isee : miel_hvac_swingh_state_tpl_noisee;
+	PGM_P swingh_cmd_tpl = swingh_isee ? miel_hvac_swingh_cmd_tpl_isee : miel_hvac_swingh_cmd_tpl_noisee;
 	uint8_t fan_count = miel_hvac_get_fan_count(sc);
 	bool fan_count_known = caps_valid && (fan_count > 0);
 	bool fan_auto_capable = !caps_valid || sc->sc_caps.cap_fan_auto;
 	bool fan_quiet_capable = fan_count_known && (fan_count >= 5);
 	uint8_t max_numbered_fan = fan_count_known ? ((fan_count > 4) ? 4 : fan_count) : 4;
-	PGM_P swingh_modes = isee_capable ? miel_hvac_swingh_modes_isee : miel_hvac_swingh_modes_noisee;
-	PGM_P swingh_state_tpl = isee_capable ? miel_hvac_swingh_state_tpl_isee : miel_hvac_swingh_state_tpl_noisee;
-	PGM_P swingh_cmd_tpl = isee_capable ? miel_hvac_swingh_cmd_tpl_isee : miel_hvac_swingh_cmd_tpl_noisee;
 
 	/* Build the Home Assistant fan mode list from the capabilities reported
 	 * by the indoor unit. Auto is included only when cap_fan_auto is set;
@@ -6111,7 +6171,7 @@ miel_hvac_hass_discovery(struct miel_hvac_softc *sc)
 	/* AirDirection is meaningful only on units with a vertical vane and an
 	 * observed i-See sensor.  Omit the entire preset-mode capability from
 	 * MQTT discovery on units that do not support it. */
-	if (isee_capable)
+	if (isee_capable && sc->sc_isee_control)
 	{
 		ResponseAppend_P(PSTR(","
 			"\"preset_modes\":[\"Even\",\"Direct\",\"Indirect\",\"Off\"],"
