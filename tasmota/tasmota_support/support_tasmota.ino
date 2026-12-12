@@ -2216,6 +2216,21 @@ void GpioInit(void)
 
 //  AddLog(LOG_LEVEL_DEBUG, PSTR("DBG: TasmotaGlobal.gpio_pin %*_V"), nitems(TasmotaGlobal.gpio_pin), (uint8_t*)TasmotaGlobal.gpio_pin);
 
+#ifdef ESP32
+  // Initialize native monostable relays when power
+  // restoration is disabled and startup state is OFF.
+  if (!Settings->flag.save_state &&
+      (POWER_ALL_OFF == Settings->poweronstate)) {
+    for (uint32_t i = 0; i < MAX_RELAYS; i++) {
+      if (PinUsed(GPIO_REL1, i) &&
+          !bitRead(TasmotaGlobal.rel_bistable, i)) {
+        DigitalWrite(GPIO_REL1, i,
+                     bitRead(TasmotaGlobal.rel_inverted, i));
+      }
+    }
+  }
+#endif  // ESP32
+
   if (ResetReasonPowerOn()) {
     TasmotaGlobal.power_on_delay = Settings->param[P_POWER_ON_DELAY2];  // SetOption47 - Delay switching relays to reduce power surge at power on
     if (TasmotaGlobal.power_on_delay) {
