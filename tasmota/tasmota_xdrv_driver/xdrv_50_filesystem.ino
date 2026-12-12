@@ -25,12 +25,9 @@
 
 // Enables serving of static files on /fs/
 // costs 1844 bytes of flash and 40 bytes of RAM
-// ESP32 only (uses the ESP32 WebServer RequestHandler API)
+// ESP32 uses a dedicated RequestHandler, ESP8266 the core's own serveStatic().
 // You could serve a whole webapp from Tas itself.
 //#define UFILESYS_STATIC_SERVING
-#if defined(ESP8266) && defined(UFILESYS_STATIC_SERVING)
-  #undef UFILESYS_STATIC_SERVING
-#endif
 
 /*********************************************************************************************\
 This driver adds universal file system support for
@@ -1134,6 +1131,7 @@ void UFSList(void) {
 * by default, it also enables cors on the webserver - this allows you to have 
 * a website external to TAS which can access the files, else the browser refuses.
 */
+#ifdef ESP32
 #include "detail/mimetable.h"
 
 //#define SERVING_DEBUG
@@ -1300,6 +1298,7 @@ public:
         return true;
     }
 };
+#endif  // ESP32
 
 void UFSServe(void) {
   bool result = false;
@@ -1309,6 +1308,7 @@ void UFSServe(void) {
     char *noauth = strtok(nullptr, ",");
     if (fpath && url) {
       if (Webserver) { // fail if no Webserver yet.
+#ifdef ESP32
         StaticRequestHandlerAuth *staticHandler;
         if (noauth && *noauth == '1'){
           staticHandler = new StaticRequestHandlerAuth(*ffsp, fpath, url, false);
@@ -1316,11 +1316,19 @@ void UFSServe(void) {
           staticHandler = new StaticRequestHandlerAuth(*ffsp, fpath, url, true);
         }
         if (staticHandler) {
-          //Webserver->serveStatic(url, *ffsp, fpath);
           Webserver->addHandler(staticHandler);
           Webserver->enableCORS(true);
           result = true;
         }
+#else
+        // ESP8266: RequestHandler is a template here, so the handler above does not
+        // compile. The core's own serveStatic() does the same job - on a directory it
+        // resolves to index.htm(.gz) / index.html(.gz). <noauth> has no effect.
+        (void)noauth;
+        Webserver->serveStatic(url, *ffsp, fpath);
+        Webserver->enableCORS(true);
+        result = true;
+#endif  // ESP32
       }
     }
   }
