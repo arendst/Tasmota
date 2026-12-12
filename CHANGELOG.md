@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - MiEL HVAC offer air direction only while i-See control is active (#25396)
 - ESP32 uninitialized relay GPIOs after restart (#25402)
+- LoRaWan bridge deaf radio after downlinks and rejected rejoin due to repeated JoinNonce
 
 ### Removed
 
