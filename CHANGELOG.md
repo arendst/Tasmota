@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - MiEL HVAC offer air direction only while i-See control is active (#25396)
 - ESP32 uninitialized relay GPIOs after restart (#25402)
+- Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index
 
 ### Removed
 
