@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ## [16.0.0.8]
 ### Added
+- Support for MCP41U83 10-bit digital potentiometer (#25397)
 
 ### Breaking Changed
 
@@ -14,6 +15,8 @@ All notable changes to this project will be documented in this file.
 - GPIOViewer from v1.7.0 to v1.8.0
 
 ### Fixed
+- MiEL HVAC offer air direction only while i-See control is active (#25396)
+- ESP32 uninitialized relay GPIOs after restart (#25402)
 
 ### Removed
 

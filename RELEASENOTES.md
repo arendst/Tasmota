@@ -118,6 +118,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 ## Changelog v16.0.0.8
 ### Added
 - Support for ESP32-S31
+- Support for MCP41U83 10-bit digital potentiometer [#25397](https://github.com/arendst/Tasmota/issues/25397)
 - Heap Map optional feature fur detailed memory usage at boot [#25186](https://github.com/arendst/Tasmota/issues/25186)
 - Device location and local pose with commands `Location`, `LocationRot`, `LocationScale`, `LocationClear` and `SetOption166` stored as JSON in file system or packed in ESP8266 settings [#25244](https://github.com/arendst/Tasmota/issues/25244)
 - BME680 IAQ (air quality index) to BMP sensor driver [#25175](https://github.com/arendst/Tasmota/issues/25175)
@@ -207,15 +208,17 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP32 `Restart -1` fails to crash [#25223](https://github.com/arendst/Tasmota/issues/25223)
 - ESP32 `PsrMode` displaying whether PSRAM is `QIO`/`OPI` [#25213](https://github.com/arendst/Tasmota/issues/25213)
 - ESP32 `PWMFrequency` < 8 result in WDT exception after restart [#25155](https://github.com/arendst/Tasmota/issues/25155)
-- ESP32 steady 38 kHz IR carrier (fixes [#25168](https://github.com/arendst/Tasmota/issues/25168)) [#25176](https://github.com/arendst/Tasmota/issues/25176)
 - ESP32 `UfsServe` (`UFILESYS_STATIC_SERVING`) compilation, and reject `..` in served paths [#25211](https://github.com/arendst/Tasmota/issues/25211)
-- ESP32 Shutter compilation without `USE_ENERGY_SENSOR` [#25356](https://github.com/arendst/Tasmota/issues/25356)
+- ESP32 steady 38 kHz IR carrier (fixes [#25168](https://github.com/arendst/Tasmota/issues/25168)) [#25176](https://github.com/arendst/Tasmota/issues/25176)
+- ESP32 uninitialized relay GPIOs after restart [#25402](https://github.com/arendst/Tasmota/issues/25402)
+- ESP32 shutter compilation without `USE_ENERGY_SENSOR` [#25356](https://github.com/arendst/Tasmota/issues/25356)
 - ESP32 initial I2C timeout on restart [#25384](https://github.com/arendst/Tasmota/issues/25384)
 - ESP32 fix boot loop in delay() with toolchain 15.3 (follow-up #25237) [#25393](https://github.com/arendst/Tasmota/issues/25393)
 - Ethernet share SPI bus 1 with drivers already using it [#25299](https://github.com/arendst/Tasmota/issues/25299)
 - MiEL HVAC Modbus no response timeouts now serves the RS485 slave from its own task [#25157](https://github.com/arendst/Tasmota/issues/25157)
 - MiEL HVAC Modbus mirror total energy to holding register 40027 [#25214](https://github.com/arendst/Tasmota/issues/25214)
 - MiEL HVAC set the vertical vane to auto for AirDirection and restore the vanes on off [#25391](https://github.com/arendst/Tasmota/issues/25391)
+- MiEL HVAC offer air direction only while i-See control is active (#25396)[#25396](https://github.com/arendst/Tasmota/issues/25396)
 - ESP32-S3 RGB display permanent image shift after flash writes, DMA sync guard [#25194](https://github.com/arendst/Tasmota/issues/25194)
 - Wireguard reconnect when a dynamic DNS `Endpoint` changes IP [#25204](https://github.com/arendst/Tasmota/issues/25204)
 - WebAsync rare crash and race conditions [#25209](https://github.com/arendst/Tasmota/issues/25209)

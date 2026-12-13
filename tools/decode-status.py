@@ -344,7 +344,7 @@ else:
         obj = json.load(fp)
 
 def StartDecode():
-    print ("\n*** decode-status.py v16.0.0.9 by Theo Arends and Jacek Ziolkowski ***")
+    print ("\n*** decode-status.py v16.0.0.8 by Theo Arends and Jacek Ziolkowski ***")
 
 #    print("Decoding\n{}".format(obj))
 
