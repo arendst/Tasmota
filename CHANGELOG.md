@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 ## [16.0.0.8]
 ### Added
 - Support for MCP41U83 10-bit digital potentiometer (#25397)
+- Berry `ULP.uart_init()` to configure the LP UART on ESP32-C6
 
 ### Breaking Changed
 
