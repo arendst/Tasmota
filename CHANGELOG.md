@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 - ESP8266 platform update from 2026.11.00 to 2026.12.00 (#25395)
 - ESP32 Platform from 2026.11.51 to 2026.12.50, Framework (Arduino Core) v3.3.12-3 and IDF v5.5.5 (#25395)
 - GPIOViewer from v1.7.0 to v1.8.0
+- Berry TensorFlow Lite tensor arena allocated in PSRAM when available instead of on the task stack
 
 ### Fixed
 - MiEL HVAC offer air direction only while i-See control is active (#25396)
