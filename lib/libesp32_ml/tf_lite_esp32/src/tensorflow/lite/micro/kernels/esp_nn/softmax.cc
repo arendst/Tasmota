@@ -191,6 +191,8 @@ static TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
     if (scratch_buf_size > 0) {
       TF_LITE_ENSURE_STATUS(context->RequestScratchBufferInArena(
         context, scratch_buf_size, &data->buffer_idx));
+    } else {
+      data->buffer_idx = -1;
     }
   }
 #endif
