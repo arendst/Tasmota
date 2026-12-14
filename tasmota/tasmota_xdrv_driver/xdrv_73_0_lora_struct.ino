@@ -277,6 +277,7 @@ typedef struct LoraEndNode_t {
   uint32_t FCntDown;
   String name;
   String decoder;
+  uint32_t JoinNonce;
   uint16_t DevNonce;
   uint16_t flags;
   uint8_t AppKey[TAS_LORAWAN_AES128_KEY_SIZE];
@@ -316,6 +317,9 @@ typedef struct Lora_t {
   volatile bool received_flag;                   // flag to indicate that a packet was received
   volatile bool send_flag;
   bool raw;
+#ifdef ESP32
+  SemaphoreHandle_t radio_mutex;                 // Radio is used from both the main loop and the LoRaWan RX1/RX2 ticker task
+#endif  // ESP32
 #ifdef USE_LORAWAN_BRIDGE
   uint32_t device_address;
   LoraSettings_t backup_settings;

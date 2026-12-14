@@ -197,19 +197,43 @@ void LoraSettingsSave(void) {
 
 /*********************************************************************************************/
 
+bool LoraRadioLock(bool wait) {
+#ifdef ESP32
+  if (Lora->radio_mutex) {
+    return (pdTRUE == xSemaphoreTakeRecursive(Lora->radio_mutex, (wait) ? portMAX_DELAY : 0));
+  }
+#endif  // ESP32
+  return true;
+}
+
+void LoraRadioUnlock(void) {
+#ifdef ESP32
+  if (Lora->radio_mutex) {
+    xSemaphoreGiveRecursive(Lora->radio_mutex);
+  }
+#endif  // ESP32
+}
+
 bool LoraSend(uint8_t* data, uint32_t len, bool invert) {
+  LoraRadioLock(true);
   uint32_t lora_time = millis();         // Time is important for LoRaWan RX windows
   bool result = Lora->Send(data, len, invert);
+  LoraRadioUnlock();
   AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("LOR: Send (%u) '%*_H', Invert %d, Freq %3_f, BW %1_f, SF %d, TimeToSend %d ms"),
     lora_time, len, data, invert, &Lora->settings.frequency, &Lora->settings.bandwidth, Lora->settings.spreading_factor, TimePassedSince(lora_time));
   return result;
 }
 
 void LoraInput(void) {
-  if (!Lora->Available()) { return; }
+  if (!LoraRadioLock(false)) { return; } // Radio busy sending a LoRaWan downlink
+  if (!Lora->Available()) {
+    LoraRadioUnlock();
+    return;
+  }
 
   char data[TAS_LORA_MAX_PACKET_LENGTH] = { 0 };
   int packet_size = Lora->Receive(data);
+  LoraRadioUnlock();
   if (!packet_size) { return; }
   AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("LOR: Rcvd (%u) '%*_H', Freq %3_f, BW %1_f, SF %d, RSSI %1_f, SNR %1_f"),
     Lora->receive_time, packet_size, data, &Lora->settings.frequency, &Lora->settings.bandwidth, Lora->settings.spreading_factor, &Lora->rssi, &Lora->snr);
@@ -280,6 +304,9 @@ void LoraInit(void) {
 
     Lora = (Lora_t*)calloc(sizeof(Lora_t), 1);    // Need calloc to reset registers to 0/false
     if (nullptr == Lora) { return; }
+#ifdef ESP32
+    Lora->radio_mutex = xSemaphoreCreateRecursiveMutex();
+#endif  // ESP32
     LoraSettingsLoad(0);
 #ifdef USE_LORAWAN_BRIDGE
     LoraWanInit();
@@ -541,9 +568,9 @@ bool Xdrv73(uint32_t function) {
     switch (function) {
       case FUNC_LOOP:
       case FUNC_SLEEP_LOOP:
-#ifdef USE_LORAWAN_BRIDGE
-        LoRaWanSend();
-#endif  // USE_LORAWAN_BRIDGE
+#if defined(USE_LORAWAN_BRIDGE) && defined(ESP8266)
+        LoRaWanSend();                   // ESP32 sends directly from the RX1/RX2 ticker
+#endif  // USE_LORAWAN_BRIDGE && ESP8266
         LoraInput();
         break;
       case FUNC_RESET_SETTINGS:
