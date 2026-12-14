@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 ## [16.0.0.8]
 ### Added
 - Support for MCP41U83 10-bit digital potentiometer (#25397)
+- MQTT OTA FileUpload to minimal/saveboot if enabled with `#define USE_MQTT_FILE_MINIMAL`, disabled by default (#25399)
 
 ### Breaking Changed
 
@@ -17,6 +18,10 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - MiEL HVAC offer air direction only while i-See control is active (#25396)
 - ESP32 uninitialized relay GPIOs after restart (#25402)
+- LoRaWan bridge deaf radio after downlinks and rejected rejoin due to repeated JoinNonce (#25407)
+- CommandsReady() with USE_UFILESYS enabled (#25404)
+- Thermostat divide by zero in ramp-up gradient (#25409)
+- Ping result lost when a rule starts a ping from a Ping result (#25403)
 
 ### Removed
 
