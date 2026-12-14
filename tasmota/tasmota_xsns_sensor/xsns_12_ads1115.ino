@@ -50,6 +50,8 @@
 
 #define ADS1115_SINGLE_CHANNELS         (4)
 #define ADS1115_DIFFERENTIAL_CHANNELS   (2)
+#define ADS1115_SINGLE_CHANNEL_MODE     (0)
+#define ADS1115_DIFF_CHANNEL_MODE       (1)
 
 /*======================================================================
 POINTER REGISTER
@@ -123,6 +125,7 @@ uint8_t ads1115_addresses[] = { ADS1115_ADDRESS_ADDR_GND, ADS1115_ADDRESS_ADDR_V
 uint8_t ads1115_count = 0;
 uint16_t ads1115_range;
 uint8_t ads1115_channels;
+uint8_t ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
 uint8_t ads1115_cStateChannel = 0;
 
 struct ADS1115 {
@@ -144,7 +147,7 @@ void Ads1115StartComparator(uint32_t device, uint8_t channel, uint16_t mode) {
                     ADS1115_REG_CONFIG_DR_16SPS;
 
   // Set single-ended or differential input channel
-  if (ads1115_channels == ADS1115_SINGLE_CHANNELS) {
+  if (ads1115_channelMode == ADS1115_SINGLE_CHANNEL_MODE) {
     config |= (ADS1115_REG_CONFIG_MUX_SINGLE_0 + (0x1000 * channel));
   } else {
     config |= (ADS1115_REG_CONFIG_MUX_DIFF_0_1 + (0x3000 * channel));
@@ -157,45 +160,37 @@ void Ads1115StartComparator(uint32_t device, uint8_t channel, uint16_t mode) {
 void Ads1115ConversionCycle()
 {
   uint32_t i;
-  bool busy = false;
   
   // Read conversion result from last cycle.
   for (i = 0; i < ads1115_count; i++)
   {
-    // First check if previous conversion is already finished.
+    // First check if previous conversion is already finished. May be pending due to task jitter.
     uint16_t flag = I2cRead16(Ads1115[i].address, ADS1115_REG_POINTER_CONFIG, Ads1115[i].bus);
-    if ((flag & ADS1115_REG_CONFIG_OS_MASK) == ADS1115_REG_CONFIG_OS_NOTBUSY)
-    {
-      // If yes, copy the result to a internal variable.
-      uint16_t res = I2cRead16(Ads1115[i].address, ADS1115_REG_POINTER_CONVERT, Ads1115[i].bus);
-      Ads1115[i].values[ads1115_cStateChannel] = (int16_t)res;
-    }
-    else
+    if ((flag & ADS1115_REG_CONFIG_OS_MASK) == ADS1115_REG_CONFIG_OS_BUSY)
     {
       // If no, do nothing and wait for the next cycle.
-      busy = true;
-      break;
+      return;
     }
+    // If yes, copy the result to a internal variable.
+    uint16_t res = I2cRead16(Ads1115[i].address, ADS1115_REG_POINTER_CONVERT, Ads1115[i].bus);
+    Ads1115[i].values[ads1115_cStateChannel] = (int16_t)res;
   }
 
-  if (!busy)
+  // Switch to next channel.
+  ads1115_cStateChannel++;
+  if (ads1115_cStateChannel >= ads1115_channels)
   {
-    // Switch to next channel.
-    ads1115_cStateChannel++;
-    if (ads1115_cStateChannel >= ads1115_channels)
-    {
-      ads1115_cStateChannel = 0;
-    }
+    ads1115_cStateChannel = 0;
+  }
 
-    // Trigger conversion on next channel/device.
-    for (i = 0; i < ads1115_count; i++)
-    {
-      Ads1115StartComparator(i, ads1115_cStateChannel, ADS1115_REG_CONFIG_MODE_SINGLE | ADS1115_REG_CONFIG_OS_SINGLE);
-    }
+  // Trigger conversion on next channel/device.
+  for (i = 0; i < ads1115_count; i++)
+  {
+    Ads1115StartComparator(i, ads1115_cStateChannel, ADS1115_REG_CONFIG_MODE_SINGLE | ADS1115_REG_CONFIG_OS_SINGLE);
   }
 }
 
-int16_t Ads1115GetConversion(uint32_t device, uint8_t channel)
+inline int16_t Ads1115GetConversion(uint32_t device, uint8_t channel)
 {
   return (Ads1115[device].values[channel]);
 }
@@ -206,6 +201,7 @@ int16_t Ads1115GetConversion(uint32_t device, uint8_t channel)
 void Ads1115Detect(void) {
   // Set default mode and range
   ads1115_channels = ADS1115_SINGLE_CHANNELS;
+  ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
   ads1115_range = ADS1115_REG_CONFIG_PGA_1_024V;
   ads1115_cStateChannel = 0;
   for (uint32_t bus = 0; bus < MAX_I2C; bus++) {
@@ -318,27 +314,21 @@ bool ADS1115_Command(void) {
     switch (XdrvMailbox.data[0]) {
       case 'D':
         ads1115_channels = ADS1115_DIFFERENTIAL_CHANNELS;
+        ads1115_channelMode = ADS1115_DIFF_CHANNEL_MODE;
         break;
       case 'S':
         ads1115_channels = ADS1115_SINGLE_CHANNELS;
+        ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
     }
     uint32_t range_index = atoi((const char*)&XdrvMailbox.data[1]);    
     if ((range_index >= 0) && (range_index <= 5)) {
       ads1115_range = ads1115_ranges[range_index];
     }
   }
-  const char ds[2][13] = { "Differential", "Single ended" };
+  const char ds[2][13] = { "Single ended", "Differential" };
   const uint16_t r[6] = { 6144, 4096, 2048, 1024, 512, 256 };
-  if (ads1115_channels == ADS1115_DIFFERENTIAL_CHANNELS)
-  {
-    Response_P("{\"ADS1115\":{\"Settings\":\"%c%u\",\"Mode\":\"%s\",\"Range\":%u,\"Unit\":\"mV\"}}",
-      ds[0][0], ads1115_range>>9, ds[0], r[ads1115_range>>9]);
-  }
-  else
-  {
-    Response_P("{\"ADS1115\":{\"Settings\":\"%c%u\",\"Mode\":\"%s\",\"Range\":%u,\"Unit\":\"mV\"}}",
-      ds[1][0], ads1115_range>>9, ds[1], r[ads1115_range>>9]);
-  }
+  Response_P("{\"ADS1115\":{\"Settings\":\"%c%u\",\"Mode\":\"%s\",\"Range\":%u,\"Unit\":\"mV\"}}",
+    ds[ads1115_channelMode][0], ads1115_range>>9, ds[ads1115_channelMode], r[ads1115_range>>9]);
   return true;
 }
 
