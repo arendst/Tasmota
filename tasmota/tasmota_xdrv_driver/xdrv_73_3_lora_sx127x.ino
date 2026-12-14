@@ -72,6 +72,10 @@ bool LoraSx127xSend(uint8_t* data, uint32_t len, bool invert) {
   return true;
 }
 
+void LoraSx127xSleep(void) {
+  LoRa.sleep();
+}
+
 bool LoraSx127xConfig(bool full) {
   LoRa.setFrequency(Lora->settings.frequency * 1000 * 1000);
   LoRa.setSignalBandwidth(Lora->settings.bandwidth * 1000);
@@ -105,6 +109,7 @@ bool LoraSx127xInit(void) {
     LoraSx127xConfig(true);
     LoRa.onReceive(LoraSx127xOnReceive);
     LoRa.receive();
+    Lora->Sleep = LoraSx127xSleep;
     return true;
   }
   return false;
