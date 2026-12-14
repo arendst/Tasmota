@@ -3085,31 +3085,29 @@ void CmndBatteryPercent(void) {
 }
 
 void CmndVirtualRelay(void) {
-  int32_t count = __builtin_popcount(TasmotaGlobal.rel_virtual);
+  uint32_t count = __builtin_popcount(TasmotaGlobal.rel_virtual);
 
-  if (XdrvMailbox.payload >= 0) {
-    int32_t target = tmin(XdrvMailbox.payload, POWER_SIZE);
-    while ((count < target) && (TasmotaGlobal.devices_present < POWER_SIZE)) {
+  if (!count && XdrvMailbox.payload > 0) {
+    uint32_t target = tmin(XdrvMailbox.payload, POWER_SIZE - TasmotaGlobal.devices_present);
+    while (count < target) {
       bitSet(TasmotaGlobal.rel_virtual, TasmotaGlobal.devices_present);
       UpdateDevicesPresent(1);
       count++;
     }
-    while ((count > target) && TasmotaGlobal.devices_present) {
-      uint32_t index = TasmotaGlobal.devices_present - 1;
-      // Only remove virtual relays at the end of the device list
-      if (!bitRead(TasmotaGlobal.rel_virtual, index)) {
-        break;
-      }
-      // Do not remove active virtual relays
-      if (bitRead(TasmotaGlobal.power | TasmotaGlobal.blink_mask, index)) {
-        break;
-      }
-      bitClear(TasmotaGlobal.rel_virtual, index);
-      UpdateDevicesPresent(-1);
-      count--;
-    }
   }
-  ResponseCmndNumber(count);
+  Response_P(PSTR("{\"%s\":{\"Count\":%d"), XdrvMailbox.command, count);
+  if (count > 0) {
+    ResponseAppend_P(PSTR(",\"Power\":["));
+    bool first = true;
+    for (uint32_t i = 0; i < TasmotaGlobal.devices_present; i++) {
+      if (bitRead(TasmotaGlobal.rel_virtual, i)) {
+        ResponseAppend_P(PSTR("%s%d"), first ? "" : ",", i + 1);
+        first = false;
+      }
+    }
+    ResponseAppend_P(PSTR("]"));
+  }
+  ResponseJsonEndEnd();
 }
 
 #ifdef USE_I2C
