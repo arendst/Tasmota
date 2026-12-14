@@ -69,6 +69,8 @@ const char kMqttCommands[] PROGMEM = "|"  // No prefix
   D_CMND_FULLTOPIC "|" D_CMND_PREFIX "|" D_CMND_GROUPTOPIC "|" D_CMND_TOPIC "|" D_CMND_PUBLISH "|" D_CMND_MQTTLOG "|"
   D_CMND_BUTTONTOPIC "|" D_CMND_SWITCHTOPIC "|" D_CMND_BUTTONRETAIN "|" D_CMND_SWITCHRETAIN "|" D_CMND_POWERRETAIN "|"
   D_CMND_SENSORRETAIN "|" D_CMND_INFORETAIN "|" D_CMND_STATERETAIN "|" D_CMND_STATUSRETAIN
+#elif defined(USE_MQTT_FILE) && defined(USE_MQTT_FILE_MINIMAL)
+  D_CMND_FILEUPLOAD "|" D_CMND_FILEDOWNLOAD
 #endif  // FIRMWARE_MINIMAL
   ;
 
@@ -96,6 +98,8 @@ void (* const MqttCommand[])(void) PROGMEM = {
   &CmndFullTopic, &CmndPrefix, &CmndGroupTopic, &CmndTopic, &CmndPublish, &CmndMqttlog,
   &CmndButtonTopic, &CmndSwitchTopic, &CmndButtonRetain, &CmndSwitchRetain, &CmndPowerRetain,
   &CmndSensorRetain, &CmndInfoRetain, &CmndStateRetain, &CmndStatusRetain
+#elif defined(USE_MQTT_FILE) && defined(USE_MQTT_FILE_MINIMAL)
+  &CmndFileUpload, &CmndFileDownload
 #endif  // FIRMWARE_MINIMAL
   };
 
@@ -2541,7 +2545,11 @@ bool Xdrv02(uint32_t function)
 #endif  // not FIRMWARE_MINIMAL
 #endif  // USE_WEBSERVER
       case FUNC_COMMAND:
+#ifndef FIRMWARE_MINIMAL
         result = DecodeCommand(kMqttCommands, MqttCommand, kMqttSynonyms);
+#else
+        result = DecodeCommand(kMqttCommands, MqttCommand);  // The SetOption synonym names are not in the minimal table
+#endif  // FIRMWARE_MINIMAL
         break;
       case FUNC_PRE_INIT:
         MqttInit();
