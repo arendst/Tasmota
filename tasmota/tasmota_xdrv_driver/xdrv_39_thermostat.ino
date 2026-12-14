@@ -882,7 +882,9 @@ void ThermostatWorkAutomaticRampUp(uint8_t ctr_output)
         Thermostat[ctr_output].time_rampup_deadtime = Thermostat[ctr_output].time_output_delay;
       }
       // Calculate absolute gradient since start of ramp-up (considering deadtime) in thousandths of º/hour
-      Thermostat[ctr_output].temp_rampup_meas_gradient = (int32_t)((360000 * (int32_t)temp_delta_rampup) / (int32_t)time_in_rampup);
+      if (time_in_rampup > 0) { // ramp-up started in this very second gives no rate: keep the last gradient
+        Thermostat[ctr_output].temp_rampup_meas_gradient = (int32_t)((360000 * (int32_t)temp_delta_rampup) / (int32_t)time_in_rampup);
+      }
       Thermostat[ctr_output].time_rampup_nextcycle = TasmotaGlobal.uptime + ((uint32_t)Thermostat[ctr_output].time_rampup_cycle * 60);
       // Set auxiliary variables
       Thermostat[ctr_output].temp_rampup_cycle = Thermostat[ctr_output].temp_measured;
