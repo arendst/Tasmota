@@ -31,6 +31,7 @@ Note: the `minimal` variant is not listed as it shouldn't be used outside of the
 | USE_TIMERS                | x     | x / x | x     | x     | x     | x     |
 | USE_TIMERS_WEB            | x     | x / x | x     | x     | x     | x     |
 | USE_SUNRISE               | x     | x / x | x     | x     | x     | x     |
+| USE_LOCATION              | x     | x / x | x     | x     | x     | x     |
 | USE_RULES                 | x     | x / x | x     | x     | x     | x     |
 | USE_SCRIPT                | -     | - / - | -     | -     | -     | -     |
 | USE_HOTPLUG               | -     | - / - | -     | -     | -     | -     |
@@ -204,6 +205,7 @@ Note: the `minimal` variant is not listed as it shouldn't be used outside of the
 | USE_HM330X                | -     | - / - | -     | -     | -     | -     |
 | USE_HDC2010               | -     | - / - | -     | -     | -     | -     |
 | USE_DS3502                | -     | - / - | -     | -     | -     | -     |
+| USE_MCP41U83              | -     | - / - | -     | -     | -     | -     |
 | USE_HYT                   | -     | - / - | -     | -     | -     | -     |
 | USE_LUXV30B               | -     | - / - | -     | -     | -     | -     |
 | USE_HMC5883L              | -     | - / - | -     | -     | -     | -     |

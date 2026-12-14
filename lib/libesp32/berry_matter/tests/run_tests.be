@@ -51,6 +51,7 @@ class TestTasmota
   def wifi() return self.wifi_info end
   def rtc_utc() return self.utc_time end
   def rtc(mode) return self.local_time end
+  def rtc_utc_ms(b) var v = int64(self.local_time) * int64(1000) if b == nil return v end b.clear() b.add(v.low32(), 4) b.add(v.high32(), 4) return b end
   def millis() return self.now end
   def time_reached(deadline) return self.now >= deadline end
   def loglevel(level) return false end
@@ -182,6 +183,13 @@ def has_device_type(value, device_type)
   return false
 end
 
+def device_type_revision(value, device_type)
+  for item : value.val
+    if item.findsubval(0) == device_type return item.findsubval(1) end
+  end
+  return nil
+end
+
 class TestMessage
   var exchange_id, session
   def init(exchange_id, session)
@@ -206,9 +214,10 @@ class TestGarageEvents
 end
 
 class TestGarageDevice
-  var tick, events
+  var tick, events, disable_bridge_mode
   def init()
     self.tick = 1
+    self.disable_bridge_mode = false
     self.events = TestGarageEvents()
   end
   def attribute_updated(endpoint, cluster, attribute, fabric_specific) end
@@ -288,6 +297,10 @@ ctx.attribute = 0x0015
 assert(root.read_attribute(session, ctx, TLV.Matter_TLV_item()).val == 0x01060100)
 ctx.attribute = 0x0018
 assert(root.read_attribute(session, ctx, TLV.Matter_TLV_item()).val == 1)
+# ClusterRevision values follow the Matter 1.6.1 data model.
+ctx.attribute = 0xFFFD
+assert(root.read_attribute(session, ctx, TLV.Matter_TLV_item()).val == 6)   # Basic Information
+assert(root.read_attribute(session, matter.Path(0, 0x003F, 0xFFFD), TLV.Matter_TLV_item()).val == 4)  # Group Key Management
 assert(matter.StatusResponseMessage().InteractionModelRevision == 13)
 
 # Descriptor composition is coherent in both global topology modes.
@@ -303,6 +316,9 @@ assert(tlv_values(bridge_aggregator.read_attribute(session, matter.Path(1, 0x001
 assert(bridge_app_2.contains_cluster(0x0039))
 assert(has_device_type(bridge_app_2.read_attribute(session, matter.Path(2, 0x001D, 0), TLV.Matter_TLV_item()), 0x0013))
 assert(tlv_values(bridge_app_2.read_attribute(session, matter.Path(2, 0x001D, 1), TLV.Matter_TLV_item())).find(0x0039) != nil)
+assert(bridge_app_2.read_attribute(session, matter.Path(2, 0x0039, 0xFFFD), TLV.Matter_TLV_item()).val == 6)   # Bridged Device Basic Information
+assert(device_type_revision(bridge_app_2.read_attribute(session, matter.Path(2, 0x001D, 0), TLV.Matter_TLV_item()), 0x0013) == 3)  # Bridged Node
+assert(device_type_revision(bridge_aggregator.read_attribute(session, matter.Path(1, 0x001D, 0), TLV.Matter_TLV_item()), 0x000E) == 2)  # Aggregator
 
 var native_device = TestTopologyDevice(true)
 var native_root = TestRoot()
@@ -349,7 +365,7 @@ ctx.attribute = 0x0003
 assert(root.read_attribute(session, ctx, TLV.Matter_TLV_item()).val == 6)
 ctx.attribute = 0x0004
 var rssi = root.read_attribute(session, ctx, TLV.Matter_TLV_item())
-assert(rssi.typ == 0x00 && rssi.val == -61)
+assert(rssi.val == -61)            # stored as I4 by convention; next line checks the encoded I1
 assert(rssi.tlv2raw() == bytes("00C3"))
 tasmota.wifi_info['security'] = 'wpa3-enterprise'      # unknown mode maps to Unspecified
 tasmota.wifi_info['phy'] = ''                          # unknown PHY is null
@@ -938,6 +954,489 @@ def test_generic_switch()
   print("  MtrUpdate virtual button routing and response: OK")
 end
 test_generic_switch()
+
+def test_doorbell()
+  # Doorbell is a reduced Switch cluster contract: MS+MSR only (InitialPress
+  # and ShortRelease), no multi-press. Mirrors test_generic_switch's harness.
+  class TestDoorbellEvents
+    var published
+    def init() self.published = [] end
+    def publish_event(endpoint, cluster, event_id, urgent, priority, data0, data1, data2)
+      self.published.push({"endpoint": endpoint, "cluster": cluster, "event": event_id})
+    end
+  end
+
+  class TestDoorbellSessions
+    var fabrics
+    def init(fabrics) self.fabrics = fabrics end
+    def active_fabrics() return self.fabrics end
+  end
+
+  class TestDoorbellDevice : matter.Device
+    var updates
+    def init()
+      self.plugins = []
+      self.events = TestDoorbellEvents()
+      self.updates = []
+    end
+    def attribute_updated(endpoint, cluster, attribute, fabric_specific)
+      self.updates.push([endpoint, cluster, attribute])
+    end
+  end
+
+  var doorbell_device = TestDoorbellDevice()
+  var doorbell = matter.Plugin_Sensor_Doorbell_Btn(doorbell_device, 40, {"button": 1})
+  doorbell_device.plugins = [doorbell]
+
+  var ctx = matter.Path(40, 0x003B, 0x0000)
+  assert(doorbell.read_attribute(nil, ctx, TLV.Matter_TLV_item()).val == 2, "NumberOfPositions must be 2")
+  ctx.attribute = 0x0001
+  assert(doorbell.read_attribute(nil, ctx, TLV.Matter_TLV_item()).val == 0, "new Doorbell CurrentPosition must start released")
+
+  ctx.attribute = 0xFFFC
+  assert(doorbell.read_attribute(nil, ctx, TLV.Matter_TLV_item()).val == 0x06, "FeatureMap must be MS+MSR since ShortRelease is emitted")
+
+  ctx.attribute = 0xFFFA
+  var advertised = []
+  for event : doorbell.read_attribute(nil, ctx, TLV.Matter_TLV_item()).val
+    advertised.push(event.val)
+  end
+  assert(size(advertised) == 2 && advertised.find(1) != nil && advertised.find(3) != nil,
+         "EventList must contain only InitialPress and ShortRelease")
+
+  # Wrong button index is ignored entirely.
+  doorbell_device.button_handler(9, 1, 1, 0)
+  assert(size(doorbell_device.events.published) == 0 && size(doorbell_device.updates) == 0)
+
+  # Press then release emits InitialPress then ShortRelease and tracks position.
+  doorbell_device.button_handler(1, 1, 1, 0)
+  assert(doorbell.shadow_position == 1)
+  assert(size(doorbell_device.events.published) == 1 && doorbell_device.events.published[0]["event"] == 1)
+  doorbell_device.button_handler(1, 1, 0, 0)
+  assert(doorbell.shadow_position == 0)
+  assert(size(doorbell_device.events.published) == 2 && doorbell_device.events.published[1]["event"] == 3)
+
+  # Multi-press status (mode 2) is not declared for this device type: no event, no position change.
+  doorbell_device.events.published.clear()
+  doorbell_device.button_handler(1, 2, 0, 2)
+  assert(size(doorbell_device.events.published) == 0)
+  assert(doorbell.shadow_position == 0)
+  assert(json.load(doorbell.state_json())["Switch"] == 0)
+  print("  local Doorbell initialization, routing and metadata: OK")
+
+  # Binding (0x001E): fabric-scoped list[TargetStruct] stored per fabric.
+  var fabric2 = matter.Fabric(store)
+  fabric2.set_fabric_index(2)
+  var session2 = TestSession(fabric2)
+  doorbell_device.sessions = TestDoorbellSessions([fabric, fabric2])
+
+  def bind_target(node, group, endpoint, cluster)
+    var entry = TLV.Matter_TLV_struct()
+    entry.add_TLV(1, 0x07, node)
+    entry.add_TLV(2, 0x06, group)
+    entry.add_TLV(3, 0x06, endpoint)
+    entry.add_TLV(4, 0x06, cluster)
+    return TLV.parse(entry.tlv2raw())             # decode as received from the wire
+  end
+  var xid = 50
+  # Single-message write: whole list (list_index_present=false), append
+  # (ListIndex=null) or replace/delete at an index. Returns [result, status].
+  def bind_write(sess, entries, index_present, index)
+    var wctx = matter.Path(40, 0x001E, 0x0000)
+    var msg = TestMessage(xid, sess)
+    xid += 1
+    doorbell.begin_write_request(msg)
+    wctx.list_index_present = bool(index_present)
+    wctx.list_index_is_null = bool(index_present) && index == nil
+    wctx.list_index = index
+    wctx.list_write_final = true
+    var data = entries
+    if index_present
+      wctx.write_tlv = entries
+      data = (entries != nil) ? entries.val : nil
+    end
+    var res = doorbell.write_attribute(sess, wctx, data)
+    doorbell.end_write_request(msg, false)
+    return [res, wctx.status]
+  end
+  def bind_read(sess, filtered)
+    var rctx = matter.Path(40, 0x001E, 0x0000)
+    rctx.fabric_filtered = filtered
+    return TLV.parse(doorbell.read_attribute(sess, rctx, TLV.Matter_TLV_item()).tlv2raw())
+  end
+
+  assert(size(bind_read(session, true).val) == 0)
+
+  # Unicast entry, then group entry appended via ListIndex=null.
+  assert(bind_write(session, [bind_target(1234, nil, 1, 0x0556)])[0])
+  assert(size(fabric.get_bindings(40)) == 1)
+  assert(fabric.get_bindings(40)[0]['node'] == int64(1234))
+  assert(bind_write(session, bind_target(nil, 5, nil, 0x0556), true, nil)[0])
+  assert(size(fabric.get_bindings(40)) == 2)
+
+  # A second fabric has its own list: replacing it leaves fabric 1 intact.
+  assert(bind_write(session2, [bind_target(2222, nil, 1, 0x0556)])[0])
+  assert(size(fabric.get_bindings(40)) == 2 && size(fabric2.get_bindings(40)) == 1)
+  var filtered2 = bind_read(session2, true).val
+  assert(size(filtered2) == 1 && filtered2[0].findsubval(1) == int64(2222) && filtered2[0].findsubval(0xFE) == 2,
+         "fabric-filtered read returns only the accessing fabric")
+  assert(size(bind_read(session2, false).val) == 3, "unfiltered read returns all fabrics")
+  # Index 0 of fabric 2 is fabric 2's own entry.
+  assert(bind_write(session2, TLV.Matter_TLV_item().set(0x14, nil), true, 0)[0])
+  assert(size(fabric.get_bindings(40)) == 2 && size(fabric2.get_bindings(40)) == 0)
+
+  # TargetStruct conformance: {Group,[Cluster]} or {Node,Endpoint,[Cluster]}.
+  for bad : [bind_target(1, 1, nil, nil), bind_target(1, nil, nil, nil),
+             bind_target(nil, 5, 1, nil), bind_target(nil, 0, nil, nil),
+             bind_target(nil, nil, 1, nil)]
+    var r = bind_write(session, [bad])
+    assert(!r[0] && r[1] == 0x87, "invalid TargetStruct must be rejected")
+  end
+  assert(size(fabric.get_bindings(40)) == 2)
+
+  # A client FabricIndex is ignored: the accessing fabric owns the entry.
+  var foreign = bind_target(4444, nil, 2, nil)
+  foreign.add_TLV(0xFE, 0x06, 7)
+  assert(bind_write(session, foreign, true, nil)[0])
+  var filtered1 = bind_read(session, true).val
+  assert(size(filtered1) == 3 && filtered1[2].findsubval(0xFE) == 1)
+
+  # PASE (no fabric) cannot write fabric-scoped data.
+  var no_fabric = bind_write(TestSession(nil), [bind_target(1, nil, 1, nil)])
+  assert(!no_fabric[0] && no_fabric[1] == 0x7E)
+
+  # Capacity: RESOURCE_EXHAUSTED for a whole list or an append past the cap.
+  var many = []
+  for i : 1..doorbell.MAX_BINDINGS + 1   many.push(bind_target(i, nil, 1, nil)) end
+  var too_many = bind_write(session, many)
+  assert(!too_many[0] && too_many[1] == 0x89)
+  many.pop()
+  assert(bind_write(session, many)[0])
+  var full = bind_write(session, bind_target(99, nil, 1, nil), true, nil)
+  assert(!full[0] && full[1] == 0x89)
+  assert(size(fabric.get_bindings(40)) == doorbell.MAX_BINDINGS)
+
+  # A malformed chunk aborts a chunked transaction: the staged empty list
+  # of the first message is not committed.
+  var cmsg = TestMessage(90, session)
+  var cctx = matter.Path(40, 0x001E, 0x0000)
+  doorbell.begin_write_request(cmsg)
+  cctx.list_index_present = false
+  cctx.list_write_final = false
+  assert(doorbell.write_attribute(session, cctx, []))
+  doorbell.end_write_request(cmsg, true)
+  doorbell.begin_write_request(cmsg)
+  cctx = matter.Path(40, 0x001E, 0x0000)
+  cctx.list_index_present = true
+  cctx.list_index_is_null = true
+  cctx.list_write_final = true
+  cctx.write_tlv = TLV.Matter_TLV_item().set(0x06, 5)
+  assert(!doorbell.write_attribute(session, cctx, 5) && cctx.status == 0x8D)
+  doorbell.end_write_request(cmsg, false)
+  assert(size(fabric.get_bindings(40)) == doorbell.MAX_BINDINGS)
+
+  # 64-bit node ids, including one with the high bit set, survive fabric
+  # persistence and are encoded on 8 bytes.
+  var big_node = int64.fromu32(0x55667788, 0x11223344)
+  var high_node = int64.fromu32(0x00000001, 0xFFFFFFF0)
+  assert(bind_write(session, [bind_target(big_node, nil, 1, 0x0556), bind_target(high_node, nil, 2, nil)])[0])
+  # Same encoding as Fabric.writejson() for the `bindings` member (the test
+  # Fabric subclass hides parent members from introspection-based tojson()).
+  var persisted = json.load('{"fabric_index":1,"bindings":' + json.dump(fabric.bindings) + '}')
+  var restored = matter.Fabric.fromjson(store, persisted)
+  assert(restored.get_bindings(40)[0]['node'] == big_node)
+  assert(restored.get_bindings(40)[1]['node'] == high_node)
+  var big_raw = bind_read(session, true).val[0].findsub(1)
+  assert(big_raw.typ == 0x07 && big_raw.val == big_node)
+
+  # Removing or retyping the endpoint drops its bindings in every fabric.
+  assert(bind_write(session2, [bind_target(2222, nil, 1, nil)])[0])
+  doorbell_device.prune_bindings()
+  assert(size(fabric.get_bindings(40)) == 2 && size(fabric2.get_bindings(40)) == 1)
+  doorbell_device.plugins = []
+  doorbell_device.prune_bindings()
+  assert(size(fabric.get_bindings(40)) == 0 && size(fabric2.get_bindings(40)) == 0)
+  doorbell_device.plugins = [doorbell]
+  print("  Doorbell Binding fabric scoping, validation and persistence: OK")
+end
+test_doorbell()
+
+# Air Quality concentration clusters: MeasurementUnit is UGM3 (4) for PM1, PM2.5
+# and PM10, PPB (1) for TVOC, PPM (0) for CO2 and NO2. MeasurementMedium is Air (0).
+def test_air_quality_units()
+  class TestAirDevice : matter.Device
+    def init() self.plugins = [] end
+    def attribute_updated(endpoint, cluster, attribute, fabric_specific) end
+    def add_read_sensors_schedule(update_time) end
+  end
+  var dev = TestAirDevice()
+  def read(plugin, cluster, attribute)
+    return plugin.read_attribute(nil, matter.Path(plugin.endpoint, cluster, attribute), TLV.Matter_TLV_item()).val
+  end
+  var config = {"co2": "S#CarbonDioxide", "pm1": "S#PM1", "pm2_5": "S#PM2.5", "pm10": "S#PM10",
+                "tvoc": "S#TVOC", "no2": "S#NO2"}
+  var units = {0x040D: 0, 0x042C: 4, 0x042A: 4, 0x042D: 4, 0x042E: 1, 0x0413: 0}
+  # The HTTP bridge variant inherits read_attribute() unchanged and needs a network stack, not tested here
+  for cls : [matter.Plugin_Sensor_Air_Quality, matter.Plugin_Virt_Sensor_Air_Quality]
+    var p = cls(dev, 7, config)
+    for cluster : units.keys()
+      assert(p.get_clusters().contains(cluster))
+      assert(read(p, cluster, 0x0008) == units[cluster], format("cluster 0x%04X MeasurementUnit", cluster))
+      assert(read(p, cluster, 0x0009) == 0)
+    end
+  end
+  print("  Air Quality MeasurementUnit (UGM3 for PM, PPB for TVOC, PPM otherwise): OK")
+end
+test_air_quality_units()
+
+# MRP: a reliable message is sent at most MRP_MAX_TRANSMISSIONS (5) times, then dropped.
+# Waits follow 300 ms x 1.6^max(0, sendCount - 1) x (1 + jitter 0..25%).
+def test_mrp_transmissions()
+  class TestUDPSocket
+    var sent
+    def init() self.sent = [] end
+    def send(addr, port, raw) self.sent.push(tasmota.millis()) return true end
+  end
+  class TestUDPMsg
+    var raw, remote_ip, remote_port, x_flag_r, message_counter, exchange_id, local_session_id
+  end
+  class TestUDPAck
+    var ack_message_counter, exchange_id
+  end
+  def new_msg(counter)
+    var m = TestUDPMsg()
+    m.raw = bytes("0102") m.remote_ip = "192.0.2.1" m.remote_port = 5540
+    m.x_flag_r = true m.message_counter = counter m.exchange_id = 7 m.local_session_id = 1
+    return m
+  end
+  tasmota.now = 0
+  var server = matter.UDPServer(nil)
+  var sock = TestUDPSocket()
+  server.udp_socket = sock
+  # Unacknowledged: 5 transmissions in total, then removed
+  server.send_UDP(new_msg(100))
+  while tasmota.now < 20000
+    tasmota.now += 1
+    server._resend_packets()
+  end
+  assert(size(sock.sent) == 5, "MRP must send 5 times, sent " + str(size(sock.sent)))
+  assert(size(server.packets_sent) == 0, "unacked packet must be dropped")
+  var factors = [1.0, 1.0, 1.6, 2.56]
+  for i : 0..3
+    var wait = sock.sent[i + 1] - sock.sent[i]
+    var low = int(300 * factors[i])
+    assert(wait >= low && wait <= int(low * 1.25) + 1, format("MRP wait %i = %i ms", i, wait))
+  end
+  # Acknowledged after the second transmission: no further sends
+  sock.sent.clear()
+  tasmota.now = 0
+  server.send_UDP(new_msg(101))
+  while size(sock.sent) < 2
+    tasmota.now += 1
+    server._resend_packets()
+  end
+  var ack = TestUDPAck()
+  ack.ack_message_counter = 101 ack.exchange_id = 7
+  server.received_ack(ack)
+  while tasmota.now < 20000
+    tasmota.now += 1
+    server._resend_packets()
+  end
+  assert(size(sock.sent) == 2 && size(server.packets_sent) == 0)
+  tasmota.now = 0
+  print("  MRP retransmissions (5 transmissions, backoff): OK")
+end
+test_mrp_transmissions()
+
+# Boolean State StateChange event (0x0045/0x00): mandatory for Rain Sensor and
+# Water Leak Detector (CHGEVENT feature), optional and enabled for Contact Sensor.
+# Occupancy shares the base class but not Boolean State: no event.
+def test_boolean_state_events()
+  class TestBoolEvents
+    var published
+    def init() self.published = [] end
+    def publish_event(endpoint, cluster, event_id, urgent, priority, data0, data1, data2)
+      self.published.push({
+        "endpoint": endpoint, "cluster": cluster, "event": event_id,
+        "urgent": urgent, "priority": priority,
+        "data0": data0 ? data0.val : nil, "type0": data0 ? data0.typ : nil,
+        "data1": data1, "data2": data2
+      })
+    end
+  end
+  class TestBoolDevice : matter.Device
+    var updates
+    def init()
+      self.plugins = []
+      self.events = TestBoolEvents()
+      self.updates = []
+    end
+    def attribute_updated(endpoint, cluster, attribute, fabric_specific)
+      self.updates.push([endpoint, cluster, attribute])
+    end
+  end
+  class TestBoolTasmota : TestTasmota
+    var switch_state
+    def cmd(command, mute)
+      if command == "Status 10"
+        return {"StatusSNS": {"Switch1": self.switch_state}}
+      end
+      return nil
+    end
+  end
+
+  var bool_tasmota = TestBoolTasmota()
+  bool_tasmota.switch_state = "OFF"
+  tasmota = bool_tasmota
+  var dev = TestBoolDevice()
+  var ev = dev.events.published
+
+  def read(plugin, cluster, attribute)
+    return plugin.read_attribute(nil, matter.Path(plugin.endpoint, cluster, attribute), TLV.Matter_TLV_item())
+  end
+  def check_event(e, endpoint, value)
+    assert(e["endpoint"] == endpoint && e["cluster"] == 0x0045 && e["event"] == 0x00)
+    assert(e["urgent"] == true && e["priority"] == 1)
+    assert(e["type0"] == 0x08 && e["data0"] == value)
+    assert(e["data1"] == nil && e["data2"] == nil)
+  end
+
+  for cls : [matter.Plugin_Sensor_Rain, matter.Plugin_Sensor_Waterleak, matter.Plugin_Sensor_Contact]
+    ev.clear()
+    dev.updates.clear()
+    bool_tasmota.switch_state = "OFF"
+    var p = cls(dev, 3, {"switch": 1})
+    # Physical sensor: no change, no event; each transition one event with the new value
+    p.update_shadow()
+    assert(size(ev) == 0 && size(dev.updates) == 0)
+    bool_tasmota.switch_state = "ON"
+    p.update_shadow()
+    assert(size(ev) == 1)
+    check_event(ev[0], 3, true)
+    assert(size(dev.updates) == 1 && dev.updates[0] == [3, 0x0045, 0x0000])
+    p.update_shadow()
+    assert(size(ev) == 1)
+    bool_tasmota.switch_state = "OFF"
+    p.update_shadow()
+    assert(size(ev) == 2)
+    check_event(ev[1], 3, false)
+    # Bridge path (Status 10 payload): same rule
+    p.parse_status({"Switch1": "ON"}, 10)
+    p.parse_status({"Switch1": "ON"}, 10)
+    assert(size(ev) == 3)
+    check_event(ev[2], 3, true)
+    # Metadata: CHGEVENT feature, StateChange in EventList, cluster rev 3, device rev 2
+    assert(read(p, 0x0045, 0xFFFC).val == 0x01)
+    assert(tlv_values(read(p, 0x0045, 0xFFFA)) == [0x00])
+    assert(read(p, 0x0045, 0xFFFD).val == 3)
+    assert(read(p, 0x0045, 0x0000).val == true)
+    var dev_type = (cls == matter.Plugin_Sensor_Rain) ? 0x0044 : (cls == matter.Plugin_Sensor_Waterleak) ? 0x0043 : 0x0015
+    assert(size(p.TYPES) == 1 && p.TYPES[dev_type] == 2)
+  end
+
+  # Virtual sensors: event only when the value changes
+  for cls : [matter.Plugin_Virt_Sensor_Rain, matter.Plugin_Virt_Sensor_Waterleak, matter.Plugin_Virt_Sensor_Contact]
+    ev.clear()
+    dev.updates.clear()
+    var p = cls(dev, 4, {})
+    var payload = {}
+    payload[p.JSON_NAME] = false
+    p.update_virtual(payload)
+    assert(size(ev) == 0 && size(dev.updates) == 0)
+    payload[p.JSON_NAME] = true
+    p.update_virtual(payload)
+    p.update_virtual(payload)
+    p.update_virtual({})
+    assert(size(ev) == 1 && size(dev.updates) == 1)
+    check_event(ev[0], 4, true)
+  end
+
+  # Occupancy: reports 0x0406 only, never a Boolean State event
+  ev.clear()
+  dev.updates.clear()
+  bool_tasmota.switch_state = "OFF"
+  var occupancy = matter.Plugin_Sensor_Occupancy(dev, 5, {"switch": 1})
+  bool_tasmota.switch_state = "ON"
+  occupancy.update_shadow()
+  assert(size(ev) == 0)
+  assert(size(dev.updates) == 1 && dev.updates[0] == [5, 0x0406, 0x0000])
+  assert(read(occupancy, 0x0406, 0x0000).val == true)
+  assert(read(occupancy, 0x0406, 0xFFFC).val == 0)
+  assert(size(tlv_values(read(occupancy, 0x0406, 0xFFFA))) == 0)
+
+  tasmota = test_tasmota
+  print("  Boolean State StateChange events (Rain, Waterleak, Contact, Occupancy): OK")
+end
+test_boolean_state_events()
+
+# Fan Control (0x0202): the Auto feature is not supported, so FeatureMap does not
+# declare AUT, FanModeSequence has no Auto value and a write of FanMode Auto is rejected.
+# Deprecated On and Smart still set High.
+def test_fan_no_auto()
+  class TestFanDevice : matter.Device
+    var updates
+    def init() self.plugins = [] self.updates = [] end
+    def attribute_updated(endpoint, cluster, attribute, fabric_specific)
+      self.updates.push([endpoint, cluster, attribute])
+    end
+  end
+  class TestFanTasmota : TestTasmota
+    # Tasmota changeUIntScale()
+    def scale_uint(num, from_min, from_max, to_min, to_max)
+      if num > from_max  num = from_max  end
+      if num < from_min  num = from_min  end
+      if num == from_min  return to_min  end
+      if num == from_max  return to_max  end
+      var result
+      if to_max - to_min > from_max - from_min
+        result = (((num - from_min) * (to_max - to_min) * 2) / (from_max - from_min) + 1) / 2 + to_min
+      else
+        result = (((num - from_min) * 2 + 1) * (to_max - to_min + 1)) / ((from_max - from_min + 1) * 2) + to_min
+      end
+      return result > to_max ? to_max : result
+    end
+  end
+  tasmota = TestFanTasmota()
+  var published = []
+  var saved_publish = matter.publish_command
+  matter.publish_command = def (prefix, endpoint, name, payload) published.push(payload) end
+  var dev = TestFanDevice()
+  def read(plugin, attribute)
+    return plugin.read_attribute(nil, matter.Path(plugin.endpoint, 0x0202, attribute), TLV.Matter_TLV_item()).val
+  end
+  def write(plugin, value)
+    var ctx = matter.Path(plugin.endpoint, 0x0202, 0x0000)
+    var res = plugin.write_attribute(nil, ctx, value)
+    return [res, ctx.status]
+  end
+  for cls : [matter.Plugin_Fan, matter.Plugin_Virt_Fan]
+    var fan = cls(dev, 6, {})
+    published.clear()
+    assert(read(fan, 0xFFFC) == 0, "Fan Control FeatureMap must not declare AUT")
+    assert(read(fan, 0x0001) == 0, "FanModeSequence must be Off/Low/Med/High")
+    # Supported modes
+    assert(write(fan, 1)[0] == true && read(fan, 0x0000) == 1 && read(fan, 0x0002) == 33)
+    assert(write(fan, 2)[0] == true && read(fan, 0x0000) == 2 && read(fan, 0x0002) == 67)
+    assert(write(fan, 0)[0] == true && read(fan, 0x0000) == 0 && read(fan, 0x0002) == 0)
+    # Deprecated On (4) and Smart (6) set High
+    assert(write(fan, 4)[0] == true && read(fan, 0x0000) == 3 && read(fan, 0x0002) == 100)
+    assert(write(fan, 1)[0] == true)
+    assert(write(fan, 6)[0] == true && read(fan, 0x0000) == 3 && read(fan, 0x0002) == 100)
+    # Auto (5) and out-of-range values: CONSTRAINT_ERROR, state unchanged, nothing published
+    assert(write(fan, 1)[0] == true)
+    var n = size(published)
+    for bad : [5, 7, 255, -1, "1"]
+      var r = write(fan, bad)
+      assert(r[0] == false && r[1] == 0x87, "FanMode " + str(bad) + " must be rejected")
+    end
+    assert(read(fan, 0x0000) == 1 && read(fan, 0x0002) == 33)
+    assert(size(published) == n)
+  end
+  matter.publish_command = saved_publish
+  tasmota = test_tasmota
+  print("  Fan Control without Auto (FeatureMap, FanModeSequence, FanMode writes): OK")
+end
+test_fan_no_auto()
 
 # ConfigurationVersion changes with endpoint composition and is persisted.
 var config_device = TestConfigurationDevice()

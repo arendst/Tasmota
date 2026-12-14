@@ -78,9 +78,6 @@
 
 import matter
 
-# Matter modules for extensibility
-# template but not actually used
-
 #@ solidify:Matter_Plugin,weak
 
 class Matter_Plugin
@@ -118,7 +115,7 @@ class Matter_Plugin
     0x0102: 1 + 4,                          # Window Covering: Lift (bit 0) + PA_LF (bit 2)
     0x0104: 0x01,                           # Closure Control: Positioning (bit 0)
     0x0201: 0x23,                           # Thermostat: HEAT + COOL + AUTO
-    0x0202: 2,                              # Fan Control: Auto (bit 1)
+    # 0x0202: Fan Control: no optional features (Auto is not supported), default `0`
   }
   # `CLUSTER_REVISIONS` contains revision numbers for each cluster, or `1` if not present
   static var CLUSTER_REVISIONS = {
@@ -132,7 +129,7 @@ class Matter_Plugin
     # full 1.6.1 cluster table; the compact spec includes AUX/AuxiliaryACL but
     # does not include cluster revision metadata.
     0x001F: 2,
-    0x0028: 4,                              # Basic Information - Matter 1.6.1
+    0x0028: 6,                              # Basic Information - Matter 1.6.1 (extended CapabilityMinima, ConfigurationVersion)
     # 0x002A: 1,                            # OTA Software Update Requestor - Initial Release
     # 0x002B: 1,                            # Localization Configuration - Initial Release
     # 0x002C: 1,                            # Time Format Localization - Initial Release
@@ -143,14 +140,15 @@ class Matter_Plugin
     # 0x0033: 1,                            # General Diagnostics - Initial Release
     # 0x0034: 1,                            # Software Diagnostics - Initial Release
     0x0038: 2,                              # Time Synchronization
+    0x0039: 6,                              # Bridged Device Basic Information - Matter 1.6.1 (UniqueID mandatory since v4)
     # 0x003B: 1,                            # Switch - Initial Release
     # 0x003C: 1,                            # Administrator Commissioning - Initial Release
     # 0x003E: 1,                            # Node Operational Credentials - Initial Release
-    0x003F: 4,                              # Group Key Management - Matter 1.6.1 (removed GroupKeyMulticastPolicy field in v4)
+    0x003F: 4,                              # Group Key Management - Matter 1.6.1 ("C" quality on GroupKeyMap in v4)
     # 0x0040: 1,                            # Fixed Label - Initial Release
     # 0x0041: 1,                            # User Label - Initial Release
     # 0x0042: 1,                            # Boolean State - Initial Release
-    0x0045: 1,                              # Boolean State - Initial Release
+    0x0045: 3,                              # Boolean State - Matter 1.6.1 (ChangeEvent feature)
     0x0046: 3,                              # ICD Management Cluster revision 3 (Matter 1.4.1)
     # 0x005B: 1,                            # Air Quality - Initial Release
     # 0x005C: 1,                            # Smoke CO Alarm - Initial Release
@@ -239,7 +237,7 @@ class Matter_Plugin
   # Stub for updating shadow values (local copies of what we published to the Matter gateway)
   #
   # This method should collect the data from the local or remote device
-  # and call `parse_status(<data>)` when data is available.
+  # and call `parse_status(<data>, <index>)` when data is available.
   #
   # TO BE OVERRIDDEN
   # This call is synnchronous and blocking.
@@ -307,10 +305,10 @@ matter_device.events.dump()
 # EVENT_CRITICAL=2
 
   #############################################################
-  # consolidate_clusters
+  # get_clusters
   #
-  # Build a consolidated map of all the `CLUSTERS` static vars
-  # from the inheritance hierarchy
+  # Return this class's CLUSTERS map.
+  # Subclasses merge their parents with matter.consolidate_clusters().
   def get_clusters()
     return self.CLUSTERS
     # def real_super(o) return super(o) end   # enclose `super()` in a static function to disable special behavior for super in instances
@@ -365,7 +363,7 @@ matter_device.events.dump()
   end
 
   #############################################################
-  # Which endpoints does it handle (list of numbers)
+  # Endpoint number of this plugin (int)
   def get_endpoint()
     return self.endpoint
   end
@@ -463,7 +461,7 @@ matter_device.events.dump()
         acli.add_TLV(nil, 0x06 #-TLV.U4-#, attr_list_bytes.get(idx * 2, -2))
         idx += 1
       end
-      return acli                       # TODO, empty list for now
+      return acli                       # AttributeList (0xFFFB): attribute IDs of this cluster
     elif attribute == 0xFFFA            # EventList
       var el = TLV.Matter_TLV_array()
       return el                         # return empty list
@@ -584,14 +582,13 @@ matter_device.events.dump()
   # append_state_json
   #
   # Output the current state in JSON
-  # Takes the JSON string prefix
-  # New values need to be appended with `,"key":value` (including prefix comma)
+  # Takes no argument. Returns the extra state members as `,"key":value` pairs (including prefix comma), or an empty string
   def append_state_json()
     return ""
   end
 
   # This is to be called by matter_device to get the full state JSON
-  # including "Ep":<ep>,"Name"="<friendly_name"
+  # including "Ep":<ep> and, when set, "Name":"<node label>"
   def state_json()
     import json
     var ep_name = self.node_label ? f',"Name":{json.dump(self.node_label)}' : ""

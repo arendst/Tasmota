@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_ShutterTilt.be - implements the behavior for shutters with tilt control
+# Matter_Plugin_3_ShutterTilt.be - implements the behavior for shutters with tilt control
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -101,7 +101,7 @@
 # - Bit 1 (TL): 1 - Tilt supported
 # - Bit 2 (PA_LF): 1 - Position aware lift
 # - Bit 4 (PA_TL): 1 - Position aware tilt
-# - FeatureMap = 0x0013 (bits 0,1,4 = 19 decimal)
+# - FeatureMap = 0x0017 (bits 0,1,2,4 = 23 decimal)
 #
 # CONFIG STATUS:
 # - Bit 0: Operational = 1
@@ -169,14 +169,15 @@ class Matter_Plugin_ShutterTilt : Matter_Plugin_Shutter
   #############################################################
   # Update tilt min/max
   #
-  # Update the min and max tilt values from Status 12
+  # Update the min and max tilt values from Status 13
   def update_tilt_min_max()
     # get the min/max tilt values
-    var r_st13 = tasmota.cmd("Status 13", true)     # issue `Status 13`
-    if r_st13.contains('StatusSHT')
+    var r_st13 = tasmota.cmd("Status 13", true)     # issue `Status 13`, returns nil when SetOption80 is off
+    if isinstance(r_st13, map) && isinstance(r_st13.find('StatusSHT'), map)
       r_st13 = r_st13['StatusSHT']        # skip root
-      var d = r_st13.find("SHT"+str(self.tasmota_shutter_index), {}).find('TiltConfig')
-      if d != nil
+      var sht = r_st13.find("SHT"+str(self.tasmota_shutter_index))
+      var d = isinstance(sht, map) ? sht.find('TiltConfig') : nil
+      if isinstance(d, list) && size(d) >= 2
         self.tilt_min = int(d[0])
         self.tilt_max = int(d[1])
       end
@@ -196,7 +197,7 @@ class Matter_Plugin_ShutterTilt : Matter_Plugin_Shutter
       if   attribute == 0x0007          #  ---------- ConfigStatus / u8 ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, 1 + 8 + 16)   # Operational + Lift Position Aware + Tilt Position Aware
 
-      elif attribute == 0x000F          #  ---------- CurrentPositionTiltPercent100ths / u8 ----------
+      elif attribute == 0x000F          #  ---------- CurrentPositionTiltPercent100ths / u16 ----------
         self.update_tilt_min_max()
         if self.tilt_min != nil && self.tilt_max != nil
           var tilt_percentage = tasmota.scale_uint(self.shadow_shutter_tilt - self.tilt_min, 0, self.tilt_max - self.tilt_min, 0, 10000)
@@ -253,6 +254,17 @@ class Matter_Plugin_ShutterTilt : Matter_Plugin_Shutter
     # else
     return super(self).invoke_request(session, val, ctx)
 
+  end
+
+  #############################################################
+  # get_accepted_commands
+  #
+  # Window Covering: lift commands, plus GoToTiltPercentage
+  def get_accepted_commands(cluster)
+    if cluster == 0x0102
+      return bytes("0001020508")
+    end
+    return super(self).get_accepted_commands(cluster)
   end
 
 end

@@ -51,7 +51,7 @@ def test_button_stability()
       assert(decoded.path.cluster == 0x003B)
       assert(decoded.path.event == event.event_id)
       assert(decoded.path.is_urgent && decoded.priority == 1)
-      assert(decoded.epoch_timestamp == event.epoch_timestamp)
+      assert(decoded.epoch_timestamp == int64.fromu32(event.epoch_lo, event.epoch_hi))
       var fields = tlv.findsub(1).findsub(7)
       assert(fields.findsubval(0) == 1)
       assert(fields.findsubval(1) == (event.data1 != nil ? event.data1.val : nil))
@@ -74,9 +74,10 @@ def test_button_stability()
     def init() self.im = TestInteractionModel() end
   end
   class StabilityDevice
-    var events, message_handler, updates
+    var events, message_handler, updates, disable_bridge_mode
     def init()
       self.updates = 0
+      self.disable_bridge_mode = false
       self.message_handler = TestMessageHandler()
       self.events = MemoryEventHandler(self)
     end

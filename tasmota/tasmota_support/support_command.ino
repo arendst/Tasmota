@@ -200,8 +200,8 @@ void CmndWifiTest(void)
       if (pos != nullptr) {
         char ssid_test[XdrvMailbox.data_len];
         char pswd_test[XdrvMailbox.data_len];
-        subStr(ssid_test, XdrvMailbox.data, "+", 1);
-        subStr(pswd_test, XdrvMailbox.data, "+", 2);
+        subStr(ssid_test, sizeof(ssid_test), XdrvMailbox.data, "+", 1);
+        subStr(pswd_test, sizeof(pswd_test), XdrvMailbox.data, "+", 2);
         ResponseCmndIdxChar(D_JSON_TESTING);
         //Response_P(PSTR("{\"%s%d\":{\"Network\":\"%s,\"PASS\":\"%s\"}}"), XdrvMailbox.command, XdrvMailbox.index, ssid_test, pswd_test);
 
@@ -1041,6 +1041,9 @@ void CmndStatus(void)
 #else   // ESP32
     ResponseAppend_P(PSTR(",\"" D_JSON_STACKLOWMARK "\":%d,\"" D_JSON_PSRMAXMEMORY "\":%d,\"" D_JSON_PSRFREEMEMORY "\":%d"),
                           uxTaskGetStackHighWaterMark(nullptr) / 1024, ESP.getPsramSize()/1024, ESP.getFreePsram()/1024);
+#ifdef D_TASMOTA_PSRAMMODE
+    ResponseAppend_P(PSTR(",\"PsrMode\":\"" D_TASMOTA_PSRAMMODE "\""));
+#endif  // D_TASMOTA_PSRAMMODE
 #endif  // ESP8266 or ESP32
 
     ResponseAppend_P(PSTR(",\"" D_JSON_PROGRAMFLASHSIZE "\":%d,\"" D_JSON_FLASHSIZE "\":%d"
@@ -1153,6 +1156,12 @@ void CmndStatus(void)
                           GetDateAndTime(DT_UTC).c_str(), GetDateAndTime(DT_LOCALNOTZ).c_str(), GetDateAndTime(DT_DST).c_str(),
                           GetDateAndTime(DT_STD).c_str(), stemp);
 #endif  // USE_TIMERS and USE_SUNRISE
+#ifdef USE_LOCATION
+    TasmotaGlobal.mqtt_data.remove(ResponseLength() -2);  // Reopen StatusTIM object by removing "}}"
+    ResponseAppend_P(PSTR(","));
+    LocationResponseAppend();
+    ResponseJsonEndEnd();
+#endif  // USE_LOCATION
     CmndStatusResponse(7);
   }
 
@@ -2011,12 +2020,18 @@ bool GpioSensorType(uint32_t gpio, uint32_t sensor_type) {
 
 void CmndGpio(void) {
   // Gpio         - Show all GPIOs available in module like {"GPIO0":{"None":0},"GPIO1":{"None":0},"GPIO2":{"Relay1":224},...
-  // Gpio 1       - Show all GPIOs available in module like {"GPIO":[[0,0,"None"],[1,0,"None"],[2,224,"Relay1"],...
+  // Gpio 1       - Show all GPIOs available in module like {"GPIO":[[0,0,"None","M"],[1,0,"None","M"],[2,224,"Relay1","M"],...
   // Gpio 2       - Show all GPIOs available in module like {"GPIO":[[0,0],[1,0],[2,224],...
   // Gpio 3       - Show all GPIOs available in module like {"GPIO":[0,0,224,...
   // Gpio 10      - Show configured GPIOs in module like {"GPIO2":{"Relay1":224},...
-  // Gpio 11      - Show configured GPIOs in module like {"GPIO":[[2,224,"Relay1"],...
+  // Gpio 11      - Show configured GPIOs in module like {"GPIO":[[2,224,"Relay1","M"],...
   // Gpio 12      - Show configured GPIOs in module like {"GPIO":[[2,224],...
+  // Gpio 20      - Show configured GPIOs in template like {"GPIO2":{"Relay1":224},...
+  // Gpio 21      - Show configured GPIOs in template like {"GPIO":[[2,224,"Relay1","T"],...
+  // Gpio 22      - Show configured GPIOs in template like {"GPIO":[[2,224],...
+  // Gpio 250     - Show configured GPIOs in template and module like {"GPIO2":{"Relay1":224},...
+  // Gpio 251     - Show configured GPIOs in template and module like {"GPIO":[[2,224,"Relay1","M"],...
+  // Gpio 252     - Show configured GPIOs in template and module like {"GPIO":[[2,224],...
   // Gpio 255     - Show all GPIOs available in template configuration
   // Gpio2 224    - Set a single GPIO. GPIO2 as Relay1
   // Gpio {"GPIO":[32,0,448,0,224,225,0,0,0,1792,1824,0,0,0]} - Set all module GPIOs
@@ -2054,15 +2069,33 @@ void CmndGpio(void) {
     bool jsflg1 = false;
     bool jsflg2 = false;
     bool show_sensor_type_only = false;
+    bool show_template_only = false;
+    bool show_template_and_module = false;
     if ((XdrvMailbox.payload >= 10) && (XdrvMailbox.payload <= 12)) {
       XdrvMailbox.payload -= 10;
       show_sensor_type_only = true;
     }
+    if ((XdrvMailbox.payload >= 20) && (XdrvMailbox.payload <= 22)) {
+      XdrvMailbox.payload -= 20;
+      show_sensor_type_only = true;
+      show_template_and_module = true;
+      show_template_only = true;
+    }
+    if ((XdrvMailbox.payload >= 250) && (XdrvMailbox.payload <= 252)) {
+      XdrvMailbox.payload -= 250;
+      show_sensor_type_only = true;
+      show_template_and_module = true;
+    }
+    if (255 == XdrvMailbox.payload) {
+      show_template_and_module = true;
+    }
     for (uint32_t i = 0; i < nitems(Settings->my_gp.io); i++) {
-      if (ValidGPIO(i, template_gp.io[i]) || ((255 == XdrvMailbox.payload) && !FlashPin(i))) {
+      if (ValidGPIO(i, template_gp.io[i]) || (show_template_and_module && !FlashPin(i))) {
         uint32_t sensor_type = Settings->my_gp.io[i];
-        if (!ValidGPIO(i, template_gp.io[i])) {
+        char sensor_source = 'M';                    // Module configuration
+        if (show_template_only || !ValidGPIO(i, template_gp.io[i])) {
           sensor_type = template_gp.io[i];
+          sensor_source = 'T';                       // Template configuration
           if (AGPIO(GPIO_USER) == sensor_type) {     // A user GPIO equals a not connected (=GPIO_NONE) GPIO here
             sensor_type = GPIO_NONE;
           }
@@ -2095,7 +2128,7 @@ void CmndGpio(void) {
           switch (XdrvMailbox.payload) {
             case 1:
               char stemp1[TOPSZ];
-              ResponseAppend_P(PSTR("[%d,%d,\"%s%s\"]"), i, sensor_type, GetTextIndexed(stemp1, sizeof(stemp1), sensor_name_idx, sensor_names), sindex);
+              ResponseAppend_P(PSTR("[%d,%d,\"%s%s\",\"%c\"]"), i, sensor_type, GetTextIndexed(stemp1, sizeof(stemp1), sensor_name_idx, sensor_names), sindex, sensor_source);
               break;
             case 2:
               ResponseAppend_P(PSTR("[%d,%d]"), i, sensor_type);
@@ -3145,10 +3178,7 @@ void CmndSetSensor(void)
 {
   if (XdrvMailbox.index < MAX_XSNS_DRIVERS) {
     if (XdrvMailbox.payload >= 0) {
-      bitWrite(Settings->sensors[0][XdrvMailbox.index / 32], XdrvMailbox.index % 32, XdrvMailbox.payload &1);
-      if (1 == XdrvMailbox.payload) {
-        TasmotaGlobal.restart_flag = 2;  // To safely re-enable a sensor currently most sensor need to follow complete restart init cycle
-      }
+      XsnsSensorSet(0, XdrvMailbox.index, XdrvMailbox.payload &1);
     }
     Response_P(PSTR("{\"" D_CMND_SETSENSOR "\":"));
     XsnsSensorState(0);

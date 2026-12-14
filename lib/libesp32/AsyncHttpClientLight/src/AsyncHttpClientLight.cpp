@@ -14,9 +14,9 @@
  *
  * Async extensions
  * - asyncGETStart(), asyncPOSTStart(): launch a request in the background (FreeRTOS worker), non-blocking for the caller
- * - asyncState(): query status; after ASYNC_DONE you can use getString()/getSize()/writeToStream() without further I/O
+ * - asyncState(): query status; after a complete body read you can use getString()/writeToStream() without further I/O
  * - asyncAbort(): best-effort cancellation of an in-flight async request
- * Note: in async mode the response body is stored in an internal RAM buffer (hard cap kAsyncBodyLimit).
+ * Note: in async mode the response body is stored in a bounded RAM buffer (16 KB by default, configurable per client).
  *
  * Acknowledgments: API/error-code compatibility inspired by Arduino HTTPClient / Tasmota HTTPClientLight.
  * This file contains an independent implementation; no source code was copied.
@@ -41,6 +41,8 @@
 #include <ctype.h>
 #include <cstdlib>
 #include <new>
+
+extern void StringFree(String &s);    // tasmota/tasmota_support/support.ino
 
 
 // --------- Templates / Helpers  ------------------------------------
@@ -224,7 +226,7 @@ int    AsyncHttpClientLight::BearSslAdapter::read(uint8_t* buf, size_t len)     
 int    AsyncHttpClientLight::BearSslAdapter::available()                            { return _cli->available(); }
 bool   AsyncHttpClientLight::BearSslAdapter::connected()                            { return _cli->connected(); }
 void   AsyncHttpClientLight::BearSslAdapter::stop()                                 { _cli->stop(); }
-void   AsyncHttpClientLight::BearSslAdapter::setTimeout(uint16_t ms)                { _cli->setTimeout(ms); }
+void   AsyncHttpClientLight::BearSslAdapter::setTimeout(uint32_t ms)                { _cli->setTimeout(ms); }
 #endif
 
 // ======================== AsyncHttpClientLight core =====================
@@ -236,7 +238,7 @@ AsyncHttpClientLight::AsyncHttpClientLight() {
 }
 
 AsyncHttpClientLight::~AsyncHttpClientLight() {
-  end();
+  end();    // also aborts and waits for an in-flight async job
   if (_currentHeaders) { delete[] _currentHeaders; _currentHeaders = nullptr; }
 #ifdef ESP32
   if (_asyncDone) { vSemaphoreDelete(_asyncDone); _asyncDone = nullptr; }
@@ -262,12 +264,15 @@ void AsyncHttpClientLight::setAuthorization(const char * user, const char * pass
 }
 void AsyncHttpClientLight::setAuthorization(const char * auth) { if (auth) _base64Authorization = auth; }
 
-void AsyncHttpClientLight::setTimeout(uint16_t timeout) {
+void AsyncHttpClientLight::setTimeout(uint32_t timeout) {
   _tcpTimeout = timeout;
   if (_transport) _transport->setTimeout(timeout);
 }
 
 bool AsyncHttpClientLight::begin(String url) {
+#ifdef ESP32
+  asyncWaitDone();  // beginInternal() replaces _transport
+#endif
   _port = 0; _secure = false; _headers = ""; _returnCode = 0; _size = -1; _location = "";
   _bodyPending = false; // BODY_PENDING reset
   return beginInternal(url, url.startsWith("https") ? "https" : "http");
@@ -322,10 +327,23 @@ bool AsyncHttpClientLight::beginInternal(String url, const char* expectedProto) 
 }
 
 void AsyncHttpClientLight::end() {
+#ifdef ESP32
+  asyncWaitDone();  // the worker uses _transport and the object itself
+#endif
   if (_transport) _transport->stop();
   _transport.reset();
   _headers = ""; _base64Authorization = ""; _size = -1; _returnCode = 0; _location = "";
   _bodyPending = false; // BODY_PENDING reset
+  // free the async body (up to 1 MB) now, not when the client is destroyed:
+  // assigning an empty String would keep the buffer, see StringFree()
+  StringFree(_asyncBody);
+  _asyncOp = AOP_NONE;
+  _asyncState = ASYNC_IDLE;
+  _asyncAbortReq = false;
+  _asyncHttpCode = HTTPC_ERROR_NOT_CONNECTED;
+  _asyncRxBytes = -1;
+  _asyncBodyError = false;
+  _asyncBodyComplete = false;
 }
 
 bool AsyncHttpClientLight::connected() {
@@ -408,6 +426,7 @@ bool AsyncHttpClientLight::writeAllWithOneReconnect(const uint8_t* data, size_t 
     const uint8_t* cur = p;
     size_t left = l;
     while (left) {
+      if (_asyncAbortReq) return false;
       if (!_transport->connected()) return false;
       size_t s = _transport->write(cur, left);
       if (s > 0) {
@@ -425,7 +444,7 @@ bool AsyncHttpClientLight::writeAllWithOneReconnect(const uint8_t* data, size_t 
   bool ok = try_send(data, len, first_sent);
   if (ok) return true;
 
-  if (allow_retry_if_zero_sent && first_sent == 0 && _reuse) {
+  if (allow_retry_if_zero_sent && first_sent == 0 && _reuse && !_asyncAbortReq) {
     _transport->stop();
     if (!connectTransport()) return false;
     size_t second_sent = 0;
@@ -443,6 +462,7 @@ bool AsyncHttpClientLight::sendHeader(const char * method) {
     _bodyPending = false;
   }
 
+  if (_asyncAbortReq) return false;   // async job aborted before it connected
   if (!ensureConnected()) return false;
 
   String header = String(method) + " " + _uri + F(" HTTP/1.");
@@ -484,6 +504,7 @@ int AsyncHttpClientLight::handleHeaderResponse() {
     uint32_t start = millis();
     char c;
     while (true) {
+      if (_asyncAbortReq) return false;
       int avail = _transport->available();
       if (avail <= 0) {
         delay(1);
@@ -509,6 +530,15 @@ int AsyncHttpClientLight::handleHeaderResponse() {
     if (!readLine(line)) return HTTPC_ERROR_READ_TIMEOUT;
 
     if (line.length() == 0) {
+      // 204 and 304 responses have no message body. For 304, Content-Length
+      // may describe the selected representation rather than a response body.
+      if (_returnCode == 204 || _returnCode == 304) {
+        _size = 0;
+        _transferEncoding = HTTPC_TE_IDENTITY;
+        _bodyPending = false;
+        return _returnCode;
+      }
+
       if (te.length()) {
         if (te.equalsIgnoreCase("chunked"))      _transferEncoding = HTTPC_TE_CHUNKED;
         else if (te.equalsIgnoreCase("identity")) _transferEncoding = HTTPC_TE_IDENTITY;
@@ -594,29 +624,71 @@ int AsyncHttpClientLight::writeToStreamDataBlock(Stream * stream, int size) {
 }
 
 int AsyncHttpClientLight::writeToStream(Stream * stream) {
-  // FAST-PATH: async DONE → from internal buffer
-  if (_asyncState == ASYNC_DONE) {
+#ifdef ESP32
+  AsyncState_t state = asyncState();
+  if (state == ASYNC_RUNNING) return HTTPC_ERROR_ASYNC_BUSY;
+  if (_asyncBodyError) return _asyncRxBytes;
+#endif
+  // FAST-PATH: a complete async body is available without further I/O.
+  if (_asyncBodyComplete) {
     const String& s = _asyncBody;
     size_t n = s.length();
     if (n == 0) return 0;
     size_t w = stream->write((const uint8_t*)s.c_str(), n);
     return (w == n) ? (int)n : HTTPC_ERROR_STREAM_WRITE;
   }
+#ifdef ESP32
+  if (state != ASYNC_IDLE) {
+    return _asyncHttpCode < 0 ? _asyncHttpCode : HTTPC_ERROR_CONNECTION_LOST;
+  }
+#endif
+  // after end(): no response to read (Berry get_string() already called end())
+  if (!_transport) return HTTPC_ERROR_NOT_CONNECTED;
 
   _lastStream = stream;
   IntOpArg a{ this };
   return runJob(&Job_WriteToStream, &a);
 }
 
-String AsyncHttpClientLight::getString(void) {
-  // FAST-PATH: async DONE → return from internal buffer
-  if (_asyncState == ASYNC_DONE) {
-    return String(_asyncBody);
+String AsyncHttpClientLight::getString(int* errorOut) {
+  if (errorOut) *errorOut = 0;
+#ifdef ESP32
+  AsyncState_t state = asyncState();
+  if (state == ASYNC_RUNNING) {
+    if (errorOut) *errorOut = HTTPC_ERROR_ASYNC_BUSY;
+    return String();
+  }
+  if (_asyncBodyError) {
+    if (errorOut) *errorOut = _asyncRxBytes;
+    return String();
+  }
+#endif
+  // FAST-PATH: a complete async body is available without further I/O.
+  if (_asyncBodyComplete) {
+    String out(_asyncBody);
+    if (_asyncBody.length() && !out.length()) {
+      if (errorOut) *errorOut = HTTPC_ERROR_TOO_LESS_RAM;
+      return String();
+    }
+    return out;
+  }
+#ifdef ESP32
+  if (state != ASYNC_IDLE) {
+    int err = _asyncHttpCode < 0 ? _asyncHttpCode : HTTPC_ERROR_CONNECTION_LOST;
+    if (errorOut) *errorOut = err;
+    return String();
+  }
+#endif
+  // after end(): no response to read (Berry get_string() already called end())
+  if (!_transport) {
+    if (errorOut) *errorOut = HTTPC_ERROR_NOT_CONNECTED;
+    return String();
   }
 
   _lastString = String();
   IntOpArg a{ this };
   int rc = runJob(&Job_GetString, &a);
+  if (errorOut) *errorOut = (rc < 0) ? rc : 0;
   if (rc < 0) return String();
   String out = _lastString;
   _lastString = String();
@@ -694,6 +766,8 @@ String AsyncHttpClientLight::errorToString(int error) {
     case HTTPC_ERROR_ENCODING:           return F("Transfer-Encoding not supported");
     case HTTPC_ERROR_STREAM_WRITE:       return F("Stream write error");
     case HTTPC_ERROR_READ_TIMEOUT:       return F("read Timeout");
+    case HTTPC_ERROR_ASYNC_BUSY:         return F("async request in progress");
+    case HTTPC_ERROR_BODY_TOO_LARGE:     return F("response body too large");
     default: return String();
   }
 }
@@ -713,6 +787,37 @@ bool AsyncHttpClientLight::setURL(const String& url) {
 // ======================== RTOS worker infra ============================
 #ifdef ESP32
 
+// Workers never delete themselves. A self-deleted task is freed later by the
+// IDLE task, which then runs the TLS destructors (lwIP per-thread semaphore)
+// and the heap frees on its 1 KB stack (CONFIG_FREERTOS_IDLE_TASK_STACKSIZE).
+// On ESP32-S3 the coprocessor save area takes ~350 bytes of that stack, and an
+// interrupt plus context switch on top overflows it: "Stack canary watchpoint
+// triggered (IDLE0)", or silent corruption of the scheduler ready lists.
+// Instead the worker suspends itself and the owner deletes it: deleting a task
+// that is not running frees it at once, on the caller's stack.
+static void ahcl_reap_worker(TaskHandle_t th) {
+  if (!th) return;
+  // Completion means the worker's only remaining action is suspension. Wait
+  // until it is positively off-CPU; deleting it earlier can defer cleanup to
+  // the IDLE task and recreate the stack overflow this function prevents.
+  for (;;) {
+    if (eTaskGetState(th) == eSuspended) {
+      bool running = false;
+      for (BaseType_t core = 0; core < portNUM_PROCESSORS; core++) {
+        if (xTaskGetCurrentTaskHandleForCore(core) == th) {
+          running = true;
+          break;
+        }
+      }
+      if (!running) {
+        vTaskDelete(th);
+        return;
+      }
+    }
+    delay(1);  // yield and feed WDT
+  }
+}
+
 void AsyncHttpClientLight::WorkerTask(void* pv) {
   Job* job = reinterpret_cast<Job*>(pv);
   int res = HTTPC_ERROR_NOT_CONNECTED;
@@ -721,10 +826,21 @@ void AsyncHttpClientLight::WorkerTask(void* pv) {
     job->result = res;
     if (job->done) xSemaphoreGive(job->done);
   }
-  vTaskDelete(nullptr);
+  // do not touch job anymore, wait for ahcl_reap_worker()
+  for (;;) { vTaskSuspend(nullptr); }
 }
 
 int AsyncHttpClientLight::runJob(Job::Fn fn, void* arg) {
+  // An async job holds _busy until asyncState() reaps it, and only the caller
+  // polls asyncState(): waiting for _busy here would block forever.
+  if (asyncState() == ASYNC_RUNNING) return HTTPC_ERROR_ASYNC_BUSY;
+  // a new sync request supersedes the last async result (getString() and
+  // writeToStream() only get here when it is not ASYNC_DONE)
+  _asyncState = ASYNC_IDLE;
+  _asyncBodyError = false;
+  _asyncBodyComplete = false;
+  _asyncRxBytes = -1;
+
   if (_busy) xSemaphoreTake(_busy, portMAX_DELAY);
 
   Job job;
@@ -754,6 +870,7 @@ int AsyncHttpClientLight::runJob(Job::Fn fn, void* arg) {
     delay(0); // feed WDT
   }
 
+  ahcl_reap_worker(th);
   vSemaphoreDelete(job.done);
   if (_busy) xSemaphoreGive(_busy);
 
@@ -761,16 +878,26 @@ int AsyncHttpClientLight::runJob(Job::Fn fn, void* arg) {
 }
 
 // Non-blocking job – 1 queued, 0 busy, <0 error
-int AsyncHttpClientLight::startJob(Job::Fn fn, void* arg) {
+int AsyncHttpClientLight::startJob(Job::Fn fn, void* arg, AsyncOp_t op) {
   if (!_busy) return HTTPC_ERROR_NOT_CONNECTED;
 
-  if (_asyncState == ASYNC_RUNNING) return 0;
+  // Reap a completed but unpolled async job before reserving the client.
+  (void)asyncState();
+  if (xSemaphoreTake(_busy, 0) != pdTRUE) return 0;
 
-  xSemaphoreTake(_busy, portMAX_DELAY);
+  // Initialize shared state only after this start owns the client. In
+  // particular, a rejected start must not clear the running job's abort flag.
+  _asyncAbortReq = false;
+  _asyncOp = op;
+  _asyncHttpCode = HTTPC_ERROR_NOT_CONNECTED;
+  _asyncRxBytes = -1;
+  _asyncBodyError = false;
+  _asyncBodyComplete = false;
 
   // long live Job on heap – released in asyncState() after done
   _asyncJob = ahcl_new_obj<Job>();
   if (!_asyncJob) {
+    _asyncState = ASYNC_ERROR;
     xSemaphoreGive(_busy);
     return HTTPC_ERROR_TOO_LESS_RAM;
   }
@@ -780,12 +907,14 @@ int AsyncHttpClientLight::startJob(Job::Fn fn, void* arg) {
   _asyncDone = xSemaphoreCreateBinary();
   if (!_asyncDone) {
     ahcl_delete_obj(_asyncJob);
+    _asyncState = ASYNC_ERROR;
     xSemaphoreGive(_busy);
     return HTTPC_ERROR_TOO_LESS_RAM;
   }
   _asyncJob->done = _asyncDone;
 
   _asyncTask = nullptr;
+  _asyncState = ASYNC_RUNNING;
   BaseType_t ok = xTaskCreate(
       &WorkerTask, "AHttpWkrA",
       ASYNCHTTP_WKR_STACK / sizeof(StackType_t),
@@ -794,11 +923,12 @@ int AsyncHttpClientLight::startJob(Job::Fn fn, void* arg) {
   if (ok != pdPASS || _asyncTask == nullptr) {
     vSemaphoreDelete(_asyncDone); _asyncDone = nullptr;
     ahcl_delete_obj(_asyncJob);
+    _asyncState = ASYNC_ERROR;
     xSemaphoreGive(_busy);
     return HTTPC_ERROR_TOO_LESS_RAM;
   }
 
-  // we run async
+  // The worker owns arg after a successful task creation.
   return 1;
 }
 #endif // ESP32
@@ -1110,7 +1240,7 @@ int AsyncHttpClientLight::Job_WriteToStream(void* arg) {
   a->self->_bodyPending = false;
 
   if (!a->self->_reuse || !a->self->_canReuse) {
-    a->self->_transport->stop();
+    if (a->self->_transport) a->self->_transport->stop();
   }
   return ret;
 }
@@ -1225,7 +1355,7 @@ int AsyncHttpClientLight::Job_GetString(void* arg) {
   a->self->_bodyPending = false;
 
   if (!a->self->_reuse || !a->self->_canReuse) {
-    a->self->_transport->stop();
+    if (a->self->_transport) a->self->_transport->stop();
   }
 
   a->self->_lastString = (String)s;
@@ -1259,7 +1389,8 @@ int AsyncHttpClientLight::readBodyToStreamString(StreamString& s, int size_limit
   // identity
   if (_transferEncoding == HTTPC_TE_IDENTITY) {
     int remaining = _size;
-    if (remaining < 0) remaining = size_limit; // max to limit if we dont know content height
+    if (remaining > size_limit) return bail(HTTPC_ERROR_BODY_TOO_LARGE);
+    if (remaining < 0) remaining = size_limit + 1; // probe one byte beyond limit when length is unknown
     uint32_t lastDataTime = millis();
 
     while (remaining != 0) {
@@ -1282,14 +1413,10 @@ int AsyncHttpClientLight::readBodyToStreamString(StreamString& s, int size_limit
       uint8_t buf[HTTP_TCP_BUFFER_SIZE];
       int r = _transport->read(buf, avail);
       if (r > 0) {
-        // limit
         int room = size_limit - read_total;
-        if (room <= 0) { // limit done - close
-          return bail(0);
-        }
-        int take = (r > room) ? room : r;
-        if (!push(buf, take)) return bail(HTTPC_ERROR_STREAM_WRITE);
-        read_total += take;
+        if (room <= 0 || r > room) return bail(HTTPC_ERROR_BODY_TOO_LARGE);
+        if (!push(buf, r)) return bail(HTTPC_ERROR_STREAM_WRITE);
+        read_total += r;
         if (remaining > 0) remaining -= r;
         lastDataTime = millis();
       }
@@ -1324,6 +1451,7 @@ int AsyncHttpClientLight::readBodyToStreamString(StreamString& s, int size_limit
         while (true) { String t; if (!readLine(t)) return bail(HTTPC_ERROR_READ_TIMEOUT); if (t.length() == 0) break; }
         break; // end
       }
+      if (chunk > size_limit - read_total) return bail(HTTPC_ERROR_BODY_TOO_LARGE);
 
       int remaining = chunk;
       while (remaining > 0) {
@@ -1345,10 +1473,9 @@ int AsyncHttpClientLight::readBodyToStreamString(StreamString& s, int size_limit
         int r = _transport->read(buf, wish);
         if (r > 0) {
           int room = size_limit - read_total;
-          if (room <= 0) return bail(0);
-          int take = (r > room) ? room : r;
-          if (!push(buf, take)) return bail(HTTPC_ERROR_STREAM_WRITE);
-          read_total += take;
+          if (room <= 0 || r > room) return bail(HTTPC_ERROR_BODY_TOO_LARGE);
+          if (!push(buf, r)) return bail(HTTPC_ERROR_STREAM_WRITE);
+          read_total += r;
           remaining -= r;
         }
       }
@@ -1396,12 +1523,13 @@ int AsyncHttpClientLight::Job_AsyncGET(void* arg) {
   // buffer limit
   self->_asyncBody = StreamString();
   int expected = (self->_size > 0) ? self->_size : 1024;
-  if (expected > (int)AsyncHttpClientLight::kAsyncBodyLimit) expected = AsyncHttpClientLight::kAsyncBodyLimit;
+  if (expected > (int)self->_asyncBodyLimit) expected = self->_asyncBodyLimit;
   (void)self->_asyncBody.reserve(expected + 1);
 
-  int r = self->readBodyToStreamString(self->_asyncBody, (int)AsyncHttpClientLight::kAsyncBodyLimit);
-  if (r < 0) { self->_asyncRxBytes = r; return r; }
+  int r = self->readBodyToStreamString(self->_asyncBody, (int)self->_asyncBodyLimit);
+  if (r < 0) { self->_asyncBodyError = true; self->_asyncRxBytes = r; return r; }
   self->_asyncRxBytes = r;
+  self->_asyncBodyComplete = true;
 
   if (!self->_reuse || !self->_canReuse) {
     if (self->_transport) self->_transport->stop();
@@ -1450,12 +1578,13 @@ int AsyncHttpClientLight::Job_AsyncPOST_Buf(void* arg) {
 
   self->_asyncBody = StreamString();
   int expected = (self->_size > 0) ? self->_size : 1024;
-  if (expected > (int)AsyncHttpClientLight::kAsyncBodyLimit) expected = AsyncHttpClientLight::kAsyncBodyLimit;
+  if (expected > (int)self->_asyncBodyLimit) expected = self->_asyncBodyLimit;
   (void)self->_asyncBody.reserve(expected + 1);
 
-  int r = self->readBodyToStreamString(self->_asyncBody, (int)AsyncHttpClientLight::kAsyncBodyLimit);
-  if (r < 0) { self->_asyncRxBytes = r; return r; }
+  int r = self->readBodyToStreamString(self->_asyncBody, (int)self->_asyncBodyLimit);
+  if (r < 0) { self->_asyncBodyError = true; self->_asyncRxBytes = r; return r; }
   self->_asyncRxBytes = r;
+  self->_asyncBodyComplete = true;
 
   if (!self->_reuse || !self->_canReuse) {
     if (self->_transport) self->_transport->stop();
@@ -1499,12 +1628,13 @@ int AsyncHttpClientLight::Job_AsyncPOST_Str(void* arg) {
 
   self->_asyncBody = StreamString();
   int expected = (self->_size > 0) ? self->_size : 1024;
-  if (expected > (int)AsyncHttpClientLight::kAsyncBodyLimit) expected = AsyncHttpClientLight::kAsyncBodyLimit;
+  if (expected > (int)self->_asyncBodyLimit) expected = self->_asyncBodyLimit;
   (void)self->_asyncBody.reserve(expected + 1);
 
-  int r = self->readBodyToStreamString(self->_asyncBody, (int)AsyncHttpClientLight::kAsyncBodyLimit);
-  if (r < 0) { self->_asyncRxBytes = r; return r; }
+  int r = self->readBodyToStreamString(self->_asyncBody, (int)self->_asyncBodyLimit);
+  if (r < 0) { self->_asyncBodyError = true; self->_asyncRxBytes = r; return r; }
   self->_asyncRxBytes = r;
+  self->_asyncBodyComplete = true;
 
   if (!self->_reuse || !self->_canReuse) {
     if (self->_transport) self->_transport->stop();
@@ -1516,21 +1646,13 @@ int AsyncHttpClientLight::Job_AsyncPOST_Str(void* arg) {
 
 int AsyncHttpClientLight::asyncGETStart() {
 #ifdef ESP32
-  _asyncAbortReq = false;
-  _asyncOp = AOP_GET;
-  _asyncHttpCode = HTTPC_ERROR_NOT_CONNECTED;
-  _asyncRxBytes = -1;
-  // arg on heap – release in Job_AsyncGET
+  // Ownership transfers to the worker only when startJob() returns 1.
   auto* arg = ahcl_new_obj<AsyncGetArg>(this);
-  if (!arg) { _asyncState = ASYNC_ERROR; return HTTPC_ERROR_TOO_LESS_RAM; }
+  if (!arg) return HTTPC_ERROR_TOO_LESS_RAM;
 
-  int q = startJob(&Job_AsyncGET, arg);
-  if (q <= 0) {
-    _asyncState = (q < 0 ? ASYNC_ERROR : ASYNC_IDLE);
-    return q;
-  }
-  _asyncState = ASYNC_RUNNING;
-  return 1;
+  int q = startJob(&Job_AsyncGET, arg, AOP_GET);
+  if (q <= 0) ahcl_delete_obj(arg);
+  return q;
 #else
   return HTTPC_ERROR_NOT_CONNECTED;
 #endif
@@ -1538,20 +1660,12 @@ int AsyncHttpClientLight::asyncGETStart() {
 
 int AsyncHttpClientLight::asyncPOSTStart(uint8_t* payload, size_t size) {
 #ifdef ESP32
-  _asyncAbortReq = false;
-  _asyncOp = AOP_POST;
-  _asyncHttpCode = HTTPC_ERROR_NOT_CONNECTED;
-  _asyncRxBytes = -1;
   auto* arg = ahcl_new_obj<AsyncPostBufArg>(this, payload, size);
-  if (!arg) { _asyncState = ASYNC_ERROR; return HTTPC_ERROR_TOO_LESS_RAM; }
+  if (!arg) return HTTPC_ERROR_TOO_LESS_RAM;
 
-  int q = startJob(&Job_AsyncPOST_Buf, arg);
-  if (q <= 0) {
-    _asyncState = (q < 0 ? ASYNC_ERROR : ASYNC_IDLE);
-    return q;
-  }
-  _asyncState = ASYNC_RUNNING;
-  return 1;
+  int q = startJob(&Job_AsyncPOST_Buf, arg, AOP_POST);
+  if (q <= 0) ahcl_delete_obj(arg);
+  return q;
 #else
   return HTTPC_ERROR_NOT_CONNECTED;
 #endif
@@ -1559,20 +1673,12 @@ int AsyncHttpClientLight::asyncPOSTStart(uint8_t* payload, size_t size) {
 
 int AsyncHttpClientLight::asyncPOSTStart(const String& payload) {
 #ifdef ESP32
-  _asyncAbortReq = false;
-  _asyncOp = AOP_POST;
-  _asyncHttpCode = HTTPC_ERROR_NOT_CONNECTED;
-  _asyncRxBytes = -1;
   auto* arg = ahcl_new_obj<AsyncPostStrArg>(this, payload);
-  if (!arg) { _asyncState = ASYNC_ERROR; return HTTPC_ERROR_TOO_LESS_RAM; }
+  if (!arg) return HTTPC_ERROR_TOO_LESS_RAM;
 
-  int q = startJob(&Job_AsyncPOST_Str, arg);
-  if (q <= 0) {
-    _asyncState = (q < 0 ? ASYNC_ERROR : ASYNC_IDLE);
-    return q;
-  }
-  _asyncState = ASYNC_RUNNING;
-  return 1;
+  int q = startJob(&Job_AsyncPOST_Str, arg, AOP_POST);
+  if (q <= 0) ahcl_delete_obj(arg);
+  return q;
 #else
   return HTTPC_ERROR_NOT_CONNECTED;
 #endif
@@ -1587,23 +1693,36 @@ AsyncHttpClientLight::asyncState(int* httpCodeOut, int* bytesOut) const {
   if (self->_asyncState == ASYNC_RUNNING && self->_asyncDone) {
     // non-blocking poll
     if (xSemaphoreTake(self->_asyncDone, 0) == pdTRUE) {
-      // job done
-      vSemaphoreDelete(self->_asyncDone); self->_asyncDone = nullptr;
+      TaskHandle_t task = self->_asyncTask;
+      SemaphoreHandle_t done = self->_asyncDone;
+      Job* job = self->_asyncJob;
+      bool aborted = self->_asyncAbortReq;
 
-      // result set in v _asyncHttpCode/_asyncRxBytes a _asyncBody
-      if (self->_asyncAbortReq) self->_asyncState = ASYNC_ABORTED;
-      else self->_asyncState = (self->_asyncHttpCode >= 0 ? ASYNC_DONE : ASYNC_ERROR);
+      // The worker may still be returning from xSemaphoreGive(done). Reap it
+      // before deleting the semaphore or releasing ownership of the client.
+      ahcl_reap_worker(task);
+      vSemaphoreDelete(done);
+      ahcl_delete_obj(job);
 
-      // release mutex
-      if (self->_busy) xSemaphoreGive(self->_busy);
-
-      // release heap jobs
-      ahcl_delete_obj(self->_asyncJob);
       self->_asyncTask = nullptr;
+      self->_asyncDone = nullptr;
+      self->_asyncJob = nullptr;
+
+      // result set in _asyncHttpCode/_asyncRxBytes/_asyncBody
+      if (aborted) self->_asyncState = ASYNC_ABORTED;
+      else if (self->_asyncBodyError || !self->_asyncBodyComplete) self->_asyncState = ASYNC_ERROR;
+      else self->_asyncState = (self->_asyncHttpCode >= 0 ? ASYNC_DONE : ASYNC_ERROR);
+      // the shared header/send loops test the flag: keep it for this job only
+      self->_asyncAbortReq = false;
+
+      // A new operation may start only after all old resources are gone.
+      if (self->_busy) xSemaphoreGive(self->_busy);
     }
   }
 
-  if (httpCodeOut) *httpCodeOut = self->_asyncHttpCode;
+  // documented contract (Berry last_code): HTTP status, or a negative error
+  // code when the body read failed after a valid status line
+  if (httpCodeOut) *httpCodeOut = self->_asyncBodyError ? self->_asyncRxBytes : self->_asyncHttpCode;
   if (bytesOut)    *bytesOut    = self->_asyncRxBytes;
   return self->_asyncState;
 #else
@@ -1613,8 +1732,23 @@ AsyncHttpClientLight::asyncState(int* httpCodeOut, int* bytesOut) const {
 }
 
 void AsyncHttpClientLight::asyncAbort() {
-  _asyncAbortReq = true;
+  // only an in-flight job: a stale flag would abort the next sync request
+  if (_asyncState == ASYNC_RUNNING) _asyncAbortReq = true;
 }
+
+#ifdef ESP32
+// Abort an in-flight async job and wait for its worker to finish: the worker
+// uses _transport and the object itself, so end() and the destructor must not
+// free them under it. Every worker step is bounded: DNS and connect by their
+// timeouts, the header, send and body loops by _asyncAbortReq.
+void AsyncHttpClientLight::asyncWaitDone() {
+  if (asyncState() != ASYNC_RUNNING) return;   // also reaps a finished worker
+  _asyncAbortReq = true;
+  while (_asyncDone && (asyncState() == ASYNC_RUNNING)) {
+    delay(_waitSliceMs);                       // feed WDT
+  }
+}
+#endif
 
 // ---------- Friend wrapper (public access to private helper) -----------
 int ahcl_readBodyToStreamString(AsyncHttpClientLight* self, StreamString& s, int size_limit) {

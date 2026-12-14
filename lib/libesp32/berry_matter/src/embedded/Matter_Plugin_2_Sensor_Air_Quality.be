@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_Sensor_Air_Quality.be - implements the behavior for a Air_Quality sensor
+# Matter_Plugin_2_Sensor_Air_Quality.be - implements the behavior for a Air_Quality sensor
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -111,12 +111,12 @@
 # - 0x042C: PM1 - µg/m³
 # - 0x042A: PM2.5 - µg/m³
 # - 0x042D: PM10 - µg/m³
-# - 0x042E: Total VOC - PPM
+# - 0x042E: Total VOC - PPB
 # - 0x0413: Nitrogen Dioxide (NO2) - PPM
 #
 # TASMOTA IMPLEMENTATION:
 # - Reads from sensor JSON with configurable prefix (e.g., "SCD40")
-# - MeasurementUnit: 0 (PPM) for all
+# - MeasurementUnit: 4 (UGM3) for PM1, PM2.5, PM10; 1 (PPB) for TVOC; 0 (PPM) for CO2, NO2
 # - MeasurementMedium: 0 (Air) for all
 # - Values as floating point numbers
 # - Update interval: 10 seconds
@@ -177,10 +177,7 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
   var prefix_tvoc                                   # TVOC filter prefix
   var prefix_airquality                             # AirQuality device key (e.g., "SCD40")
   var clusters_derived                              # dynamically computed cluster map based on config
-  var shadow_air_quality                            # Human readable air quality index
-                                                    # 0: Unknown
-                                                    # 1: Good
-                                                    # 4: Poor
+  var shadow_air_quality                            # AirQualityEnum: 0 Unknown, 1 Good, 2 Fair, 3 Moderate, 4 Poor, 5 VeryPoor, 6 ExtremelyPoor
   # var shadow_pb0_3
   # var shadow_pb0_5
   # var shadow_pb1
@@ -264,8 +261,7 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
   #############################################################
   # parse sensor
   #
-  # parse the output from `ShutterPosition`
-  # Ex: `{"Shutter1":{"Position":50,"Direction":0,"Target":50,"Tilt":30}}`
+  # Read one value from a sensor entry. Returns the new value, or old_val if the key is absent.
   def _parse_sensor_entry(v, key, old_val, func, cluster, attribute)
     var val = v.find(key)
     if (val != nil)
@@ -339,7 +335,7 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
   #############################################################
   # compute_air_quality
   #
-  # If self.shadow_air_quality is unknown, try to compute from other attributes
+  # Compute the air quality index from the CO2 value. Used when the device does not report AirQuality.
   def compute_air_quality()
     # try to compute from available values
     var new_air_quality
@@ -392,9 +388,9 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
         return tlv_solo.set(0x14 #-TLV.NULL-#, nil)
       elif attribute == 0x0002          #  ---------- MaxMeasured Value / float ----------
         return tlv_solo.set(0x14 #-TLV.NULL-#, nil)
-      elif attribute == 0x0008          #  ---------- MeasurementUnit / u8 ----------
+      elif attribute == 0x0008          #  ---------- MeasurementUnit / enum8 ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, unit)
-      elif attribute == 0x0009          #  ---------- MeasurementMedium / u8 ----------
+      elif attribute == 0x0009          #  ---------- MeasurementMedium / enum8 ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, 0)  # 0 = Air
       elif attribute == 0xFFFC          #  ---------- FeatureMap / map32 ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, 1)  # MEA = NumericMeasurement
@@ -404,7 +400,7 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
 
     # ====================================================================================================
     if   cluster == 0x005B              # ========== Air Quality ==========
-      if   attribute == 0x0000          #  ---------- AirQuality / U8 ----------
+      if   attribute == 0x0000          #  ---------- AirQuality / enum8 ----------
         return tlv_solo.set_or_nil(0x06 #-TLV.U4-#, self.shadow_air_quality)
       # elif attribute == 0xFFFC          #  ---------- FeatureMap / map32 ----------
       #   return tlv_solo.set(0x06 #-TLV.U4-#, 0)  #
@@ -417,22 +413,22 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
       end
     # ====================================================================================================
     elif cluster == 0x042C              # ========== PM1 Concentration Measurement ==========
-      if (ret := handle_value(self.shadow_pm1))
+      if (ret := handle_value(self.shadow_pm1, 4))     # 4 = UGM3 (µg/m³)
         return ret
       end
     # ====================================================================================================
     elif cluster == 0x042A              # ========== PM2.5 Concentration Measurement ==========
-      if (ret := handle_value(self.shadow_pm2_5))
+      if (ret := handle_value(self.shadow_pm2_5, 4))   # 4 = UGM3 (µg/m³)
         return ret
       end
     # ====================================================================================================
     elif cluster == 0x042D              # ========== PM10 Concentration Measurement ==========
-      if (ret := handle_value(self.shadow_pm10))
+      if (ret := handle_value(self.shadow_pm10, 4))    # 4 = UGM3 (µg/m³)
         return ret
       end
     # ====================================================================================================
     elif cluster == 0x042E              # ========== TVOC ==========
-      if (ret := handle_value(self.shadow_tvoc))
+      if (ret := handle_value(self.shadow_tvoc, 1))    # 1 = PPB
         return ret
       end
     # ====================================================================================================
@@ -455,8 +451,9 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
     self.shadow_pm2_5 = self._parse_update_virtual(payload, "PM2.5", self.shadow_pm2_5, number, 0x042A, 0x0000)
     self.shadow_pm10 = self._parse_update_virtual(payload, "PM10", self.shadow_pm10, number, 0x042D, 0x0000)
     self.shadow_tvoc = self._parse_update_virtual(payload, "TVOC", self.shadow_tvoc, number, 0x042E, 0x0000)
+    self.shadow_no2 = self._parse_update_virtual(payload, "NO2", self.shadow_no2, number, 0x0413, 0x0000)
     if payload.contains("AirQuality")
-      self.shadow_air_quality = self._parse_update_virtual(payload, "AirQuality", number, self.shadow_air_quality, 0x005B, 0x0000)
+      self.shadow_air_quality = self._parse_update_virtual(payload, "AirQuality", self.shadow_air_quality, number, 0x005B, 0x0000)
     else
       # try to compute from available values
       self.compute_air_quality()
@@ -468,12 +465,12 @@ class Matter_Plugin_Sensor_Air_Quality : Matter_Plugin_Device
   # For Bridge devices
   #############################################################
   #############################################################
-  # Stub for updating shadow values (local copies of what we published to the Matter gateway)
+  # Update shadow values from Status 10 (local copies of what we published to the Matter gateway)
   #
-  # This call is synnchronous and blocking.
+  # This call is synchronous and blocking.
   def parse_status(data, index)
     if index == 10                             # Status 10
-      var values = data.find(self.prefix_airquality)
+      self.parse_sensors(data)                 # StatusSNS has the same layout as local sensor JSON
     end
   end
 

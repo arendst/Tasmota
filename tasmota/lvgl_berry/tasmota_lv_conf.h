@@ -1260,7 +1260,19 @@
 /** When enabled, FreeType will use LVGL's memory allocator and file system
  *  abstraction instead of the platform defaults.
  */
-#define LV_FREETYPE_USE_LVGL_PORT 0
+#define LV_FREETYPE_USE_LVGL_PORT 1                 // TASMOTA - FreeType allocates via lv_malloc (PSRAM) and reads files via lv_fs ('A:' drive)
+                                                    // requires `base/ftsystem.c` to be excluded from `freetype/library.json` srcFilter
+#if LV_FREETYPE_USE_LVGL_PORT                       // TASMOTA - lv_ftsystem.c is FreeType system code compiled outside the FreeType library
+#ifndef FT2_BUILD_LIBRARY                           // keeps FT_ERR_PREFIX defined for FT_THROW(), no other effect with gcc and a static FreeType
+#define FT2_BUILD_LIBRARY
+#endif
+#ifndef FT_INTERNAL_DEBUG_H                         // FreeType 2.13 no longer defines the FT_INTERNAL_*_H macros still used by lv_ftsystem.c
+#define FT_INTERNAL_DEBUG_H   <freetype/internal/ftdebug.h>
+#endif
+#ifndef FT_INTERNAL_STREAM_H
+#define FT_INTERNAL_STREAM_H  <freetype/internal/ftstream.h>
+#endif
+#endif /*LV_FREETYPE_USE_LVGL_PORT*/
 
 /** Glyph cache size (glyphs) */
 #define LV_FREETYPE_CACHE_FT_GLYPH_CNT 256
@@ -2439,7 +2451,7 @@
 #define LV_USE_ASSERT 0
 
 /** LV_ASSERT_MALLOC */
-#define LV_USE_ASSERT_MALLOC 0
+#define LV_USE_ASSERT_MALLOC 1
 
 /** LV_ASSERT_NULL */
 #define LV_USE_ASSERT_NULL 0
@@ -2471,7 +2483,7 @@
 /** Include the header given by LV_ASSERT_CUSTOM_INCLUDE, which must define
  *  a custom LV_ASSERT_HANDLER.
  */
-#define LV_ASSERT_USE_CUSTOM_INCLUDE 0
+#define LV_ASSERT_USE_CUSTOM_INCLUDE 1                  // TASMOTA
 
 #if LV_ASSERT_USE_CUSTOM_INCLUDE
 /** Optional header to override assert-related macros.
@@ -2480,7 +2492,7 @@
  *    Statement to execute when an assertion fails.
  *    e.g. #define LV_ASSERT_HANDLER my_assert_failed(__FILE__, __LINE__);
  */
-#define LV_ASSERT_CUSTOM_INCLUDE ""
+#define LV_ASSERT_CUSTOM_INCLUDE "tasmota_lv_assert.h"  // TASMOTA
 
 #endif /*LV_ASSERT_USE_CUSTOM_INCLUDE*/
 

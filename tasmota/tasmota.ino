@@ -575,6 +575,7 @@ void setup(void) {
 #endif  // ESP32
 
   // Ready for AddLog use
+  HEAP_MAP(PSTR("setup"))
 
 //  AddLog(LOG_LEVEL_INFO, PSTR("ADR: Settings %p, Log %p"), Settings, TasmotaGlobal.log_buffer);
 #ifdef ESP32
@@ -597,6 +598,7 @@ void setup(void) {
   SettingsLoad();
   SettingsDelta();
   SettingsMinimum();                           // Set life-saving parameters if out-of-range due to reconfig Settings Area
+  HEAP_MAP(PSTR("settings"))
 
   OsWatchInit();
 
@@ -703,7 +705,7 @@ void setup(void) {
     // and then expand the string.
     SettingsUpdateText(SET_HOSTNAME, WIFI_HOSTNAME);
     const char* first_spec = strchr(SettingsText(SET_HOSTNAME), '%');
-    const char* second_spec = strchr(first_spec + 1, '%');
+    const char* second_spec = first_spec ? strchr(first_spec + 1, '%') : nullptr;  // #25189 WIFI_HOSTNAME may be a literal without '%'
     bool use_topic_only = (first_spec && !second_spec && ('s' == *(first_spec +1)));  // #24731 Backward compatibility to undocumented single specifier "%s"
     if (use_topic_only || (first_spec && second_spec)) {
       // Two (or more) specifiers: expands first as mqtt topic and second as chip ID
@@ -737,9 +739,17 @@ void setup(void) {
   if (!TasmotaGlobal.no_autoexec) {
     BerryInit();                 // Load preinit.be
   }
+  HEAP_MAP(PSTR("berry"))
 #endif  // USE_BERRY
 
+#ifdef USE_UFILESYS
+#ifdef USE_SDCARD
+  UfsCheckSDCardInit();
+#endif  // USE_SDCARD
+#endif  // USE_UFILESYS
+
   XdrvXsnsCall(FUNC_PRE_INIT);   // FUNC_PRE_INIT
+  HEAP_MAP(PSTR("preinit"))
 
   TasmotaGlobal.init_state = INIT_GPIOS;
 
@@ -759,6 +769,7 @@ void setup(void) {
 #endif  // ESP8266
 
   XdrvXsnsCall(FUNC_INIT);       // FUNC_INIT
+  HEAP_MAP(PSTR("init"))
 #ifdef USE_SCRIPT
   if (bitRead(Settings->rule_enabled, 0)) Run_Scripter(">BS",3,0);
 #endif  // USE_SCRIPT

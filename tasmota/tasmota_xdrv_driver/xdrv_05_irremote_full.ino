@@ -82,6 +82,9 @@ void (* const IrRemoteCommand[])(void) PROGMEM = {
 
 bool ir_send_active = false;    // do we have a GPIO configured for IR_SEND
 bool ir_recv_active = false;    // do we have a GPIO configured for IR_RECV
+#ifdef ESP32
+int8_t ir_send_period_offset = kPeriodOffset;  // carrier correction, measured once in IrInit()
+#endif
 
 /*********************************************************************************************\
  * Class used to make a compact IR Raw format.
@@ -149,6 +152,9 @@ class IRsend IrSendInitGPIO(int32_t channel = -1) {
   }
   IRsend irsend(pin, IR_SEND_INVERTED, IR_SEND_USE_MODULATION); // an IR led is at GPIO_IRSEND
   irsend.begin();
+#ifdef ESP32
+  irsend.setPeriodOffset(ir_send_period_offset);
+#endif
   return irsend;
 }
 
@@ -178,7 +184,12 @@ uint64_t reverseBitsInBytes64(uint64_t b) {
  * IR Receive
 \*********************************************************************************************/
 
-const bool IR_FULL_RCV_SAVE_BUFFER = false;         // false = do not use buffer, true = use buffer for decoding
+// true: decode from a second buffer, so the receiver goes on capturing while the last message is
+// decoded and published. With false nothing is heard until then, which loses the start of a remote's
+// next frame when it repeats long frames quickly (Denon/Kaseikyo 48-bit, about every 150 ms).
+#ifndef IR_FULL_RCV_SAVE_BUFFER
+#define IR_FULL_RCV_SAVE_BUFFER false
+#endif  // IR_FULL_RCV_SAVE_BUFFER
 
 #ifndef IR_TIME_AVOID_DUPLICATE
 #define IR_TIME_AVOID_DUPLICATE 50           // Milliseconds
@@ -1002,6 +1013,14 @@ void IrInit(void) {
         IrSendInitGPIO(chan);
       }
     }
+#ifdef ESP32
+    // The carrier is made in software and its speed varies with the build, so
+    // measure it once (a 65 ms carrier burst without data) and correct the
+    // period for every IRsend object.
+    IRsend cal = IrSendInitGPIO();
+    ir_send_period_offset = cal.calibrate(38000);
+    AddLog(LOG_LEVEL_DEBUG, PSTR("IR : Carrier period offset %d us"), ir_send_period_offset);
+#endif
   }
 }
 
@@ -1020,7 +1039,15 @@ bool Xdrv05(uint32_t function)
         IrReceiveInit();
       }
       break;
+// IR_RCV_IN_LOOP checks the receiver on every loop (with Sleep 0, at once) rather than every 50 ms.
+// The receiver is deaf from the end of a capture (IR__FULL_RCV_TIMEOUT after the last pulse) until
+// the check takes it, so a remote that repeats a frame within ~100 ms of the last one ending has
+// the start of each repeat cut off by however long the 50 ms tick took to come round.
+#ifdef IR_RCV_IN_LOOP
+    case FUNC_LOOP:
+#else
     case FUNC_EVERY_50_MSECOND:
+#endif  // IR_RCV_IN_LOOP
       if (ir_recv_active) {
         IrReceiveCheck();  // check if there's anything on IR side
       }

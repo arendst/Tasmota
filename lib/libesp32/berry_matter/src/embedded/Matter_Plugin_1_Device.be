@@ -57,20 +57,25 @@
 #################################################################################
 
 #################################################################################
-# Matter 1.4.1 Bridged Device Basic Information Cluster (0x0039)
+# Matter 1.6.1 Bridged Device Basic Information Cluster (0x0039)
 #################################################################################
-# Cluster Revision: 3 (Matter 1.4.1)
-# Role: Application | Scope: Endpoint
+# Cluster Revision: 6 (Matter 1.6.1)
+# Role: Utility | Scope: Endpoint
 #
 # ATTRIBUTES:
 # ID     | Name                  | Type   | Constraint | Quality | Default | Access | Conf
 # -------|-----------------------|--------|------------|---------|---------|--------|-----
 # 0x0003 | ProductName           | string | max 32     |         | MS      | R V    | O
-# 0x0005 | NodeLabel             | string | max 32     | N       | ""      | RW VM  | M
+# 0x0005 | NodeLabel             | string | max 32     | N       | ""      | RW VM  | O
 # 0x000A | SoftwareVersionString | string | max 64     |         | MS      | R V    | O
 # 0x000F | SerialNumber          | string | max 32     |         | MS      | R V    | O
 # 0x0011 | Reachable             | bool   | all        |         | TRUE    | R V    | M
-# 0x0012 | UniqueID              | string | max 32     |         | MS      | R V    | O
+# 0x0012 | UniqueID              | string | max 32     |         | MS      | R V    | M
+#
+# EVENTS:
+# ID   | Name             | Priority | Conf
+# -----|------------------|----------|-----
+# 0x03 | ReachableChanged | INFO     | M
 #
 # Quality Flags:
 # - N: Non-volatile (persists across reboots)
@@ -96,14 +101,12 @@
 #################################################################################
 # Matter 1.4.1 Identify Cluster (0x0003)
 #################################################################################
-# See earlier documentation for full Identify cluster specification
 # Provides device identification functionality (visual/audible indication)
 #################################################################################
 
 #################################################################################
 # Matter 1.4.1 Groups Cluster (0x0004)
 #################################################################################
-# See earlier documentation for full Groups cluster specification
 # Enables grouping multiple devices for simultaneous control
 #################################################################################
 
@@ -128,8 +131,8 @@ class Matter_Plugin_Device : Matter_Plugin
   static var ARG_HTTP = "url"                       # domain name
   # static var UPDATE_TIME = 3000                     # update every 3s
   static var UPDATE_CMD = "Status 11"               # command to send for updates
-  static var PROBE_TIMEOUT = 1700                   # timeout of 1800 ms for probing, which gives at least 1s for TCP recovery
-  static var SYNC_TIMEOUT = 500                     # timeout of 700 ms for probing
+  static var PROBE_TIMEOUT = 1700                   # timeout of 1700 ms for probing, which gives at least 1s for TCP recovery
+  static var SYNC_TIMEOUT = 500                     # timeout in ms for synchronous calls to the remote (call_remote_sync)
 
   var http_remote                                   # instance of Matter_HTTP_remote
   var mqtt_remote                                   # instance of Matter_MQTT_remote
@@ -143,7 +146,7 @@ class Matter_Plugin_Device : Matter_Plugin
     0x0004: [0],                                    # Groups 1.3 p.21
     0x0005: [0,1,2,3,4,5],                          # Scenes 1.4 p.30 - no writable
   })
-  static var TYPES = { 0x0013: 1 }                  # fake type
+  static var TYPES = { 0x0013: 3 }                  # Bridged Node (rev 3), default for abstract bases; subclasses set their own TYPES
   # Inherited
   # var device                                        # reference to the `device` global object
   # var endpoint                                      # current endpoint
@@ -224,6 +227,70 @@ class Matter_Plugin_Device : Matter_Plugin
   end
 
   #############################################################
+  # Helpers to parse numeric values received from `MtrUpdate`
+  # for virtual devices
+  #############################################################
+  # _parse_virtual_number
+  #
+  # Args
+  #   val: number or string from the MtrUpdate JSON payload
+  #   units: list of accepted unit suffixes, like `["C", "F"]`, or nil
+  #
+  # Returns `nil` if `val` is not a number, or `[number, unit]`
+  # where `unit` is the matching entry of `units`, or `nil` if
+  # no unit suffix is present (raw Matter value).
+  # Suffix matching is case-insensitive, spaces before the unit are allowed.
+  def _parse_virtual_number(val, units)
+    var unit = nil
+    if type(val) == 'string'
+      import string
+      import json
+      var sz = size(val)
+      if units != nil
+        for u: units
+          var usz = size(u)
+          if (sz > usz) && string.endswith(val, u, true)
+            unit = u
+            val = val[0 .. sz - usz - 1]
+            break
+          end
+        end
+      end
+      val = json.load(val)                        # nil if not a valid JSON value
+    end
+    if type(val) != 'int' && type(val) != 'real'    return nil    end
+    return [val, unit]
+  end
+
+  #############################################################
+  # _round_virtual
+  #
+  # Round to nearest int, return `nil` if nil, NaN or outside `min_val..max_val`
+  def _round_virtual(val, min_val, max_val)
+    if val == nil || val != val                   return nil    end   # nil or NaN
+    if val <= min_val - 0.5 || val >= max_val + 0.5   return nil    end
+    return int(val + (val >= 0 ? 0.5 : -0.5))
+  end
+
+  #############################################################
+  # _parse_virtual_temperature
+  #
+  # Number or string without unit: hundredths of °C (`2250` is 22.50 °C)
+  # String with `C` or `F` suffix: degrees in that unit (`"22.5C"`, `"72.5F"`)
+  #
+  # Returns int in hundredths of °C, or `nil` if invalid
+  # or outside the range of Matter `temperature` type
+  def _parse_virtual_temperature(val)
+    var r = self._parse_virtual_number(val, ["C", "F"])
+    if r == nil   return nil   end
+    val = r[0]
+    if   r[1] == "F"    val = (val - 32) / 1.8 * 100
+    elif r[1] == "C"    val = val * 100
+    end
+    return self._round_virtual(val, -27315, 32767)
+  end
+
+  #############################################################
   # read an attribute
   #
   def read_attribute(session, ctx, tlv_solo)
@@ -268,7 +335,7 @@ class Matter_Plugin_Device : Matter_Plugin
         if !self.device.disable_bridge_mode
           var d1 = dtl.add_struct()
           d1.add_TLV(0, 0x06 #-TLV.U4-#, 0x0013)     # DeviceType
-          d1.add_TLV(1, 0x06 #-TLV.U4-#, 1)          # Revision
+          d1.add_TLV(1, 0x06 #-TLV.U4-#, 3)          # Revision (Bridged Node rev 3, Matter 1.6.1)
         end
         return dtl
       end
@@ -320,7 +387,10 @@ class Matter_Plugin_Device : Matter_Plugin
         else
           return tlv_solo.set(0x08 #-TLV.BOOL-#, 1)     # by default we are reachable
         end
-      elif attribute == 0xFFFA && self.BRIDGE && self.http_remote != nil  # EventList
+      elif attribute == 0xFFFA          #  ---------- EventList ----------
+        # ReachableChanged is mandatory. HTTP and MQTT remotes publish it from
+        # device.http_reachable_changed() / mqtt_reachable_changed(). Local and
+        # Zigbee endpoints are always reachable, so the event never fires.
         var events = matter.TLV.Matter_TLV_array()
         events.add_TLV(nil, 0x06 #-TLV.U4-#, 0x03)     # ReachableChanged
         return events
@@ -348,8 +418,7 @@ class Matter_Plugin_Device : Matter_Plugin
         return true
       elif command == 0x0001            # ---------- IdentifyQuery ----------
         # create IdentifyQueryResponse
-        # ID=1
-        #  0=Certificate (octstr)
+        #  0=Timeout
         var iqr = TLV.Matter_TLV_struct()
         iqr.add_TLV(0, 0x06 #-TLV.U4-#, 0)       # Timeout
         ctx.command = 0x00              # IdentifyQueryResponse
@@ -736,39 +805,11 @@ class Matter_Plugin_Device : Matter_Plugin
   #############################################################
   #############################################################
 
-  #######################################################################
-  # _parse_sensor_entry: internal helper function
-  #
-  # Used internally by `update_virtual`
-  #
-  # Args
-  #   payload: the native payload (converted from JSON) from MtrUpdate
-  #   key: key name in the JSON payload to read from, do nothing if key does not exist or content is `null`
-  #   type_func: type enforcer for value, typically `int`, `bool`, `str`, `number`, `real`
-  #   old_val: previous value, used to detect a change or return the value unchanged
-  #   cluster/attribute: in case the value has change, publish a change to cluster/attribute
-  #
-  # Returns:
-  #   `old_val` if key does not exist, JSON value is `null`, or value is unchanged
-  #   or new value from JSON (which is the new shadow value)
-  #
-  def _parse_sensor_entry(payload, key, old_val, type_func, cluster, attribute)
-    var val = payload.find(key)
-    if (val != nil)
-      val = type_func(val)
-      if val != old_val
-        self.attribute_updated(cluster, attribute)   # CurrentPositionTiltPercent100ths
-      end
-      return val
-    end
-    return old_val
-  end
-
   #############################################################
   # For Zigbee devices
   #############################################################
   #############################################################
-  # attributes_refined
+  # zigbee_received
   #
   # Filtered to only events for this endpoint
   #
@@ -781,7 +822,7 @@ class Matter_Plugin_Device : Matter_Plugin
       var entry = attr_list[idx]
       if (entry.key == self.ZIGBEE_NAME)
         var val = self.pre_value(entry.val)
-        var update_list = { self.JSON_NAME : val }   # Matter temperature is 1/100th of degrees
+        var update_list = { self.JSON_NAME : val }   # Value is already converted to Matter units by pre_value()
         self.update_virtual(update_list)
         log(f"MTR: [{self.endpoint:02X}] {self.JSON_NAME} updated {update_list}", 3)
         return nil

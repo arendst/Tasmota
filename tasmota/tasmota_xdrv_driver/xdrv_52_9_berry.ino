@@ -152,7 +152,7 @@ int32_t callBerryEventDispatcher(const char *type, const char *cmd, int32_t idx,
       be_pushstring(vm, cmd != nullptr ? cmd : "");
       be_pushint(vm, idx);
       be_pushstring(vm, payload != nullptr ? payload : "");  // empty json
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       if (data_len > 0) {
         be_pushbytes(vm, payload, data_len);    // if data_len is set, we also push raw bytes
         ret = be_pcall(vm, 6);   // 6 arguments
@@ -160,7 +160,7 @@ int32_t callBerryEventDispatcher(const char *type, const char *cmd, int32_t idx,
       } else {
         ret = be_pcall(vm, 5);   // 5 arguments
       }
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       if (ret != 0) {
         be_error_pop_all(berry.vm);             // clear Berry stack
         return ret;
@@ -207,12 +207,12 @@ static void callBerryTasmotaFunc(const char * method_name) {
   if (be_getglobal(vm, "tasmota")) {
     if (be_getmethod(vm, -1, method_name)) {
       be_pushvalue(vm, -2); // add instance as first arg
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       int32_t ret = be_pcall(vm, 1);
       if (ret != 0) {
         be_error_pop_all(berry.vm);             // clear Berry stack
       }
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       be_pop(vm, 1);
     }
     be_pop(vm, 1);  // remove method
@@ -401,8 +401,8 @@ void BerryInit(void) {
     comp_set_strict(berry.vm);  /* Enable strict mode in Berry compiler, equivalent of `import strict` */
     be_set_ctype_func_handler(berry.vm, be_call_ctype_func);
 
-    if (UsePSRAM()) {     // if PSRAM is available, raise the max size to 512kb
-      berry.vm->bytesmaxsize = 512 * 1024;
+    if (UsePSRAM()) {     // if PSRAM is available, raise the max size to 1024kb
+      berry.vm->bytesmaxsize = BERRY_MAX_BYTES_SIZE_PSRAM;
     }
 
     be_load_custom_libs(berry.vm);  // load classes and modules
@@ -471,12 +471,13 @@ void BrLoad(const char * script_name) {
   if (!be_isnil(berry.vm, -1)) {
     be_pushstring(berry.vm, script_name);
 
-    BrTimeoutStart();
-    if (be_pcall(berry.vm, 1) != 0) {
+    bool br_outermost = BrTimeoutStart();
+    int32_t ret = be_pcall(berry.vm, 1);
+    BrTimeoutEnd(br_outermost);
+    if (ret != 0) {
       be_error_pop_all(berry.vm);             // clear Berry stack
       return;
     }
-    BrTimeoutReset();
     bool loaded = be_tobool(berry.vm, -2);  // did it succeed?
     be_pop(berry.vm, 2);
     if (loaded) {
@@ -519,9 +520,9 @@ void CmndBrRun(void) {
     }
     if (0 != ret_code) break;
 
-    BrTimeoutStart();
+    bool br_outermost = BrTimeoutStart();
     ret_code = be_pcall(berry.vm, 0);     // execute code
-    BrTimeoutReset();
+    BrTimeoutEnd(br_outermost);
   } while (0);
 
   if (0 == ret_code) {
@@ -564,9 +565,9 @@ void BrREPLRun(char * cmd) {
       // AddLog(LOG_LEVEL_INFO, PSTR(">>>> be_loadbuffer cmd1 '%s', ret=%i"), cmd, ret_code);
     }
     if (0 == ret_code) {    // code is ready to run
-      BrTimeoutStart();
+      bool br_outermost = BrTimeoutStart();
       ret_code = be_pcall(berry.vm, 0);     // execute code
-      BrTimeoutReset();
+      BrTimeoutEnd(br_outermost);
       // AddLog(LOG_LEVEL_INFO, PSTR(">>>> be_pcall ret=%i"), ret_code);
       if (0 == ret_code) {
         if (!be_isnil(berry.vm, 1)) {
@@ -637,10 +638,22 @@ const char HTTP_SCRIPT_BERRY_CONSOLE[] PROGMEM =
           "sn=t.scrollTop;"
           "clearTimeout(ft);"
           "lt=setTimeout(l,ltm);" // webrefresh timer....
+        "}else if(x.readyState==4&&x.status>0){"  // HTTP error (status 0 is abort/network, ignored)
+          "var t1=document.createElement('div');"
+          "t1.classList.add('br1');"
+          "t1.style.color='#f44';"
+          "t1.innerText='HTTP error '+x.status+' '+x.statusText;"
+          "t.appendChild(t1);"
+          "t.scrollTop=1e8;"
+          "sn=t.scrollTop;"
+          "clearTimeout(ft);"
+          "lt=setTimeout(l,ltm);" // keep polling
         "}"
       "};"
-      "x.open('GET','bc?c2='+id+o,true);"  // Related to Webserver->hasArg("c2") and WebGetArg("c2", stmp, sizeof(stmp))
-      "x.send();"
+      // POST body has no request-target length limit (WebServer WEBSERVER_MAX_URI_LEN, 414 URI Too Long)
+      "x.open('POST','bc',true);"
+      "x.setRequestHeader('Content-Type','application/x-www-form-urlencoded');"
+      "x.send('c2='+id+o);"  // Related to Webserver->hasArg("c2") and Webserver->arg("c1")
       "ft=setTimeout(l,2e4);" // fail timeout, triggered 20s after asking for XHR
     "}else{"
       "lt=setTimeout(l,ltm);" // webrefresh timer....
@@ -795,6 +808,7 @@ void HandleBerryConsole(void)
     BerryInit();
     Webserver->sendHeader("Location", "/bc", true);
     Webserver->send(302, "text/plain", "");
+    return;                               // Don't send the console page after the redirect
   }
 
   AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_HTTP "Berry " D_CONSOLE));
@@ -837,6 +851,7 @@ bool Xdrv52(uint32_t function)
         BrLoad("autoexec.be");   // run autoexec.be at first tick, so we know all modules are initialized
         callBerryString(berry.vm, be_post_autoxec_code);
         berry.autoexec_done = true;
+        HEAP_MAP(PSTR("autoexec"))
 
 #ifdef USE_WEBSERVER
         // check if `web_add_handler` was missed, for example because of Berry VM restart

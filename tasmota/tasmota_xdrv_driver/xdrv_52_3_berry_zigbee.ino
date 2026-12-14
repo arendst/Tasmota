@@ -222,9 +222,9 @@ extern "C" {
         be_pushcomptr(vm, (void*) zcl_frame);
         be_pushcomptr(vm, (void*) attr_list);
         be_pushint(vm, idx);
-        BrTimeoutStart();
+        bool br_outermost = BrTimeoutStart();
         ret = be_pcall(vm, 5);   // 5 arguments
-        BrTimeoutReset();
+        BrTimeoutEnd(br_outermost);
         if (ret != 0) {
           be_error_pop_all(berry.vm);             // clear Berry stack
           return ret;

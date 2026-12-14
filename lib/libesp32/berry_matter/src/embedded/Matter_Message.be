@@ -57,7 +57,6 @@ class Matter_Frame
   var vendor_id                   # (opt)
   var ack_message_counter         # (opt)
   var sec_extensions
-  # var
   var app_payload_idx             # index where the application payload starts
   # for UDP, remote_ip and remote_port to send back to
   var remote_ip, remote_port
@@ -344,8 +343,7 @@ class Matter_Frame
 
 
   #############################################################
-  # decrypt with I2S key
-  # return cleartext or `nil` if failed
+  # decrypt with I2R key
   #
   # frame.raw is decrypted in-place and the MIC is removed
   # returns true if successful
@@ -359,18 +357,13 @@ class Matter_Frame
     # decrypt the message with `i2r` key
     var i2r = session.get_i2r()
 
-    # check privacy flag, p.127
-    if self.sec_p
-      # compute privacy key, p.71
-      log("MTR: >>>>>>>>>>>>>>>>>>>> Compute Privacy TODO", 2)
-      var k = session.get_i2r_privacy()
-      var mic = raw[-16..]      # take last 16 bytes as signature
-      var n = bytes().add(self.local_session_id, -2) + mic[5..15]   # session in Big Endian
-      var m = self.raw[4 .. self.payload_idx-1]
-      var m_clear = crypto.AES_CTR(k).decrypt(m, n, 2)
-      # replace in-place
-      self.raw = self.raw[0..3] + m_clear + m[self.payload_idx .. ]
-    end
+    # Privacy (P flag) is not handled here. MessageHandler.msg_received drops
+    # P=1 frames before the session lookup, so decrypt() never sees one.
+    # This is not a problem: privacy is only used on group messages (CHIP sets
+    # P on every outgoing group message and drops P=1 on unicast), and Tasmota
+    # does not support group transport. Group support will need to remove
+    # privacy before decode_header() reads the message counter and node IDs,
+    # using the group privacy key.
 
     # recompute nonce
     var n = self.message_handler._n_bytes     # use cached bytes() object to avoid allocation
@@ -411,7 +404,6 @@ class Matter_Frame
 
   #############################################################
   # encrypt with R2I key
-  # return true if ok
   # changes the raw buffer in-place
   def encrypt()
     import crypto
@@ -420,7 +412,7 @@ class Matter_Frame
     var payload_idx = self.payload_idx
     var tag_len = 16
 
-    # encrypt the message with `i2r` key
+    # encrypt the message with `r2i` key
     var r2i = session.get_r2i()
 
     # recompute nonce

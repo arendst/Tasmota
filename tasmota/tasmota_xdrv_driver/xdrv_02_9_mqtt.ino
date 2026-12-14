@@ -40,6 +40,8 @@ WiFiClient EspClient;                     // Wifi Client - non-TLS
   int httpsClientReturn;
 #endif // USE_MQTT_AZURE_DPS_SCOPEID
   #include <base64.hpp>
+  #include <libb64/cencode.h>
+  extern "C" int base64_encode_chars(const char* plaintext_in, int length_in, char* code_out);
   #include <t_bearssl.h>
   #include <JsonParser.h>
 #endif  // USE_MQTT_AZURE_IOT
@@ -353,8 +355,8 @@ void MqttInit(void) {
     br_hmac_update(&hmac_context, dataToSignChar, sizeof(dataToSignChar)-1);
     br_hmac_out(&hmac_context, encryptedSignature);
 
-    // base64 decode the HMAC to a char
-    encode_base64(encryptedSignature, br_hmac_size(&hmac_context), encodedSignature);
+    // base64 encode the HMAC to a char
+    base64_encode_chars((const char*)encryptedSignature, br_hmac_size(&hmac_context), (char*)encodedSignature);
 
     // creating the real SAS Token
     AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "sha256 signature is '%s'"), String((char*)encodedSignature).c_str());
@@ -1066,6 +1068,9 @@ void MqttPublishLoggingAsync(bool refresh) {
   static uint32_t index = 1;
 
   if (!Settings->mqttlog_level || !Settings->flag.mqtt_enabled || !Mqtt.connected) { return; }  // SetOption3 - Enable MQTT
+#ifdef USE_TASMESH
+  if (MESHroleNode()) { return; }        // A node sends its mqtt messages as packets which are logged too: publishing the log would loop until out of memory
+#endif  // USE_TASMESH
   if (refresh && !NeedLogRefresh(Settings->mqttlog_level, index)) { return; }
 
   char* line;
@@ -1811,11 +1816,10 @@ void MqttReconnect(void) {
 #ifdef USE_MQTT_TLS
   if (Mqtt.mqtt_tls && (tlsClient != NULL)) {
     int32_t cipher_suite = tlsClient->getLastCipherSuite();
-    if (BR_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 == cipher_suite) {
-      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "TLS cipher suite: %s"), PSTR("ECDHE_RSA_AES_128_GCM_SHA256"));
-    } else if (BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 == cipher_suite) {
-      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "TLS cipher suite: %s"), PSTR("ECDHE_ECDSA_AES_128_GCM_SHA256"));
-    } else if (0 != cipher_suite) {
+    if ((cipher_suite >= 0xC02B) && (cipher_suite <= 0xC030)) {   // offered: 0xC02B/0xC02C ECDSA, 0xC02F/0xC030 RSA, odd = AES-128
+      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "TLS cipher suite: ECDHE_%s_AES_%s"),
+        (cipher_suite < 0xC02F) ? PSTR("ECDSA") : PSTR("RSA"), (cipher_suite & 1) ? PSTR("128_GCM_SHA256") : PSTR("256_GCM_SHA384"));
+    } else if (cipher_suite) {
       AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "TLS cipher suite: 0x%04X"), cipher_suite);
     }
   }
@@ -2011,7 +2015,7 @@ void CmndPublish(void) {
       strlcpy(stemp1, mqtt_part, sizeof(stemp1));
       ReplaceChar(stemp1, '#', ' ');
       if ((payload_part != nullptr) && strlen(payload_part)) {
-        Response_P(payload_part);
+        Response_P(PSTR("%s"), payload_part);  // GHSA-mqvf-h9rf-m9j5 - remove possible format information resulting in exception
       } else {
         ResponseClear();
       }

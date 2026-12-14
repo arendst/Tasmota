@@ -1,5 +1,5 @@
 #
-# Matter_HTTP_async.be - implements a generic async non-blocking TCP connection
+# Matter_HTTP_async.be - implements an async non-blocking HTTP GET over TCP
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -44,12 +44,12 @@ class Matter_HTTP_async : Matter_TCP_async
   var is_chunked                                  # true if the content is chunked
   var chunk_size                                  # nil or int, size of the current chunk
   static var HTTP_GET = "GET %s HTTP/1.1\r\n"     # see https://stackoverflow.com/questions/6686261/what-at-the-bare-minimum-is-required-for-an-http-request
-                        "Host %s:%s\r\n"
+                        "Host: %s:%s\r\n"
                         "Connection: close\r\n"
                         "\r\n"
 
   static var HTTP_GET_AUTH =  "GET %s HTTP/1.1\r\n"     # same with auth
-                              "Host %s:%s\r\n"
+                              "Host: %s:%s\r\n"
                               "Authorization: Basic %s\r\n"
                               "Connection: close\r\n"
                               "\r\n"
@@ -112,7 +112,6 @@ class Matter_HTTP_async : Matter_TCP_async
     var payload = nil
     var spinlock = self.SPINLOCK
 
-    # try
     var ret = self.begin(cmd)
     if ret      # true just means that DNS was ok and that nothing went wrong
       while self.http_status == 0
@@ -166,15 +165,17 @@ class Matter_HTTP_async : Matter_TCP_async
       self.phase = 1                      # proceed to parsing headers
       self.parse_http_headers()
     elif size(self.response) > 100        # if no match and we still have 100 bytes, then it fails
-      self.close()
       self.status = -4
+      self.http_status = -1               # set before `close()` so `event_closed()` does not report success
+      self.close()
+      self.event_http_failed()
     end
   end
 
   #############################################################
-  # parse_http_status_line
+  # parse_http_headers
   #
-  # Parse incoming HTTP status line
+  # Parse incoming HTTP headers
   def parse_http_headers()
     while true
       # print("parse_http_headers", "self.response_offset=", self.response_offset)
@@ -193,10 +194,10 @@ class Matter_HTTP_async : Matter_TCP_async
           self.phase = 2
           self.parse_http_payload()         # continue to parsing payload
         end
-        if size(self.response) > 1024       # we don't accept a single header larger than 1KB
-          self.close()
+        if size(self.response) > 1024       # fail if the response buffer exceeds 1 KB
           self.status = -4
-          self.http_status = -1
+          self.http_status = -1             # set before `close()` so `event_closed()` does not report success
+          self.close()
           self.event_http_failed()
         end
         return
@@ -205,9 +206,9 @@ class Matter_HTTP_async : Matter_TCP_async
   end
 
   #############################################################
-  # parse_http_status_line
+  # parse_http_payload
   #
-  # Parse incoming HTTP status line
+  # Parse incoming HTTP payload (chunked or not)
   def parse_http_payload()
     if self.is_chunked
       while true
@@ -262,7 +263,7 @@ class Matter_HTTP_async : Matter_TCP_async
   # Send http request
   def send_http()
     import string
-    # "GET %s HTTP/1.1\r\nHost %s:%s\r\nConnection: close\r\n\r\n"
+    # "GET %s HTTP/1.1\r\nHost: %s:%s\r\nConnection: close\r\n\r\n"
     self.response = ""
 
     # special formatting for IPv6
@@ -281,9 +282,9 @@ class Matter_HTTP_async : Matter_TCP_async
     var ret = self.write(req)
     if ret != size(req)
       # print("Could not send","size=",size(req),"ret=",ret)
-      self.close()
       self.status = -4
-      self.http_status = -1
+      self.http_status = -1               # set before `close()` so `event_closed()` does not report success
+      self.close()
       self.event_http_failed()
     end
   end
@@ -301,7 +302,6 @@ class Matter_HTTP_async : Matter_TCP_async
   # event_available:   incoming data is ready to be retrieved with `read()` or `readbytes()`
   # event_listening:    outgoing buffer is empty, ready to send data with `write()`
   #   From HTTP
-  # event_http_status_code: received HTTP status code (stored in `status_code`)
   # event_http_header:      received HTTP header (not stored except `is_chunked`)
   # event_http_headers_end: all HTTP headers received
   #   Always finishes with one of:
@@ -326,13 +326,6 @@ class Matter_HTTP_async : Matter_TCP_async
     self.receive()
   end
 
-  #############################################################
-  # event_http_status_code
-  #
-  # Received status_code
-  def event_http_status_code(status_code, status_message)
-    self.status_code = status_code
-  end
 
   #############################################################
   # event_http_header
@@ -372,8 +365,8 @@ class Matter_HTTP_async : Matter_TCP_async
       # connection timeout
       # print("Connected timeout in", tasmota.millis() - self.time_start, "ms")
       self.status = -3
+      self.http_status = -2               # set before `close()` so `event_closed()` does not report success
       self.close()
-      self.http_status = -2
       self.event_http_timeout()
     else
 
@@ -410,13 +403,13 @@ class Matter_HTTP_async : Matter_TCP_async
   #############################################################
   # event_http_failed
   #
-  # Transaction finished sucessfully, result in self.payload
+  # HTTP request failed (not a timeout), no payload
   def event_http_failed()     end
   def event_refused()         self.http_status = -1   self.event_http_failed()  end
   #############################################################
   # event_http_timeout
   #
-  # Transaction finished sucessfully, result in self.payload
+  # HTTP request timed out, no payload
   def event_http_timeout()    end
   def event_timeout()         self.http_status = -2   self.event_http_timeout()  end
 
@@ -427,12 +420,12 @@ matter.HTTP_async = Matter_HTTP_async
 
 # Example
 
-tcp = matter.HTTP_async("192.168.2.200", 80, 1000)
+tcp = matter.HTTP_async("192.0.2.200", 80, 1000)
 tcp.begin("/cm?cmnd=Status%208")
 tcp.begin("/")
 
 # Synchronous examples
-tcp = matter.HTTP_async("192.168.2.200", 80, 1000)
+tcp = matter.HTTP_async("192.0.2.200", 80, 1000)
 print(tcp.begin_sync("/cm?cmnd=Status%208", 500))
 print(tcp.begin_sync("/", 500))
 

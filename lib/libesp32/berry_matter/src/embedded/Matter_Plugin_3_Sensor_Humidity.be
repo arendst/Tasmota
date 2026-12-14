@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_Sensor_Humidity.be - implements the behavior for a Humidity Sensor
+# Matter_Plugin_3_Sensor_Humidity.be - implements the behavior for a Humidity Sensor
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
 #
@@ -87,6 +87,8 @@
 # - Typical range: 0-100% (0-10000 in Matter units)
 # - Sensor readings are filtered and matched from Tasmota's JSON sensor data
 # - Value is stored in shadow_value as int (0-10000)
+# - Virtual (`v_humidity`) MtrUpdate: numbers are raw 0.01%, strings may carry
+#   a `%` suffix ("45.5%") and are converted (see update_virtual)
 #################################################################################
 
 import matter
@@ -115,6 +117,28 @@ class Matter_Plugin_Sensor_Humidity : Matter_Plugin_Sensor
   end
 
   #############################################################
+  # update_virtual
+  #
+  # Parse values received from `MtrUpdate {"Name":"...", "Humidity":...}`
+  # - number or string without unit: raw Matter value in hundredths of percent (`4550`)
+  # - string with `%` suffix: percent (`"45.5%"`)
+  # Returns an error string if the value is not a number or outside 0..10000
+  def update_virtual(payload)
+    var val = payload.find(self.JSON_NAME)
+    if val != nil
+      var r = self._parse_virtual_number(val, ["%"])
+      val = nil
+      if r != nil
+        val = (r[1] != nil) ? r[0] * 100 : r[0]
+        val = self._round_virtual(val, 0, 10000)
+      end
+      if val == nil   return f"Invalid '{self.JSON_NAME}'"   end
+      payload[self.JSON_NAME] = val
+    end
+    return super(self).update_virtual(payload)
+  end
+
+  #############################################################
   # Called when the value changed compared to shadow value
   #
   # This must be overriden.
@@ -135,7 +159,7 @@ class Matter_Plugin_Sensor_Humidity : Matter_Plugin_Sensor
       if   attribute == 0x0000          #  ---------- Humidity / u16 ----------
         return tlv_solo.set_or_nil(0x06 #-TLV.U4-#, int(self.shadow_value))
       elif attribute == 0x0001          #  ---------- MinMeasuredValue / u16 ----------
-        return tlv_solo.set(0x06 #-TLV.U4-#, 500)  # 0%
+        return tlv_solo.set(0x06 #-TLV.U4-#, 500)  # 5%
       elif attribute == 0x0002          #  ---------- MaxMeasuredValue / u16 ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, 10000)  # 100%
       end

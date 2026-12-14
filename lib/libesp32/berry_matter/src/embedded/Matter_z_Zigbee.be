@@ -20,9 +20,10 @@
 import matter
 
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
-# IMPORTANT: this class is included in build only if `#define USE_ZIGBEE` is defined in `C`
+# IMPORTANT: the class is always compiled, but the `matter_zigbee` module is only registered
+# when `USE_ZIGBEE` is defined (lib/libesp32/berry/default/be_modtab.c, `#ifdef USE_ZIGBEE`).
 #
-# This is managed in matter_module with includes
+# Matter detects it at runtime with `is_zigbee_present()`.
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
 
@@ -61,6 +62,12 @@ class Matter_Zigbee_Mapper
   def parse_configuration(config)
     import zigbee
     import string
+    # reset cached resolution, `parse_configuration()` is also called when the config is edited in place
+    # otherwise `resolve_zb_device()` keeps the previous device and endpoint
+    self.zigbee_device = nil
+    self.shortaddr = nil
+    self.endpoint = nil
+    self.device_arg_str = nil
     self.device_arg = config.find('zigbee_device', nil)
     # parse optional ":<endpoint>" explicit suffix
     if (type(self.device_arg) == 'string')
@@ -202,6 +209,10 @@ class Matter_Zigbee_Mapper
   # zb_single_command
   #
   # Convert a `MtrReceived` unitary payload to a Zigbee command
+  #
+  # `Level` is not a `MtrReceived` key, it is sent directly for Matter MoveToLevel:
+  # raw Zigbee MoveToLevel 0x0008/0x00 (without On/Off), the light is never switched on or off.
+  # `Bri` is `ZbSend Dimmer`, i.e. MoveToLevelWithOnOff 0x0008/0x04.
   def zb_single_command(key, value)
     # to ease caller, we accept nil arguments and do nothing
     var cmd
@@ -216,6 +227,8 @@ class Matter_Zigbee_Mapper
       cmd = f'ZbSend {{"Device":"{dev}"{ep},"Send":{{"Dimmer":{value:i}}}}}'
     elif (key == 'CT')
       cmd = f'ZbSend {{"Device":"{dev}"{ep},"Send":{{"CT":{value:i}}}}}'
+    elif (key == 'Level')     # Level (uint8) and TransitionTime 1s (uint16 LE), as `ZbSend Dimmer`
+      cmd = f'ZbSend {{"Device":"{dev}"{ep},"Send":"0008!00/{value:02X}0A00"}}'
     end
     # send command
     if (cmd != nil)
@@ -249,7 +262,7 @@ class Matter_Zigbee
 
 
   #############################################################
-  # attributes_refined
+  # attributes_final
   #
   # Called by Zigbee mapping whenever a new event is received
   def attributes_final(event_type, frame, attr_list, shortaddr)

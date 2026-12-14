@@ -40,7 +40,7 @@
 # - 0x003F: Group Key Management (M) - Group communication keys
 #
 # OPTIONAL CLUSTERS (Server):
-# - 0x002A: OTA Software Update Requestor (O) - Firmware updates
+# - 0x002A: OTA Software Update Requestor (O) - Firmware updates (not implemented)
 # - 0x002B: Localization Configuration (O) - Locale settings
 # - 0x002C: Time Format Localization (O) - Time/date formatting
 # - 0x002D: Unit Localization (O) - Unit preferences (Matter 1.3+)
@@ -68,9 +68,9 @@ import matter
 
 class Matter_Plugin_Root : Matter_Plugin
 #################################################################################
-# Matter 1.4.1 Basic Information Cluster (0x0028)
+# Matter 1.6.1 Basic Information Cluster (0x0028)
 #################################################################################
-# Cluster Revision: 3 (Matter 1.4.1)
+# Cluster Revision: 6 (Matter 1.6.1)
 # Role: Utility | Scope: Node
 #
 # Provides device identification, versioning, and capability information.
@@ -82,7 +82,7 @@ class Matter_Plugin_Root : Matter_Plugin
 # 0x0001 | VendorName              | string  | max 32     | F       | -       | R V    | M
 # 0x0002 | VendorID                | uint16  | all        | F       | -       | R V    | M
 # 0x0003 | ProductName             | string  | max 32     | F       | -       | R V    | M
-# 0x0004 | ProductID               | uint16  | all        | F       | -       | R V    | O
+# 0x0004 | ProductID               | uint16  | all        | F       | -       | R V    | M
 # 0x0005 | NodeLabel               | string  | max 32     | N       | ""      | RW VM  | M
 # 0x0006 | Location                | string  | 2          | N       | "XX"    | RW VA  | M
 # 0x0007 | HardwareVersion         | uint16  | all        | F       | 0       | R V    | M
@@ -91,12 +91,19 @@ class Matter_Plugin_Root : Matter_Plugin
 # 0x000A | SoftwareVersionString   | string  | 1-64       | F       | -       | R V    | M
 # 0x000F | SerialNumber            | string  | max 32     | F       | -       | R V    | O
 # 0x0011 | Reachable               | bool    | all        | -       | true    | R V    | O
-# 0x0012 | UniqueID                | string  | max 32     | F       | -       | R V    | O
+# 0x0012 | UniqueID                | string  | max 32     | F       | -       | R V    | M
 # 0x0013 | CapabilityMinima        | struct  | -          | F       | -       | R V    | M
+# 0x0015 | SpecificationVersion    | uint32  | desc       | F       | 0       | R V    | M
+# 0x0016 | MaxPathsPerInvoke       | uint16  | min 1      | F       | 1       | R V    | M
+# 0x0018 | ConfigurationVersion    | uint32  | min 1      | N       | 1       | R V    | M
 #
 # CapabilityMinima Structure:
 #   - CaseSessionsPerFabric (uint16): Min 3
 #   - SubscriptionsPerFabric (uint16): Min 3
+#   - SimultaneousInvocationsSupported (uint16): Min 1 (revision 6)
+#   - SimultaneousWritesSupported (uint16): Min 1 (revision 6)
+#   - ReadPathsSupported (uint16): Min 9 (revision 6)
+#   - SubscribePathsSupported (uint16): Min 3 (revision 6)
 #
 # EVENTS:
 # ID   | Name    | Priority | Conf
@@ -171,8 +178,7 @@ class Matter_Plugin_Root : Matter_Plugin
 # 0x0003 | ConnectMaxTimeSeconds | uint8  | all        | F       | 30      | R V    | M
 # 0x0004 | InterfaceEnabled      | bool   | all        | N       | true    | RW VA  | M
 #
-# COMMANDS (Wi-Fi):
-# - ScanNetworks, AddOrUpdateWiFiNetwork, RemoveNetwork, ConnectNetwork
+# COMMANDS (Wi-Fi) implemented: AddOrUpdateWiFiNetwork, ConnectNetwork
 #
 # NOTES:
 # - Tasmota implements Wi-Fi variant (WI feature)
@@ -353,7 +359,7 @@ class Matter_Plugin_Root : Matter_Plugin
 # ID     | Name                              | Type         | Constraint | Quality | Default | Access | Conf
 # -------|-----------------------------------|--------------|------------|---------|---------|--------|-----
 # 0x0000 | ACL                               | list[struct] | fixed 1    | NF      | wildcard| R FA   | M
-# 0x0001 | Extension                         | list[struct] | max 4      | NF      | []      | RW FA  | O
+# 0x0001 | Extension                         | list[struct] | max 4      | NF      | []      | RW FA  | O (not implemented)
 # 0x0002 | SubjectsPerAccessControlEntry     | uint16       | min 4      | F       | 4       | R V    | M
 # 0x0003 | TargetsPerAccessControlEntry      | uint16       | min 3      | F       | 3       | R V    | M
 # 0x0004 | AccessControlEntriesPerFabric     | uint16       | fixed 1    | F       | 1       | R V    | M
@@ -381,9 +387,9 @@ class Matter_Plugin_Root : Matter_Plugin
 #################################################################################
 
 #################################################################################
-# Matter 1.4.1 Group Key Management Cluster (0x003F)
+# Matter 1.6.1 Group Key Management Cluster (0x003F)
 #################################################################################
-# Cluster Revision: 1 (Matter 1.4.1)
+# Cluster Revision: 4 (Matter 1.6.1)
 # Role: Utility | Scope: Node
 #
 # Manages group communication encryption keys.
@@ -585,7 +591,7 @@ class Matter_Plugin_Root : Matter_Plugin
 #
 # Provides software-level diagnostic information.
 #
-# ATTRIBUTES (All Optional):
+# ATTRIBUTES (All Optional, none implemented):
 # ID     | Name                  | Type   | Constraint | Quality | Default | Access | Conf
 # -------|----------------------|--------|------------|---------|---------|--------|-----
 # 0x0000 | ThreadMetrics        | list   | -          | -       | []      | R V    | O
@@ -991,11 +997,11 @@ class Matter_Plugin_Root : Matter_Plugin
         bci.add_TLV(1, 0x06 #-TLV.U4-#, 900)     # MaxCumulativeFailsafeSeconds
         return bci
       elif attribute == 0x0002          # ---------- RegulatoryConfig / RegulatoryLocationType ----------
-        return tlv_solo.set(0x06 #-TLV.U4-#, 2)    # 2 = IndoorOutdoor | esp-matter = 0
+        return tlv_solo.set(0x06 #-TLV.U4-#, 2)    # 2 = IndoorOutdoor
       elif attribute == 0x0003          # ---------- LocationCapability / RegulatoryLocationType----------
         return tlv_solo.set(0x06 #-TLV.U4-#, 2)    # 2 = IndoorOutdoor
       elif attribute == 0x0004          # ---------- SupportsConcurrentConnection / bool ----------
-        return tlv_solo.set(0x08 #-TLV.BOOL-#, false)    # false - maybe can set to true
+        return tlv_solo.set(0x08 #-TLV.BOOL-#, false)    # false
       end
     # ====================================================================================================
     elif cluster == 0x0032              # ========== Diagnostic Logs Cluster 11.10 p.637 ==========
@@ -1005,7 +1011,7 @@ class Matter_Plugin_Root : Matter_Plugin
     elif cluster == 0x0033              # ========== General Diagnostics Cluster 11.11 p.642 ==========
 
       if   attribute == 0x0000          #  ---------- NetworkInterfaces ----------
-        var nwi = TLV.Matter_TLV_array() # list network interfaces, empty list for now, p.647
+        var nwi = TLV.Matter_TLV_array() # list network interfaces that are up (ethernet, wifi), p.647
 
         var tas_eth = tasmota.eth()
         if (tas_eth['up'])
@@ -1043,11 +1049,11 @@ class Matter_Plugin_Root : Matter_Plugin
         return nwi
       elif attribute == 0x0001          #  ---------- RebootCount u16 ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, tasmota.cmd("Status 1", true)['StatusPRM']['BootCount'])
-      elif attribute == 0x0002          #  ---------- UpTime u16 ----------
+      elif attribute == 0x0002          #  ---------- UpTime / uint64 ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, tasmota.cmd("Status 11", true)['StatusSTS']['UptimeSec'])
       # TODO add later other attributes
       elif attribute == 0x0008          #  ---------- TestEventTriggersEnabled bool ----------
-        return tlv_solo.set(0x08 #-TLV.BOOL-#, false)    # false - maybe can set to true
+        return tlv_solo.set(0x08 #-TLV.BOOL-#, false)    # false
       end
         
     # ====================================================================================================
@@ -1092,7 +1098,6 @@ class Matter_Plugin_Root : Matter_Plugin
         return tlv_solo.set(0x07 #-TLV.U8-#, epoch_us)
       elif attribute == 0x0001          #  ---------- Granularity / enum ----------
         return tlv_solo.set(0x06 #-TLV.U4-#, 3)     # MillisecondsGranularity (NTP every hour, i.e. 36ms max drift)
-      # TODO add some missing args
       elif attribute == 0x0007          #  ---------- LocalTime / epoch_us ----------
         var unix_time = tasmota.rtc('local')
         if unix_time < 946684800 #-self.MATTER_EPOCH_OFFSET-#
@@ -1111,12 +1116,12 @@ class Matter_Plugin_Root : Matter_Plugin
         var nocl = TLV.Matter_TLV_array() # NOCs, p.711
         var fabs = ctx.fabric_filtered ? [session.get_fabric()] : self.device.sessions.active_fabrics()
         for loc_fabric: fabs
-          if loc_fabric.is_marked_for_deletion()    continue end    # fabric is scheduled for deletion
           if loc_fabric == nil    continue  end
+          if loc_fabric.is_marked_for_deletion()    continue end    # fabric is scheduled for deletion
           var nocs = nocl.add_struct(nil)
           nocs.add_TLV(1, 0x11 #-TLV.B2-#, loc_fabric.get_noc())      # NOC
           nocs.add_TLV(2, 0x11 #-TLV.B2-#, loc_fabric.get_icac())     # ICAC
-          nocs.add_TLV(0xFE, 0x06 #-TLV.U4-#, loc_fabric.get_fabric_index())    # Label
+          nocs.add_TLV(0xFE, 0x06 #-TLV.U4-#, loc_fabric.get_fabric_index())    # FabricIndex
         end
         return nocl
       elif attribute == 0x0001          #  ---------- Fabrics / list[FabricDescriptorStruct] ----------
@@ -1143,9 +1148,9 @@ class Matter_Plugin_Root : Matter_Plugin
       elif attribute == 0x0004          #  ---------- TrustedRootCertificates / list[octstr] ----------
         # TODO
       elif attribute == 0x0005          #  ---------- Current FabricIndex / u1 ----------
-        var fab_index = session._fabric.get_fabric_index()
+        var fab_index = session.get_fabric_index()    # returns nil if no fabric (PASE session)
         if fab_index == nil   fab_index = 0   end     # if PASE session, then the fabric index should be zero
-        return tlv_solo.set(0x06 #-TLV.U4-#, fab_index)      # number of active sessions
+        return tlv_solo.set(0x06 #-TLV.U4-#, fab_index)      # index of the fabric of the accessing session (0 for PASE)
       end
 
     # ====================================================================================================
@@ -1451,7 +1456,10 @@ class Matter_Plugin_Root : Matter_Plugin
         var att_elts = TLV.Matter_TLV_struct()
         att_elts.add_TLV(1, 0x11 #-TLV.B2-#, matter.Certs.CD_FFF1_8000)    # certification_declaration
         att_elts.add_TLV(2, 0x10 #-TLV.B1-#, AttestationNonce)         # attestation_nonce
-        att_elts.add_TLV(3, 0x06 #-TLV.U4-#, tasmota.rtc_utc())     # timestamp in epoch-s
+        # timestamp is epoch-s: seconds since 2000-01-01 (Matter epoch), 0 if RTC is not valid
+        var att_timestamp = tasmota.rtc_utc() - 946684800 #-self.MATTER_EPOCH_OFFSET-#
+        if att_timestamp < 0    att_timestamp = 0   end
+        att_elts.add_TLV(3, 0x06 #-TLV.U4-#, att_timestamp)     # timestamp in epoch-s
         var attestation_message = att_elts.tlv2raw()
 
         var ac = session.get_ac()
@@ -1465,7 +1473,7 @@ class Matter_Plugin_Root : Matter_Plugin
         # 1=AttestationSignature (octstr 64)
         var ar = TLV.Matter_TLV_struct()
         ar.add_TLV(0, 0x11 #-TLV.B2-#, attestation_message)      # AttestationElements
-        ar.add_TLV(1, 0x10 #-TLV.B1-#, attestation_signature)    # AttestationElements
+        ar.add_TLV(1, 0x10 #-TLV.B1-#, attestation_signature)    # AttestationSignature
         ctx.command = 0x01              # AttestationResponse
         return ar
 
@@ -1491,8 +1499,8 @@ class Matter_Plugin_Root : Matter_Plugin
         # 0=NOCSRElements (octstr max 900 bytes)
         # 1=AttestationSignature (octstr 64)
         var csrr = TLV.Matter_TLV_struct()
-        csrr.add_TLV(0, 0x11 #-TLV.B2-#, nocsr_elements_message)   # AttestationElements
-        csrr.add_TLV(1, 0x10 #-TLV.B1-#, attestation_signature)    # AttestationElements
+        csrr.add_TLV(0, 0x11 #-TLV.B2-#, nocsr_elements_message)   # NOCSRElements
+        csrr.add_TLV(1, 0x10 #-TLV.B1-#, attestation_signature)    # AttestationSignature
         ctx.command = 0x05              # CSRResponse
         return csrr
 
@@ -1505,10 +1513,10 @@ class Matter_Plugin_Root : Matter_Plugin
         return nil                      # trigger a standalone ack
 
       elif command == 0x0006            # ---------- AddNOC ----------
-        log("MTR: AddNoc Args=" + str(val), 4)
+        # do not log `val`: it contains IpkValue, the fabric's operational group key
         var NOCValue = val.findsubval(0)        # octstr max 400
         var ICACValue = val.findsubval(1)       # octstr max 400
-        # Apple sends an empty ICAC instead of a missing attribute, fix this
+        # Apple sends an empty ICAC instead of a missing attribute. It is treated as absent.
         if size(ICACValue) == 0   ICACValue = nil   end
         var IpkValue = val.findsubval(2)        # octstr max 16
         var CaseAdminSubject = val.findsubval(3)
@@ -1541,7 +1549,11 @@ class Matter_Plugin_Root : Matter_Plugin
 
         if !fabric_id || !deviceid
           log("MTR: Error: no fabricid nor deviceid in NOC certificate", 2)
-          return false
+          # respond with NOCResponse StatusCode=InvalidNOC (NodeOperationalCertStatusEnum 0x03)
+          var nocr = TLV.Matter_TLV_struct()
+          nocr.add_TLV(0, 0x06 #-TLV.U4-#, 0x03 #-InvalidNOC-#)   # Status
+          ctx.command = 0x08              # NOCResponse
+          return nocr
         end
         # convert fo bytes(8)
         if type(fabric_id) == 'int' fabric_id = int64.fromu32(fabric_id).tobytes()  else fabric_id = fabric_id.tobytes() end
@@ -1642,8 +1654,9 @@ class Matter_Plugin_Root : Matter_Plugin
         var iterations = val.findsubval(3)          # Iterations u4
         var salt = val.findsubval(4)                # Salt octstr
 
-        log(format("MTR: OpenCommissioningWindow(timeout=%i, passcode=%s, discriminator=%i, iterations=%i, salt=%s)",
-                                  timeout, passcode_verifier.tohex(), discriminator, iterations, salt.tohex()), 4)
+        # do not log the PAKE verifier nor the salt, they allow offline guessing of the passcode
+        log(format("MTR: OpenCommissioningWindow(timeout=%i, discriminator=%i, iterations=%i)",
+                                  timeout, discriminator, iterations), 4)
 
         # check values
         if timeout == nil || passcode_verifier == nil || discriminator == nil || iterations == nil || salt == nil
@@ -1660,7 +1673,6 @@ class Matter_Plugin_Root : Matter_Plugin
         var L  = passcode_verifier[32..]
 
         self.device.commissioning.start_basic_commissioning(timeout, iterations, discriminator, salt, w0, #-w1,-# L, session.get_fabric())
-        # TODO announce in MDNS
         return true                   # OK
       elif command == 0x0001          #  ---------- OpenBasicCommissioningWindow  ----------
         var commissioning_timeout = val.findsubval(0)     # CommissioningTimeout
@@ -1750,7 +1762,7 @@ class Matter_Plugin_Root : Matter_Plugin
     # ====================================================================================================
     elif cluster == 0x002A              # ========== OTA Software Update Requestor Cluster Definition 11.19.7 p.762 ==========
 
-      if   command == 0x0000          #  ---------- DefaultOTAProviders  ----------
+      if   command == 0x0000          #  ---------- AnnounceOTAProvider  ----------
         return true                   # OK
       end
     
@@ -1771,7 +1783,7 @@ class Matter_Plugin_Root : Matter_Plugin
         return ncresp
 
       elif   command == 0x0006          #  ---------- ConnectNetwork  ----------
-        # Defer response - poll_deferred_connect_network() in Matter_BLE_Device handles it
+        # Defer response. Matter_Device_BLE.poll_deferred_connect_network() sends it.
         import global
         log("MTR: ConnectNetwork deferred, waiting for WiFi", 2)
         global.matter_device.deferred_connect_network = ctx.msg
@@ -1894,4 +1906,3 @@ class Matter_Plugin_Root : Matter_Plugin
   end
 end
 matter.Plugin_Root = Matter_Plugin_Root
-  

@@ -41,11 +41,22 @@
 #define OT_HOT_WATER_DEFAULT 36;
 #endif
 #ifndef OT_BOILER_DEFAULT
-#define OT_BOILER_DEFAULT 85;
+#define OT_BOILER_DEFAULT 60;
 #endif
 
-// Seconds before OT will make an attempt to connect to the boiler after connection error
-#define SNS_OT_DISCONNECT_COOLDOWN_SECONDS 4
+// Commands published to tele/<topic>/SENSOR as soon as their value changes,
+// all changes of one polling pass go in one message. Runtime: ot_report SLAVE,TB,ASFF (ot_report 0 clears)
+#ifndef OT_REPORT_ON_CHANGE
+#define OT_REPORT_ON_CHANGE ""
+#endif
+
+// Seconds before OT will make an attempt to connect to the boiler after connection error.
+// 0 = handshake at once. OpenTherm v2.2 requires a master frame at least every second
+// (4.3.1), and a boiler may take >= 5 s without a valid frame as an open/short line and
+// fall back to its own setpoints (3.5). A cooldown keeps the bus silent that long.
+#ifndef SNS_OT_DISCONNECT_COOLDOWN_SECONDS
+#define SNS_OT_DISCONNECT_COOLDOWN_SECONDS 0
+#endif
 
 // Number of consecutive timeouts which are accepted before entering disconnect state
 #define SNS_OT_MAX_TIMEOUTS_BEFORE_DISCONNECT 3
@@ -79,6 +90,17 @@ enum OpenThermConnectionStatus
 OpenThermConnectionStatus sns_ot_connection_status = OpenThermConnectionStatus::OTC_NONE;
 uint8_t sns_ot_disconnect_cooldown = 0;
 uint8_t sns_ot_timeout_before_disconnect = 0;
+// Failed handshakes since the last good one: only the first is logged as error,
+// repeats (every ~1.2 s while no boiler answers) go to debug
+uint32_t sns_ot_handshake_failures = 0;
+
+// Connection lost: wait for the cooldown (DISCONNECTED) or start the next handshake at once
+void sns_ot_set_disconnected()
+{
+    sns_ot_connection_status = (SNS_OT_DISCONNECT_COOLDOWN_SECONDS > 0)
+                                   ? OpenThermConnectionStatus::OTC_DISCONNECTED
+                                   : OpenThermConnectionStatus::OTC_CONNECTING;
+}
 
 OpenTherm *sns_ot_master = NULL;
 
@@ -177,7 +199,8 @@ void sns_opentherm_init_boiler_status()
     sns_ot_boiler_status.m_boiler_temperature_read = 0;
 }
 
-void IRAM_ATTR sns_opentherm_handleInterrupt()
+void IRAM_ATTR sns_opentherm_handleInterrupt();
+void sns_opentherm_handleInterrupt()
 {
     sns_ot_master->handleInterrupt();
 }
@@ -188,6 +211,29 @@ void sns_opentherm_processResponseCallback(unsigned long response, int st)
     AddLog(LOG_LEVEL_DEBUG_MORE,
               PSTR("[OTH]: Processing response. Status=%s, Response=0x%lX"),
               sns_ot_master->statusToString(status), response);
+
+    // RX diagnostics: what was actually seen on the line when a request failed
+    if (status == OpenThermResponseStatus::INVALID)
+    {
+        if (response == 0)
+        {
+            // Nothing decodable (Manchester/start/stop error): dump raw pulses
+            static char raw[600];
+            sns_ot_master->dumpLastRx(raw, sizeof(raw));
+            AddLog(LOG_LEVEL_INFO, PSTR("[OTH]: undecodable frame, glitches=%u raw: %s"),
+                   sns_ot_master->getRxGlitchCount(), raw[0] ? raw : "-");
+        }
+        else
+        {
+            // Decoded but not an ACK (e.g. UNKNOWN-DATAID) or bad parity
+            AddLog(LOG_LEVEL_DEBUG, PSTR("[OTH]: INVALID frame=0x%08lX"), response);
+        }
+    }
+    else if (status == OpenThermResponseStatus::TIMEOUT && sns_ot_master->getRxGlitchCount())
+    {
+        AddLog(LOG_LEVEL_INFO, PSTR("[OTH]: TIMEOUT, %u short glitches on RX"),
+               sns_ot_master->getRxGlitchCount());
+    }
 
     if (sns_ot_connection_status == OpenThermConnectionStatus::OTC_HANDSHAKE)
     {
@@ -219,7 +265,7 @@ void sns_opentherm_processResponseCallback(unsigned long response, int st)
         sns_opentherm_check_retry_request();
         if (--sns_ot_timeout_before_disconnect == 0)
         {
-            sns_ot_connection_status = OpenThermConnectionStatus::OTC_DISCONNECTED;
+            sns_ot_set_disconnected();
         }
         else
         {
@@ -344,8 +390,14 @@ void sns_ot_start_handshake()
 
     sns_opentherm_protocol_reset();
 
-    sns_ot_master->sendRequestAsync(
-        OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, OpenThermMessageID::SConfigSMemberIDcode, 0));
+    if (!sns_ot_master->sendRequestAsync(
+        OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, OpenThermMessageID::SConfigSMemberIDcode, 0)))
+    {
+        // Library is busy (or not initialized): stay in CONNECTING and retry on the next tick
+        // instead of waiting forever for a callback that will never come.
+        AddLog(LOG_LEVEL_DEBUG, PSTR("[OTH]: handshake postponed, OT not ready"));
+        return;
+    }
 
     sns_ot_connection_status = OpenThermConnectionStatus::OTC_HANDSHAKE;
 }
@@ -355,13 +407,18 @@ void sns_ot_process_handshake(unsigned long response, int st)
     OpenThermResponseStatus status = (OpenThermResponseStatus)st;
     if (status != OpenThermResponseStatus::SUCCESS || !sns_ot_master->isValidResponse(response))
     {
-        AddLog(LOG_LEVEL_ERROR,
+        AddLog(sns_ot_handshake_failures++ ? LOG_LEVEL_DEBUG : LOG_LEVEL_ERROR,
                   PSTR("[OTH]: getSlaveConfiguration failed. Status=%s"),
                   sns_ot_master->statusToString(status));
-        sns_ot_connection_status = OpenThermConnectionStatus::OTC_DISCONNECTED;
+        sns_ot_set_disconnected();
         return;
     }
 
+    if (sns_ot_handshake_failures > 1)
+    {
+        AddLog(LOG_LEVEL_INFO, PSTR("[OTH]: connected after %u failed handshakes"), sns_ot_handshake_failures);
+    }
+    sns_ot_handshake_failures = 0;
     AddLog(LOG_LEVEL_DEBUG, PSTR("[OTH]: getLastResponseStatus SUCCESS. Slave Cfg: %lX"), response);
 
     sns_ot_boiler_status.m_slave_flags = (response & 0xFF00) >> 8;
@@ -454,7 +511,7 @@ uint8_t sns_opentherm_read_flags(char *data, uint32_t len)
     char sub_string[XdrvMailbox.data_len + 1];
     for (int i = 1; i <= tokens; ++i)
     {
-        char *flag = subStr(sub_string, data, ",", i);
+        char *flag = subStr(sub_string, sizeof(sub_string), data, ",", i);
         if (!flag)
         {
             break;
@@ -502,8 +559,12 @@ uint8_t sns_opentherm_read_flags(char *data, uint32_t len)
 // BLOR - Reset boiler 
 #define D_CMND_BLLOR "blor"
 
+// Get/Set list of commands reported on change, e.g. "ot_report SLAVE,TB,ASFF". Not saved,
+// use OT_REPORT_ON_CHANGE define or a System#Boot rule to make it permanent
+#define D_CMND_OTHERM_REPORT "report"
+
 const char kOpenThermCommands[] PROGMEM = D_PRFX_OTHERM "|" D_CMND_OTHERM_BOILER_SETPOINT "|" D_CMND_OTHERM_DHW_SETPOINT
-	    "|" D_CMND_OTHERM_SAVE_SETTINGS "|" D_CMND_OTHERM_FLAGS "|" D_CMND_SET_CENTRAL_HEATING_ENABLED "|" D_CMND_SET_HOT_WATER_ENABLED "|" D_CMND_BLLOR;
+	    "|" D_CMND_OTHERM_SAVE_SETTINGS "|" D_CMND_OTHERM_FLAGS "|" D_CMND_SET_CENTRAL_HEATING_ENABLED "|" D_CMND_SET_HOT_WATER_ENABLED "|" D_CMND_BLLOR "|" D_CMND_OTHERM_REPORT;
 
 void (*const OpenThermCommands[])(void) PROGMEM = {
     &sns_opentherm_boiler_setpoint_cmd,
@@ -512,7 +573,8 @@ void (*const OpenThermCommands[])(void) PROGMEM = {
     &sns_opentherm_flags_cmd,
     &sns_opentherm_set_central_heating_cmd,
     &sns_opentherm_set_hot_water_cmd,
-    &sns_opentherm_blor_cmd,};
+    &sns_opentherm_blor_cmd,
+    &sns_opentherm_report_cmd,};
 
 void sns_opentherm_cmd(void) { }
 void sns_opentherm_boiler_setpoint_cmd(void)
@@ -614,6 +676,17 @@ void sns_opentherm_blor_cmd(void)
     ResponseCmndNumber(retval);
 }
 
+void sns_opentherm_report_cmd(void)
+{
+    if (XdrvMailbox.data_len > 0)
+    {
+        sns_opentherm_set_report(XdrvMailbox.data);
+    }
+    Response_P(PSTR("{\"%s\":\""), XdrvMailbox.command);
+    sns_opentherm_append_report_list();
+    ResponseAppend_P(PSTR("\"}"));
+}
+
 /*********************************************************************************************\
  * Interface
 \*********************************************************************************************/
@@ -627,6 +700,8 @@ bool Xsns69(uint32_t function)
         {
             sns_opentherm_check_settings();
             sns_opentherm_init_boiler_status();
+            char report[] = OT_REPORT_ON_CHANGE;
+            sns_opentherm_set_report(report);
         }
     }
 
@@ -641,7 +716,11 @@ bool Xsns69(uint32_t function)
         sns_ot_master->process();
         break;
     case FUNC_EVERY_100_MSECOND:
-        if (sns_ot_connection_status == OpenThermConnectionStatus::OTC_READY && sns_ot_master->isReady())
+        if (sns_ot_connection_status == OpenThermConnectionStatus::OTC_CONNECTING && sns_ot_master->isReady())
+        {
+            sns_ot_start_handshake();
+        }
+        else if (sns_ot_connection_status == OpenThermConnectionStatus::OTC_READY && sns_ot_master->isReady())
         {
             unsigned long request = sns_opentherm_get_next_request(&sns_ot_boiler_status);
             if (-1 != request)
@@ -663,10 +742,6 @@ bool Xsns69(uint32_t function)
             {
                 sns_ot_connection_status = OpenThermConnectionStatus::OTC_CONNECTING;
             }
-        }
-        else if (sns_ot_connection_status == OpenThermConnectionStatus::OTC_CONNECTING)
-        {
-            sns_ot_start_handshake();
         }
         break;
     case FUNC_COMMAND:

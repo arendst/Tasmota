@@ -882,7 +882,9 @@ void ThermostatWorkAutomaticRampUp(uint8_t ctr_output)
         Thermostat[ctr_output].time_rampup_deadtime = Thermostat[ctr_output].time_output_delay;
       }
       // Calculate absolute gradient since start of ramp-up (considering deadtime) in thousandths of º/hour
-      Thermostat[ctr_output].temp_rampup_meas_gradient = (int32_t)((360000 * (int32_t)temp_delta_rampup) / (int32_t)time_in_rampup);
+      if (time_in_rampup > 0) { // ramp-up started in this very second gives no rate: keep the last gradient
+        Thermostat[ctr_output].temp_rampup_meas_gradient = (int32_t)((360000 * (int32_t)temp_delta_rampup) / (int32_t)time_in_rampup);
+      }
       Thermostat[ctr_output].time_rampup_nextcycle = TasmotaGlobal.uptime + ((uint32_t)Thermostat[ctr_output].time_rampup_cycle * 60);
       // Set auxiliary variables
       Thermostat[ctr_output].temp_rampup_cycle = Thermostat[ctr_output].temp_measured;
@@ -918,8 +920,10 @@ void ThermostatWorkAutomaticRampUp(uint8_t ctr_output)
         Thermostat[ctr_output].counter_rampup_cycles = 1;
       }
       else {
-        // Increase the period counter
-        Thermostat[ctr_output].counter_rampup_cycles++;
+        // Increase the period counter, stopping at 255 so time_total_rampup cannot wrap to 0
+        if (Thermostat[ctr_output].counter_rampup_cycles < UINT8_MAX) {
+          Thermostat[ctr_output].counter_rampup_cycles++;
+        }
         // Set another period
         Thermostat[ctr_output].time_rampup_nextcycle = TasmotaGlobal.uptime + ((uint32_t)Thermostat[ctr_output].time_rampup_cycle * 60);
         // Reset time_ctr_changepoint and temp_rampup_output_off
@@ -1413,7 +1417,9 @@ void ThermostatGetLocalSensor(uint8_t ctr_output) {
         if (value != Thermostat[ctr_output].temp_measured) {
           int32_t temp_delta = (value - Thermostat[ctr_output].temp_measured); // in tenths of degrees
           uint32_t time_delta = (timestamp - Thermostat[ctr_output].timestamp_temp_meas_change_update); // in seconds
-          Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          if (time_delta > 0) { // two changes in the same second give no rate: keep the last gradient
+            Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          }
           Thermostat[ctr_output].temp_measured = value;
           Thermostat[ctr_output].timestamp_temp_meas_change_update = timestamp;
         }
@@ -1621,7 +1627,9 @@ void CmndTempMeasuredSet(void)
         if (value != Thermostat[ctr_output].temp_measured) {
           int32_t temp_delta = (value - Thermostat[ctr_output].temp_measured); // in tenths of degrees
           uint32_t time_delta = (timestamp - Thermostat[ctr_output].timestamp_temp_meas_change_update); // in seconds
-          Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          if (time_delta > 0) { // two changes in the same second give no rate: keep the last gradient
+            Thermostat[ctr_output].temp_measured_gradient = (int32_t)((360000 * temp_delta) / ((int32_t)time_delta)); // thousandths of degrees per hour
+          }
           Thermostat[ctr_output].temp_measured = value;
           Thermostat[ctr_output].timestamp_temp_meas_change_update = timestamp;
         }
@@ -1968,7 +1976,7 @@ void CmndTimeRampupCycleSet(void)
     uint8_t ctr_output = XdrvMailbox.index - 1;
     if (XdrvMailbox.data_len > 0) {
       uint32_t value = (uint32_t)(XdrvMailbox.payload);
-      if ((value >= 0) && (value <= 1440)) {
+      if ((value > 0) && (value <= 1440)) { // a 0 minute cycle divides by zero in the ramp-up gradient
         Thermostat[ctr_output].time_rampup_cycle = (uint16_t)value;
       }
     }

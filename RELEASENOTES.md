@@ -71,11 +71,11 @@ Latest released binaries can be downloaded from
 - http://ota.tasmota.com/tasmota/release
 
 Historical binaries can be downloaded from
-- http://ota.tasmota.com/tasmota/release-16.0.0
+- http://ota.tasmota.com/tasmota/release-16.1.0
 
 The latter links can be used for OTA upgrades too like ``OtaUrl http://ota.tasmota.com/tasmota/release/tasmota.bin.gz``
 
-### ESP32, ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-C61, ESP32-P4, ESP32-P4R3, ESP32-S2 and ESP32-S3 based
+### ESP32, ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-C61, ESP32-P4, ESP32-P4R3, ESP32-S2, ESP32-S3 and ESP32-S31 based
 The following binary downloads have been compiled with ESP32/Arduino library core version **v3.3.12**.
 
 - **tasmota32.bin** = The Tasmota version with most drivers including additional sensors and KNX for 4M+ flash.  **RECOMMENDED RELEASE BINARY**
@@ -90,6 +90,7 @@ The following binary downloads have been compiled with ESP32/Arduino library cor
 - **tasmota32s2.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S2 with serial and 4M+ flash.
 - **tasmota32s2cdc.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S2 with serial over embedded USB CDC only and 4M+ flash.
 - **tasmota32s3.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S3 with USB HWCDC and fallback to serial and 4M+ flash.
+- **tasmota32s31.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S31 with USB HWCDC and fallback to serial and 4M+ flash.
 - **tasmota32-AD.bin** to **tasmota32-VN.bin** = The Tasmota version in different languages for 4M+ flash.
 - **tasmota32-bluetooth.bin** = The Bluetooth version adds BLE support for 4M+ flash.
 - **tasmota32-display.bin** = The Display version without Energy Monitoring but adds display support for 4M+ flash.
@@ -104,7 +105,7 @@ Latest released binaries can be downloaded from
 - https://ota.tasmota.com/tasmota32/release
 
 Historical binaries can be downloaded from
-- https://ota.tasmota.com/tasmota32/release-16.0.0
+- https://ota.tasmota.com/tasmota32/release-16.1.0
 
 The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasmota.com/tasmota32/release/tasmota32.bin``
 
@@ -114,66 +115,130 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 
 [Complete list](BUILDS.md) of available feature and sensors.
 
-## Changelog v16.0.0 Theo
+## Changelog v16.1.0 Tim
 ### Added
-- Initial support for ESP32-S31 [#25130](https://github.com/arendst/Tasmota/issues/25130)
-- Support for ESP32-C61 [#25135](https://github.com/arendst/Tasmota/issues/25135)
-- Support for ESP32-P4R3 [#24677](https://github.com/arendst/Tasmota/issues/24677)
-- Support for GUI tooltip on touch media like phones and tablets
-- Support for TFA Dostmann Marbella 868MHz pool thermometer using a CC1101 [#24959](https://github.com/arendst/Tasmota/issues/24959)
-- Support for MI32 Xiaomi Mi Body Composition Scale (MIBCS/MIBFS) [#25049](https://github.com/arendst/Tasmota/issues/25049)
-- Command `HwDump` to dump detailed hardware GPIO configuration [#25111](https://github.com/arendst/Tasmota/issues/25111)
-- MQTT 5.0 with focus on request/response (optional) [#25050](https://github.com/arendst/Tasmota/issues/25050)
-- RC522 throttle idle polling and add self-healing watchdog [#25052](https://github.com/arendst/Tasmota/issues/25052)
-- NeoPool AuxMode [#24998](https://github.com/arendst/Tasmota/issues/24998)
-- DALI-2 input device event messages (IEC 62386-103) from push buttons, occupancy and light sensors decoded and published for rules and MQTT [#25029](https://github.com/arendst/Tasmota/issues/25029)
-- DALI-2 control device commissioning and instance queries with commands `DaliDeviceScan` and `DaliDevice` [#25029](https://github.com/arendst/Tasmota/issues/25029)
-- DALI-2 push button bindings to control gear targets with command `DaliBind` (toggle, on, off, up, down) [#25073](https://github.com/arendst/Tasmota/issues/25073)
-- MiELHVAC climate control panel on the web UI main page (mode, target temperature, fan, vanes, air direction) with live state [#24984](https://github.com/arendst/Tasmota/issues/24984)
-- MiELHVAC Modbus RTU slave on a second RS485 port exposing all states and functions for PLC use with `#define USE_MIEL_HVAC_MODBUS_SLAVE` [#24982](https://github.com/arendst/Tasmota/issues/24982)
-- MiELHVAC Home Assistant MQTT discovery [#25027](https://github.com/arendst/Tasmota/issues/25027)
-- OpenTherm support the second heating circuit (CH2) [#25098](https://github.com/arendst/Tasmota/issues/25098)
-- Display dsi dma2d psram buffers [#24949](https://github.com/arendst/Tasmota/issues/24949)
-- LVGL option to prefer PSRAM for draw buffers using bit 5 (0x20) of `:B` in display.ini [#25120](https://github.com/arendst/Tasmota/issues/25120)
-- BLE EQ3-TRV encryption support [#25113](https://github.com/arendst/Tasmota/issues/25113)
-- Berry virtual button support
-- Berry `sortedmap` support for `json.dump` [#24999](https://github.com/arendst/Tasmota/issues/24999)
-- Berry `tasmota.wifi()` reports `channel`, `security` and `phy` [#25126](https://github.com/arendst/Tasmota/issues/25126)
-- Matter Electrical Power Measurement cluster to On/Off Plug-in Unit [#24922](https://github.com/arendst/Tasmota/issues/24922)
-- Matter Soil Sensor device type with Soil Measurement cluster (Matter 1.6.0) [#25088](https://github.com/arendst/Tasmota/issues/25088)
-- Matter physical and virtual Garage Door device types with Closure Control cluster (Matter 1.6.0) [#25089](https://github.com/arendst/Tasmota/issues/25089)
-- Matter Wi-Fi Network Diagnostics cluster (BSSID, security, Wi-Fi version, channel, RSSI) [#25126](https://github.com/arendst/Tasmota/issues/25126)
+- Support for ESP32-S31
+- Support for MCP41U83 10-bit digital potentiometer [#25397](https://github.com/arendst/Tasmota/issues/25397)
+- Heap Map optional feature fur detailed memory usage at boot [#25186](https://github.com/arendst/Tasmota/issues/25186)
+- Device location and local pose with commands `Location`, `LocationRot`, `LocationScale`, `LocationClear` and `SetOption166` stored as JSON in file system or packed in ESP8266 settings [#25244](https://github.com/arendst/Tasmota/issues/25244)
+- BME680 IAQ (air quality index) to BMP sensor driver [#25175](https://github.com/arendst/Tasmota/issues/25175)
+- TuyaMCU pace outgoing frames so the MCU is never written to back-to-back [#25151](https://github.com/arendst/Tasmota/issues/25151)
+- Extend command `GPIO` with more different display options
+- MQTT optional FileDownload and FileUpload transferring a file system file (`#define USE_UFILESYS_MQTT`) [#25278](https://github.com/arendst/Tasmota/issues/25278)
+- GPIOViewer labels to GPIOs using web app v2.3.4 [#25257](https://github.com/arendst/Tasmota/issues/25257)
+- IR receive optional check every loop (`#define IR_RCV_IN_LOOP`)  and configurable save buffer (`#define IR_FULL_RCV_SAVE_BUFFER`) [#25268](https://github.com/arendst/Tasmota/issues/25268)
+- uDisplay support for SPI QSPI displays [#25156](https://github.com/arendst/Tasmota/issues/25156)
+- ESP8266 WebUI HTTP/1.1 keep-alive with `#define USE_WEBSERVER_KEEPALIVE`, disabled by default [#25363](https://github.com/arendst/Tasmota/issues/25363)
+- TasMesh keep known nodes reachable when MeshBroker is run again [#25352](https://github.com/arendst/Tasmota/issues/25352)
+- Range Extender allow Ethernet as the uplink on ESP32, add command `RgxEthernet 0/1` [#25354](https://github.com/arendst/Tasmota/issues/25354)
+- Optional filesystem favicon `/favicon.ico` with `#define USE_CUSTOM_FAVICON` [#25385](https://github.com/arendst/Tasmota/issues/25385)
+- Zigbee support EZSP V13 [#25225](https://github.com/arendst/Tasmota/issues/25225)
+- TLS support for SHA384 and Letsencrypt Root X2 CA [#25302](https://github.com/arendst/Tasmota/issues/25302)
+- TLS handshake timeout configurable [#25309](https://github.com/arendst/Tasmota/issues/25309)
+- BLE timeout and eQ3 TRV enhancements [#25173](https://github.com/arendst/Tasmota/issues/25173)
+- Support MAC OUI wildcard for command MI32Keys in case multiple devices use same bindkey like IoTorero: `mi32keys 0C3D5EFFFFFF=48656c6c6f204254486f6d65210d0a00`
+- LVGL add logging before crash when heap allocation fails [#25170](https://github.com/arendst/Tasmota/issues/25170)
+- LVGL/HASPmota visual touch pointer (dot under finger) [#25158](https://github.com/arendst/Tasmota/issues/25158)
+- Berry `tasmota.wakeup_cause()` mapped to `esp_sleep_get_wakeup_cause()` [#25251](https://github.com/arendst/Tasmota/issues/25251)
+- Berry `crypto.SHA384` hash class [#25311](https://github.com/arendst/Tasmota/issues/25311)
+- Matter Boolean State StateChange event for Contact, Rain and Water Leak sensors [#25286](https://github.com/arendst/Tasmota/issues/25286)
+- Matter Doorbell (0x0148) device type mapped to a Button, with fabric-scoped Binding storage (Chime client not yet implemented) [#25187](https://github.com/arendst/Tasmota/issues/25187)
+- Matter `MtrUpdate` accepts values with units for Temperature, Humidity, Pressure, Illuminance and HVAC [#25322](https://github.com/arendst/Tasmota/issues/25322)
+
+### Breaking Changed
+- Reduce max number of ZCDimmer PWM channels to 5 due to allocated persistent data size [#25222](https://github.com/arendst/Tasmota/issues/25222)
+- BTHome un-reverse MAC address usage for command `MI32Keys` to make it consistent
+- Matter lights Level Control MinLevel 1 and On/Off behavior aligned with Matter 1.6.1 [#25279](https://github.com/arendst/Tasmota/issues/25279)
 
 ### Changed
-- ESP8266 platform update from 2026.04.00 to 2026.09.00 [#25072](https://github.com/arendst/Tasmota/issues/25072)
-- ESP32 Platform from 2026.05.50 to 2026.09.50, Framework (Arduino Core) from v3.3.8 to v3.3.12 and IDF from v5.5.4.260407 to v5.5.5 [#25072](https://github.com/arendst/Tasmota/issues/25072)
-- LVGL library from v9.5.0 to v9.6.0 [#25144](https://github.com/arendst/Tasmota/issues/25144)
-- Matter update specs to 1.6.1 (to be used by AI) [#25083](https://github.com/arendst/Tasmota/issues/25083)
-- MQTT connection closed before TCP retransmission could deliver a delayed PINGRESP, now tolerates 2 unanswered pings [#25067](https://github.com/arendst/Tasmota/issues/25067)
-- Command `SetOption46 201..255` init wait 1 to 55 seconds instead of 2010 to 2550 msec [#25035](https://github.com/arendst/Tasmota/issues/25035)
-- IR accept raw data in JSON [#25077](https://github.com/arendst/Tasmota/issues/25077)
-- Shutter split `EnableEndStopTime` into `OpenEndStopTime` and `CloseEndStopTime` [#25020](https://github.com/arendst/Tasmota/issues/25020)
-- MiELHVAC accepts `fan_only` as an alias for fan mode in `HVACSetMode` / `HVACSetHAMode` (Home Assistant) [#24992](https://github.com/arendst/Tasmota/issues/24992)
-- Disable CDC on esp-emu [#25112](https://github.com/arendst/Tasmota/issues/25112)
-- BLE MI32 display icons instead of data lines. disable by removing `#define USE_SENSOR_ICON`
-- BLE EQ3-TRV code refactoring [#24978](https://github.com/arendst/Tasmota/issues/24978)
-- Refresh EQ3 web UI [#25105](https://github.com/arendst/Tasmota/issues/25105)
+- ESP8266 platform update from 2026.09.00 to 2026.12.00 [#25395](https://github.com/arendst/Tasmota/issues/25395)
+- ESP32 Platform from 2026.09.50 to 2026.12.50, Framework (Arduino Core) from v3.3.12 to v3.3.12-3 and IDF v5.5.5 [#25395](https://github.com/arendst/Tasmota/issues/25395)
+- JPEGDEC library from v1.8.4 to v1.8.5 [#25282](https://github.com/arendst/Tasmota/issues/25282)
+- GPIOViewer from v1.7.0 to v1.8.0
+- GPIO pin definitions for new camera models
+- Modify command args in settings.json for upload port
+- OTA give up on a stalled OTA after 30s, not 300 reads [#25177](https://github.com/arendst/Tasmota/issues/25177)
+- HttpClientLight keep read timeouts longer than 65s [#25180](https://github.com/arendst/Tasmota/issues/25180)
+- GUI allow `;` or `{` in a password saved from the settings page [#25184](https://github.com/arendst/Tasmota/issues/25184)
+- Refactor JPEG size retrieval function [#25226](https://github.com/arendst/Tasmota/issues/25226)
+- OpenTherm use RMT on ESP32, add command `ot_report` [#25254](https://github.com/arendst/Tasmota/issues/25254)
+- MiEL HVAC temperatures below 0 C wrapping to about 127 C [#25368](https://github.com/arendst/Tasmota/issues/25368)
+- ESP32 compile NimBLE lib only when needed [#25330](https://github.com/arendst/Tasmota/issues/25330)
+- ESP32 web login uses own Basic auth instead Arduino [#25210](https://github.com/arendst/Tasmota/issues/25210)
+- Allow larger AsyncHttpClientLight response bodies [#25291](https://github.com/arendst/Tasmota/issues/25291)
+- BLE EQ3-TRV avoid sending of empty status [#25182](https://github.com/arendst/Tasmota/issues/25182)
+- BLE EQ3-TRV handle button and wheel events [#25358](https://github.com/arendst/Tasmota/issues/25358)
+- BLE EQ3-TRV publish button and wheel events [#25379](https://github.com/arendst/Tasmota/issues/25379)
+- BLE improve scan state handling and command responses [#25378](https://github.com/arendst/Tasmota/issues/25378)
+- Matter cluster and device type revisions aligned with Matter 1.6.1, fixed ReachableChanged for MQTT [#25292](https://github.com/arendst/Tasmota/issues/25292)
 
 ### Fixed
-- Unauthenticated UFS writes on web password enabled systems
-- Restore default hostname `%s` functionality using topic name only, regression from v15.4.0.2 [#24731](https://github.com/arendst/Tasmota/issues/24731)
-- MQTT false connected events when unconfigured [#25100](https://github.com/arendst/Tasmota/issues/25100)
-- Touch GT911 fix template [#25068](https://github.com/arendst/Tasmota/issues/25068)
-- MiELHVAC Modbus length-based framing, queue writes, FC03 sensor mirror [#24993](https://github.com/arendst/Tasmota/issues/24993)
-- WT32_ETH01 ethernet initialization [#25051](https://github.com/arendst/Tasmota/issues/25051)
-- ESP32 release UART0 console when the template uses its pins [#25047](https://github.com/arendst/Tasmota/issues/25047)
-- HttpClientLight time out reading a body when the server goes silent [#25139](https://github.com/arendst/Tasmota/issues/25139)
-- AsyncHttpClientLight finish a chunked body at the empty line after the last chunk [#25142](https://github.com/arendst/Tasmota/issues/25142)
-- PWM on CDC GPIO [#25106](https://github.com/arendst/Tasmota/issues/25106)
-- Zigbee deferred timer use after free, and the truncated backtrace that hid it [#24979](https://github.com/arendst/Tasmota/issues/24979)
-- Berry rare register allocation bug [#25010](https://github.com/arendst/Tasmota/issues/25010)
-- Berry webclient.connected() was implemented but not exposed [#25145](https://github.com/arendst/Tasmota/issues/25145)
-- Matter autoconfiguration after configuration reset [#24997](https://github.com/arendst/Tasmota/issues/24997)
-- Matter commissioning mDNS announcements [#25069](https://github.com/arendst/Tasmota/issues/25069)
-- Matter non-bridge endpoint topology [#25099](https://github.com/arendst/Tasmota/issues/25099)
-- Matter MQTT subscription when Matter is disabled [#25140](https://github.com/arendst/Tasmota/issues/25140)
+- Security issues caused by buffer overflows
+- OTA and file upload security issue
+- Function `subStr()` possible buffer overflow
+- Rules MQTT event exception on `Subscribe` or `Unsubscribe`
+- TuyaV1 and TuyaV2 out-of-bounds accessing `tuya_fnid_map[]` [#25222](https://github.com/arendst/Tasmota/issues/25222)
+- QPC settings erase did not remove LastKnownGood file
+- Boot loop when using a literal WIFI_DEFAULT_HOSTNAME [#25205](https://github.com/arendst/Tasmota/issues/25205)
+- Configure Wi-Fi page hang when the Wi-Fi scan cannot start [#25267](https://github.com/arendst/Tasmota/issues/25267)
+- WifiManager name the setup AP as it is turned on [#25169](https://github.com/arendst/Tasmota/issues/25169)
+- MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet` [#25364](https://github.com/arendst/Tasmota/issues/25364)
+- MQTT connect waiting the full `MqttTimeout` after a short CONNECT write [#25387](https://github.com/arendst/Tasmota/issues/25387)
+- WebUI incomplete or corrupt HTTP responses after a short TCP write [#25335](https://github.com/arendst/Tasmota/issues/25335)
+- WebUI upload refused after a previous upload was cut off [#25367](https://github.com/arendst/Tasmota/issues/25367)
+- CommandsReady() with USE_UFILESYS enabled [#25404](https://github.com/arendst/Tasmota/issues/25404)
+- Filelog correct filesystem use and checks if both flash and SDCard is present [#25208](https://github.com/arendst/Tasmota/issues/25208)
+- SDCard detection on systems using berry to control SDCard power supply [#25208](https://github.com/arendst/Tasmota/issues/25208)
+- VEML7700 lux/white rounding, add new command [#25150](https://github.com/arendst/Tasmota/issues/25150)
+- MPR121 sizeof [#25203](https://github.com/arendst/Tasmota/issues/25203)
+- AHT20/AHT30 stale readings when used with deep sleep, with optional `#define USE_AHT_DIAG` [#25258](https://github.com/arendst/Tasmota/issues/25258)
+- PAJ7620 gesture sensor not being detected after a cold boot (power-up) [#25388](https://github.com/arendst/Tasmota/issues/25388)
+- PCF8574 Mode 1 out-of-bounds access and configuration handling [#25390](https://github.com/arendst/Tasmota/issues/25390)
+- Flowratemeter usage on ESP32 [#25334](https://github.com/arendst/Tasmota/issues/25334)
+- OpenTherm no silent cooldown after a lost connection (default 0) [#25296](https://github.com/arendst/Tasmota/issues/25296)
+- Thermostat divide by zero in ramp-up gradient [#25409](https://github.com/arendst/Tasmota/issues/25409)
+- SML ESP8266 serial mode [#25201](https://github.com/arendst/Tasmota/issues/25201)
+- SML ESP32 memory leak when serial mode is changed with sml(-1 ...) [#25327](https://github.com/arendst/Tasmota/issues/25327)
+- Ping result lost when a rule starts a ping from a Ping result [#25403](https://github.com/arendst/Tasmota/issues/25403)
+- LoRaWan bridge deaf radio after downlinks and rejected rejoin due to repeated JoinNonce [#25407](https://github.com/arendst/Tasmota/issues/25407)
+- TasMesh and WizMote ESP-NOW support for IDF v5.5.5 [#25289](https://github.com/arendst/Tasmota/issues/25289)
+- TasMesh forward commands from the broker to the nodes again, regression from v15.4.0.2 [#25342](https://github.com/arendst/Tasmota/issues/25342)
+- TasMesh do not publish the log of a node as MQTT [#25349](https://github.com/arendst/Tasmota/issues/25349)
+- TasMesh do not run on the broker a command that is too long for its node [#25351](https://github.com/arendst/Tasmota/issues/25351)
+- Display palette colors on monochrome universal displays [#25260](https://github.com/arendst/Tasmota/issues/25260)
+- DisplayText [pN] command now works when followed by another [pN] [#25188](https://github.com/arendst/Tasmota/issues/25188)
+- Missing NUL terminator for stored `ModbusBridgeSend` command data [#25218](https://github.com/arendst/Tasmota/issues/25218)
+- ESP8266 OTA update corrupted by quick power cycle counter reset just after upload [#25369](https://github.com/arendst/Tasmota/issues/25369)
+- ESP32 `Restart -1` fails to crash [#25223](https://github.com/arendst/Tasmota/issues/25223)
+- ESP32 `PsrMode` displaying whether PSRAM is `QIO`/`OPI` [#25213](https://github.com/arendst/Tasmota/issues/25213)
+- ESP32 `PWMFrequency` < 8 result in WDT exception after restart [#25155](https://github.com/arendst/Tasmota/issues/25155)
+- ESP32 `UfsServe` (`UFILESYS_STATIC_SERVING`) compilation, and reject `..` in served paths [#25211](https://github.com/arendst/Tasmota/issues/25211)
+- ESP32 steady 38 kHz IR carrier (fixes [#25168](https://github.com/arendst/Tasmota/issues/25168)) [#25176](https://github.com/arendst/Tasmota/issues/25176)
+- ESP32 uninitialized relay GPIOs after restart [#25402](https://github.com/arendst/Tasmota/issues/25402)
+- ESP32 shutter compilation without `USE_ENERGY_SENSOR` [#25356](https://github.com/arendst/Tasmota/issues/25356)
+- ESP32 initial I2C timeout on restart [#25384](https://github.com/arendst/Tasmota/issues/25384)
+- ESP32 fix boot loop in delay() with toolchain 15.3 (follow-up #25237) [#25393](https://github.com/arendst/Tasmota/issues/25393)
+- Ethernet share SPI bus 1 with drivers already using it [#25299](https://github.com/arendst/Tasmota/issues/25299)
+- MiEL HVAC Modbus no response timeouts now serves the RS485 slave from its own task [#25157](https://github.com/arendst/Tasmota/issues/25157)
+- MiEL HVAC Modbus mirror total energy to holding register 40027 [#25214](https://github.com/arendst/Tasmota/issues/25214)
+- MiEL HVAC set the vertical vane to auto for AirDirection and restore the vanes on off [#25391](https://github.com/arendst/Tasmota/issues/25391)
+- MiEL HVAC offer air direction only while i-See control is active [#25396](https://github.com/arendst/Tasmota/issues/25396)
+- ESP32-S3 RGB display permanent image shift after flash writes, DMA sync guard [#25194](https://github.com/arendst/Tasmota/issues/25194)
+- Wireguard reconnect when a dynamic DNS `Endpoint` changes IP [#25204](https://github.com/arendst/Tasmota/issues/25204)
+- WebAsync rare crash and race conditions [#25209](https://github.com/arendst/Tasmota/issues/25209)
+- Berry console failing silently on code larger than about 2KB [#25346](https://github.com/arendst/Tasmota/issues/25346)
+- Berry `lv.start()` raises an error instead of crashing when the display can't start [#25193](https://github.com/arendst/Tasmota/issues/25193)
+- Berry `USE_BERRY_IRAM` no longer consumes internal heap on ESP32-S3 and other unified-RAM targets [#25334](https://github.com/arendst/Tasmota/issues/25334)
+- Berry `tasmota.yield()` not feeding the watchdog and timeout lost after a nested Berry call [#25377](https://github.com/arendst/Tasmota/issues/25377)
+- Matter event EpochTimestamp sent as seconds instead of milliseconds, using new Berry `tasmota.rtc_utc_ms()` [#25234](https://github.com/arendst/Tasmota/issues/25234)
+- Matter Fan advertising the unsupported Auto mode [#25293](https://github.com/arendst/Tasmota/issues/25293)
+- Matter Air Quality PM1, PM2.5 and PM10 reported in ppm instead of µg/m³, and TVOC in ppm instead of ppb [#25294](https://github.com/arendst/Tasmota/issues/25294)
+- Matter MRP sending unacknowledged messages 7 times instead of 5 [#25295](https://github.com/arendst/Tasmota/issues/25295)
+- Matter bridge remote Relay + Power always reporting OFF [#25328](https://github.com/arendst/Tasmota/issues/25328)
+- LVGL Panel extension crash [#25165](https://github.com/arendst/Tasmota/issues/25165)
+- LVGL Panel improved click handling [#25171](https://github.com/arendst/Tasmota/issues/25171)
+- LVGL touch more responsive [#25172](https://github.com/arendst/Tasmota/issues/25172)
+- LVGL FreeType fonts allocate memory in PSRAM instead of internal RAM [#25345](https://github.com/arendst/Tasmota/issues/25345)
+
+### Removed
+- Support for migration from versions below v9.1

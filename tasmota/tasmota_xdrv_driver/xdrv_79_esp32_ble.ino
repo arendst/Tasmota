@@ -431,7 +431,7 @@ static uint8_t BLEEnableMask = 1;
 static int BLEInitState = 0;
 static int BLERunningScan = 0;
 static uint32_t BLEScanCount = 0;
-static uint8_t BLEScanActiveMode = 0;
+static bool BLEScanActiveMode = false;
 static uint32_t BLELoopCount = 0;
 static uint32_t BLEOpCount = 0;
 
@@ -461,6 +461,7 @@ uint8_t BLEAliasListTrigger = 0;
 uint8_t BLEPostMQTTTrigger = 0;
 int BLEMaxAge = 60*10; // 10 minutes
 int BLEAddressFilter = 0;
+uint8_t BLEConnectTimeout = 15;
 
 
 //////////////////////////////////////////////////
@@ -512,7 +513,7 @@ int minRSSI = -100;
 #define D_CMND_BLE "BLE"
 
 const char kBLE_Commands[] PROGMEM = D_CMND_BLE "|"
-  "Period|Adv|Op|Mode|Details|Scan|Alias|Name|Debug|Devices|MaxAge|AddrFilter|EnableUnsaved|FilterNames|MinRssiLevel|Pair";
+  "Period|Adv|Op|Mode|Details|Scan|Alias|Name|Debug|Devices|MaxAge|AddrFilter|EnableUnsaved|FilterNames|MinRssiLevel|Pair|ConnTimeout";
 
 static void CmndBLEPeriod(void);
 static void CmndBLEAdv(void);
@@ -530,6 +531,7 @@ static void CmndBLEEnableUnsaved(void);
 static void CmndBleFilterNames(void);
 static void CmndSetMinRSSI(void);
 static void CmndPair(void);
+static void CmndConnTimeout(void);
 
 void (*const BLE_Commands[])(void) PROGMEM = {
   &BLE_ESP32::CmndBLEPeriod,
@@ -547,7 +549,8 @@ void (*const BLE_Commands[])(void) PROGMEM = {
   &BLE_ESP32::CmndBLEEnableUnsaved,
   &BLE_ESP32::CmndBleFilterNames,
   &BLE_ESP32::CmndSetMinRSSI,
-  &BLE_ESP32::CmndPair
+  &BLE_ESP32::CmndPair,
+  &BLE_ESP32::CmndConnTimeout
 };
 
 const char *successStates[] PROGMEM = {
@@ -684,6 +687,7 @@ int addSeenDevice(const uint8_t *mac, uint8_t addrtype, const char *name, int8_t
       if ((!seenDevices[i]->name[0]) && name[0]){
         strncpy(seenDevices[i]->name, name, sizeof(seenDevices[i]->name));
         seenDevices[i]->name[sizeof(seenDevices[i]->name)-1] = 0;
+        NoHtmlJsonToUnderscore(seenDevices[i]->name);  // GHSA-gj34-3p5v-q8rv
       }
       devicefound = 1;
       break;
@@ -715,6 +719,7 @@ int addSeenDevice(const uint8_t *mac, uint8_t addrtype, const char *name, int8_t
       memcpy(dev->mac, mac, 6);
       strncpy(dev->name, name, sizeof(dev->name));
       dev->name[sizeof(dev->name)-1] = 0;
+      NoHtmlJsonToUnderscore(dev->name);  // GHSA-gj34-3p5v-q8rv
       dev->lastseen = now;
       dev->addrtype = addrtype;
       dev->RSSI = RSSI;
@@ -1965,7 +1970,7 @@ int BLETaskStartScan(int time){
   AddLog(BLELogLevel[LOG_LEVEL_DEBUG], PSTR("BLE: BLETask: Startscan"));
 #endif
   //vTaskDelay(500/ portTICK_PERIOD_MS);
-  ble32Scan->setActiveScan(BLEScanActiveMode ? 1: 0);
+  ble32Scan->setActiveScan(BLEScanActiveMode);
   // we read the results dynamically as they come in.
   ble32Scan->setMaxResults(0);
 
@@ -1979,8 +1984,8 @@ int BLETaskStartScan(int time){
   }
 
   // note: this is documented as being seconds.  However, experience and Apache docs tells us ms.
-  time = time * 1000;
-  ble32Scan->start(time, false); // 20s scans, restarted when then finish
+  time *= 1000;
+  BLERunningScan = ble32Scan->start(time, false); // 20s scans, restarted when then finish
   
   //vTaskDelay(500/ portTICK_PERIOD_MS);
   return 0;
@@ -1997,6 +2002,7 @@ static void BLEDoPairing(NimBLEClient **ppClient) {
   BLEStoreModify(pairingAddress.getBase()->val, nullptr);
   NimBLEDevice::deleteBond(pairingAddress); // Must be executed after BLEStoreModify
 
+  pClient->setConnectTimeout(20000); // Always use 20 sec for pairing
   if (pClient->connect(pairingAddress, false, false, false)) { 
     AddLog(LOG_LEVEL_DEBUG, "BLE: Connected for pairing. Starting crypto handshake...");
     pairingState = PAIRING_CONNECTED;
@@ -2139,6 +2145,7 @@ static void BLETaskRunCurrentOperation(BLE_ESP32::generic_sensor_t** pCurrentOpe
     return;
   }
 
+  pClient->setConnectTimeout(BLEConnectTimeout * 1000);
   if (pClient->connect(op->addr, true)) {
 
     // as soon as connected, start another scan if possible
@@ -2942,17 +2949,14 @@ void CmndBLEAddrFilter(void){
 // BLEScan1 -> do a scan now if BLEMode == BLEModeScanByCommand
 // BLEScan1 <timesec> -> do a scan now if BLEMode == BLEModeScanByCommand for timesec seconds
 // more options could be added...
-void CmndBLEScan(void){
-  switch(XdrvMailbox.index){
-    case 0:{
+void CmndBLEScan(void) {
+  switch(XdrvMailbox.index) {
+    case 0:
       if (XdrvMailbox.data_len > 0) {
         BLEScanActiveMode = XdrvMailbox.payload;
-        ResponseCmndNumber(BLEScanActiveMode);
-      } else {
-        ResponseCmndChar("Invalid");
       }
-    } break;
-
+      ResponseCmndIdxNumber(BLEScanActiveMode);
+      break;
     case 1: // do a manual scan now
       switch (BLEMode){
         case BLEModeScanByCommand: {
@@ -2963,18 +2967,18 @@ void CmndBLEScan(void){
             if (time > 40) time = 40;
           }
           BLETriggerScan = time;
-          ResponseCmndNumber(time); // -ve for fail for a few reasons
+          ResponseCmndIdxNumber(time); // -ve for fail for a few reasons
         } break;
         case BLEModeDisabled:
-          ResponseCmndChar("BLEDisabled");
+          ResponseCmndIdxChar("BLEDisabled");
           break;
         case BLEModeRegularScan:
-          ResponseCmndChar("BLEActive");
+          ResponseCmndIdxChar("BLEActive");
           break;
       }
       break;
     default:
-      ResponseCmndChar("Invalid");
+      ResponseCmndError();
       break;
   }
 }
@@ -3308,6 +3312,12 @@ void CmndBLEName(void) {
   Response_P("{\"%s\":\"started\",\"MAC\":\"%s\",\"PIN\":\"%06u\"}", XdrvMailbox.command, pairingAddress.toString().c_str(), pairingPIN);
  };
 
+void CmndConnTimeout(void) {
+  if (XdrvMailbox.data_len) {
+    BLEConnectTimeout = tmax(tmin(XdrvMailbox.payload, 60), 5);
+  }
+  ResponseCmndNumber(BLEConnectTimeout);
+}
 
 //////////////////////////////////////////////////////////////////////////
 // Command to cause BLE read/write/notify operations to be run.
@@ -3701,7 +3711,7 @@ static void BLEDiag()
   uint32_t deviceCount = seenDevices.size();
 #ifdef BLE_ESP32_DEBUG
 //  AddLog(LOG_LEVEL_INFO, PSTR("BLE: BLELogLevel[LOG_LEVEL_NONE]: %d, BLELogLevel[LOG_LEVEL_ERROR]: %d, BLELogLevel[LOG_LEVEL_INFO]: %d, BLELogLevel[LOG_LEVEL_DEBUG]: %d, BLELogLevel[LOG_LEVEL_DEBUG_MORE]: %d"), BLELogLevel[LOG_LEVEL_NONE], BLELogLevel[LOG_LEVEL_ERROR], BLELogLevel[LOG_LEVEL_INFO], BLELogLevel[LOG_LEVEL_DEBUG], BLELogLevel[LOG_LEVEL_DEBUG_MORE]);
-  AddLog(BLELogLevel[LOG_LEVEL_INFO], PSTR("BLE: scans:%u,advertisements:%u,devices:%u,resets:%u,BLEStop:%d,BLERunning:%d,BLERunningScan:%d,BLELoopCount:%u,BLEOpCount:%u"), BLEScanCount, totalCount, deviceCount, BLEResets, BLEStop, BLERunning, BLERunningScan, BLELoopCount, BLEOpCount);
+  AddLog(BLELogLevel[LOG_LEVEL_INFO], PSTR("BLE: scans:%u,advertisements:%u,devices:%u,resets:%u,BLEStop:%d,BLERunning:%d,BLERunningScan:%d(%d),BLELoopCount:%u,BLEOpCount:%u"), BLEScanCount, totalCount, deviceCount, BLEResets, BLEStop, BLERunning, BLERunningScan, ble32Scan ? ble32Scan->isScanning() : 0, BLELoopCount, BLEOpCount);
 #endif
 }
 
@@ -3830,7 +3840,7 @@ void HandleBleConfiguration(void)
     AddLog(LOG_LEVEL_DEBUG, PSTR("BLE: SETTINGS SAVE"));
 #endif
     Settings->flag5.mi32_enable = Webserver->hasArg("e0");  //
-    BLEScanActiveMode = (Webserver->hasArg("e1")?1:0);  //
+    BLEScanActiveMode = Webserver->hasArg("e1");  //
 
     SettingsSaveAll();
     HandleConfiguration();
@@ -3847,8 +3857,8 @@ void HandleBleConfiguration(void)
   WSContentSend_P(HTTP_FIELDSET_LEGEND, PSTR(D_BLE_PARAMETERS));
   WSContentSend_P(HTTP_FORM_GET_ACTION, PSTR(WEB_HANDLE_BLE));
   WSContentSend_P(HTTP_FORM_BLE,
-    (Settings->flag5.mi32_enable) ? " checked" : "",
-    (BLEScanActiveMode) ? " checked" : ""
+    Settings->flag5.mi32_enable ? " checked" : "",
+    BLEScanActiveMode ? " checked" : ""
     );
   WSContentSend_P(HTTP_FORM_END);
 
@@ -3876,7 +3886,7 @@ void HandleBleConfiguration(void)
         uint32_t lastseenS = (uint32_t) lastseen;
         uint32_t ageS = nowS-lastseenS;
 
-        WSContentSend_P(HTTP_BLE_DEV, addr, addrtype, alias, dev->name, dev->RSSI, ageS, dev->maxAge);
+        WSContentSend_P(HTTP_BLE_DEV, addr, addrtype, HtmlEscape(alias).c_str(), HtmlEscape(dev->name).c_str(), dev->RSSI, ageS, dev->maxAge);
       }
       WSContentSend_P(HTTP_BLE_DEV_END);
     }

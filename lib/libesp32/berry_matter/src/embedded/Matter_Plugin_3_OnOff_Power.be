@@ -1,5 +1,5 @@
 #
-# Matter_Plugin_OnOff_Power.be - implements the behavior for a Relay (OnOff) with
+# Matter_Plugin_3_OnOff_Power.be - implements the behavior for a Relay (OnOff) with
 # Electrical Power Measurement (smart plug with power monitoring)
 #
 # Copyright (C) 2023  Stephan Hadinger & Theo Arends
@@ -93,7 +93,6 @@ class Matter_Plugin_OnOff_Power : Matter_Plugin_OnOff
   static var TYPE = "relay_power"                   # name of the plug-in in json
   static var DISPLAY_NAME = "Relay + Power"         # display name of the plug-in
 
-  static var UPDATE_CMD = "Status 10"               # command to send for updates (bridge mode)
   static var UPDATE_TIME = 5000                     # update sensor every 5s
   static var CLUSTERS  = matter.consolidate_clusters(_class, {
     0x009C: [],                                          # Power Topology (NODE feature, no attributes)
@@ -101,7 +100,7 @@ class Matter_Plugin_OnOff_Power : Matter_Plugin_OnOff
   })
   # Composed endpoint: On/Off Plug-in Unit (control) + Electrical Sensor (measurement)
   static var TYPES = { 0x010A: 3, 0x0510: 1 }
-  # Accepted keys for virtual devices via `MtrUpdate {"Name":"...", "Voltage":230, "ActiveCurrent":..}`
+  # Accepted keys for virtual devices via `MtrUpdate {"Name":"...", "Voltage":230, "ActivePower":..}`
   # Note: `Power` is already used (inherited) for the On/Off boolean state, so the
   # wattage key is named `ActivePower` to avoid any ambiguity.
   static var UPDATE_COMMANDS = matter.UC_LIST(_class, "Voltage", "Current", "ActivePower", "ApparentPower", "ReactivePower", "Factor", "Frequency")
@@ -188,7 +187,7 @@ class Matter_Plugin_OnOff_Power : Matter_Plugin_OnOff
   # For Bridge devices
   #############################################################
   #############################################################
-  # Stub for updating shadow values (local copies of what we published to the Matter gateway)
+  # Update shadow values from remote Status 10 (bridge mode)
   #
   # Reads the (non-indexed) `ENERGY` object from the remote `Status 10` response
   def parse_status(data, index)
