@@ -1972,13 +1972,14 @@ bool WifiDnsPresent(const char* aHostname) {
   return WifiHostByName(aHostname, aResult);
 }
 
+uint64_t WifiGetNtp(void);
+
 #ifdef ESP32
 /*********************************************************************************************\
  * Run the NTP request in a short-lived task so DNS lookups and the wait for a reply (up to
  * a second per attempt) do not stall the main loop. The result is handed back to the main
  * loop, which does all RTC updates.
 \*********************************************************************************************/
-uint64_t WifiGetNtp(void);
 
 struct {
   std::atomic<bool> running{false};             // A request task is active
