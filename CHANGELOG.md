@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 ## [16.0.0.8]
 ### Added
 - Support for MCP41U83 10-bit digital potentiometer (#25397)
+- MQTT OTA FileUpload to minimal/saveboot if enabled with `#define USE_MQTT_FILE_MINIMAL`, disabled by default (#25399)
 
 ### Breaking Changed
 
