@@ -32,6 +32,11 @@
 #define TAS_LORA_FREQUENCY                         868.0  // Allowed values range from 150.0 to 960.0 MHz
 #endif
 
+// EU433 value
+#ifndef TAS_LORA_EU433_FREQUENCY
+#define TAS_LORA_EU433_FREQUENCY                 433.175  // Allowed values range from 150.0 to 960.0 MHz
+#endif
+
 // Common LoRa values
 #ifndef TAS_LORA_BANDWIDTH
 #define TAS_LORA_BANDWIDTH                         125.0  // Allowed values are 7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125.0, 250.0 and 500.0 kHz
@@ -130,6 +135,14 @@
 #endif
 #ifndef TAS_LORAWAN_SPREADING_FACTOR_RX2
 #define TAS_LORAWAN_SPREADING_FACTOR_RX2            12    // DR0
+#endif
+
+// EU433 values
+#ifndef TAS_LORAWAN_EU433_FREQUENCY
+#define TAS_LORAWAN_EU433_FREQUENCY              433.175  // Allowed values are 433.175, 433.375 and 433.575 MHz
+#endif
+#ifndef TAS_LORAWAN_EU433_FREQUENCY_DN
+#define TAS_LORAWAN_EU433_FREQUENCY_DN           434.665  // RX2 downlink channel
 #endif
 
 // Common LoRaWan values

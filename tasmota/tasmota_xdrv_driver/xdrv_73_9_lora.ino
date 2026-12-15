@@ -22,6 +22,9 @@ void LoraDefaults(uint32_t region = TAS_LORA_REGION_EU868) {
     case TAS_LORA_REGION_AU915:
       Lora->settings.frequency    = TAS_LORA_AU915_FREQUENCY;
       break;
+    case TAS_LORA_REGION_EU433:
+      Lora->settings.frequency    = TAS_LORA_EU433_FREQUENCY;
+      break;
     default:  // TAS_LORA_REGION_EU868
       Lora->settings.frequency    = TAS_LORA_FREQUENCY;
   }  
@@ -501,6 +504,8 @@ void CmndLoraConfig(void) {
   // LoRaConfig                                       - Show all parameters
   // LoRaConfig 1                                     - Set EU868 default parameters
   // LoRaConfig 2                                     - Set EU868 default LoRaWan bridge parameters
+  // LoRaConfig 31                                    - Set EU433 default parameters
+  // LoRaConfig 32                                    - Set EU433 default LoRaWan bridge parameters
   // LoRaConfig 41                                    - Set AU915 default parameters
   // LoRaConfig 42                                    - Set AU915 default LoRaWan bridge parameters with channel 0
   // LoRaConfig 42,10                                 - Set AU915 default LoRaWan bridge parameters with channel 10
@@ -527,6 +532,9 @@ void CmndLoraConfig(void) {
               Lora->settings.frequency = UpInfo.frequency;       
               break;
             }
+            case TAS_LORA_REGION_EU433:
+              Lora->settings.frequency = TAS_LORAWAN_EU433_FREQUENCY;
+              break;
             default:  // TAS_LORA_REGION_EU868
               Lora->settings.frequency = TAS_LORAWAN_FREQUENCY;       
           }
