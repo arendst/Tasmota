@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Support for MCP41U83 10-bit digital potentiometer (#25397)
 - MQTT OTA FileUpload to minimal/saveboot if enabled with `#define USE_MQTT_FILE_MINIMAL`, disabled by default (#25399)
 - ESP8266 command `UfsServe` support if enabled with `#define UFILESYS_STATIC_SERVING`, disabled by default (#25401)
+- SPS30 serial protocol (SHDLC) if enabled with `#define USE_SPS30_SHDLC`, disabled by default (#25326)
 
 ### Changed
 - ESP8266 platform update from 2026.11.00 to 2026.12.00 (#25395)
@@ -20,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - WiFi retry restart user configurable with `#define WIFI_MAX_RETRY_RESTART`, default is 100 (#25412)
 - ESP32 BLE start without a network connection user configurable with `#define BLE_ESP32_NO_NETWORK_START_SEC`, disabled by default (#25414)
 - ADS1115 optimized driver and removed extensive waiting. (#25405)
+- ESP32 make ntp poll asynchronous (#25411)
 
 ### Fixed
 - MiEL HVAC offer air direction only while i-See control is active (#25396)
