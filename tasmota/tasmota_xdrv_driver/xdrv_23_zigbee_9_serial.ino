@@ -19,6 +19,10 @@
 
 #ifdef USE_ZIGBEE
 
+#ifndef ZIGBEE_SERIAL_RX_BUFFER
+#define ZIGBEE_SERIAL_RX_BUFFER 256               // Serial receive buffer in bytes; a larger value survives longer main loop stalls
+#endif
+
 const uint32_t ZIGBEE_LED_SERIAL = 0;     // LED<1> blinks when receiving
 
 #ifdef USE_ZIGBEE_ZNP
@@ -299,7 +303,7 @@ void ZigbeeInitSerial(void)
 		AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_ZIGBEE "GPIOs Rx:%d Tx:%d"), Pin(GPIO_ZIGBEE_RX), Pin(GPIO_ZIGBEE_TX));
     // if TasmotaGlobal.seriallog_level is 0, we allow GPIO 13/15 to switch to Hardware Serial
     int32_t uart_num = TasmotaGlobal.seriallog_level ? 1 : 2;
-    ZigbeeSerial = new TasmotaSerial(Pin(GPIO_ZIGBEE_RX), Pin(GPIO_ZIGBEE_TX), uart_num, 0, 256);   // set a receive buffer of 256 bytes
+    ZigbeeSerial = new TasmotaSerial(Pin(GPIO_ZIGBEE_RX), Pin(GPIO_ZIGBEE_TX), uart_num, 0, ZIGBEE_SERIAL_RX_BUFFER);   // set the receive buffer size
     if (ZigbeeSerial == nullptr) {
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ZIGBEE "Failed to allocate TasmotaSerial - aborting Zigbee"));
       return;

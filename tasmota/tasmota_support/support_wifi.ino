@@ -35,6 +35,9 @@
 #ifndef WIFI_RETRY_SECONDS
 #define WIFI_RETRY_SECONDS      20         // Number of seconds connection to wifi network will retry
 #endif
+#ifndef WIFI_MAX_RETRY_RESTART
+#define WIFI_MAX_RETRY_RESTART  100        // Restart after this many failed wifi connect timeouts (1..255), 0 = never restart
+#endif
 
 const uint8_t WIFI_CONFIG_SEC = 180;       // seconds before restart
 const uint8_t WIFI_CHECK_SEC = 20;         // seconds
@@ -1248,7 +1251,7 @@ void WifiCheckIp(void) {
           AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_AP_TIMEOUT));
           Settings->wifi_channel = 0;  // Disable stored AP
           Wifi.max_retry++;
-          if (100 == Wifi.max_retry) {  // Restart after 100 * (WIFI_RETRY_OFFSET_SEC + MAC) / 2 seconds
+          if (WIFI_MAX_RETRY_RESTART && (WIFI_MAX_RETRY_RESTART == Wifi.max_retry)) {  // Restart after WIFI_MAX_RETRY_RESTART * (WIFI_RETRY_OFFSET_SEC + MAC) / 2 seconds
             TasmotaGlobal.restart_flag = 2;
           }
         } else {

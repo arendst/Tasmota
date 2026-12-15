@@ -113,10 +113,6 @@
 #define TIMEPROP_REPORT_SETTINGS      false    // set to true to include timeprop settings in json output
 #endif
 
-static Timeprop timeprops[TIMEPROP_NUM_OUTPUTS];
-static int relayNos[TIMEPROP_NUM_OUTPUTS] = {TIMEPROP_RELAYS};
-static long currentRelayStates = 0;  // current actual relay states. Bit 0 first relay
-
 struct {
   Timeprop timeprops[TIMEPROP_NUM_OUTPUTS];
   int relay_nos[TIMEPROP_NUM_OUTPUTS] = {TIMEPROP_RELAYS};
@@ -176,7 +172,7 @@ void CmndSetPower(void) {
   if (XdrvMailbox.index >=0 && XdrvMailbox.index < TIMEPROP_NUM_OUTPUTS) {
     if(XdrvMailbox.data_len) {
       float newPower=CharToFloat(XdrvMailbox.data);
-      timeprops[XdrvMailbox.index].setPower(newPower, Tprop.current_time_secs );
+      Tprop.timeprops[XdrvMailbox.index].setPower(newPower, Tprop.current_time_secs );
       ResponseCmndFloat(newPower, 2);
     }
   }
