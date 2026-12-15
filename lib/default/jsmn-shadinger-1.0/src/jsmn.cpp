@@ -389,9 +389,27 @@ static uint32_t json_encode_utf8(char* str, uint32_t val) {
 	return num + 1;
 }
 
+// read 4 hex digits, return -1 if one of them is missing or not hex
+static int32_t json_hex4(const char* s) {
+  int32_t hexval = 0;
+  for (uint32_t j = 0; j < 4; ++j) {
+    char val = s[j];
+    int32_t uival;
+    if ((val >= 'a') && (val <= 'f'))
+      uival = 10 + (val - 'a');
+    else if ((val >= 'A') && (val <= 'F'))
+      uival = 10 + (val - 'A');
+    else if ((val >= '0') && (val <= '9'))
+      uival = val - '0';
+    else
+      return -1;
+    hexval = (hexval << 4) | uival;
+  }
+  return hexval;
+}
+
 void json_unescape(char* string) {
 	size_t outlength = 0;
-	uint32_t numbytes;
 
   char c;
 	for (uint32_t i = 0; (c = string[i]) != 0; i++) {
@@ -425,23 +443,21 @@ void json_unescape(char* string) {
 
         case 'u':
           {
-            uint32_t hexval = 0;
-            for (uint32_t j = 0; j < 4; ++j) {
-              char val = string[++i];
-              if (0 == val) {
-                string[outlength++] = 0;
-                return;    // we reached end of string
-              }
-              uint32_t uival = 0;
-              if ((val >= 'a') && (val <= 'f'))
-                uival = 10 + (val - 'a');
-              else if ((val >= 'A') && (val <= 'F'))
-                uival = 10 + (val - 'A');
-              else if ((val >= '0') && (val <= '9'))
-                uival = val - '0';
-              hexval |= uival << (3 - j);
+            int32_t hexval = json_hex4(&string[i+1]);
+            if (hexval < 0) {
+              string[outlength++] = 0;
+              return;    // truncated or invalid escape, stop here
             }
-            numbytes = json_get_num_bytes_as_utf8(hexval);
+            i += 4;
+            if ((hexval >= 0xD800) && (hexval <= 0xDBFF) &&
+                ('\\' == string[i+1]) && ('u' == string[i+2])) {
+              // UTF-16 surrogate pair, combine into a single code point
+              int32_t low = json_hex4(&string[i+3]);
+              if ((low >= 0xDC00) && (low <= 0xDFFF)) {
+                hexval = 0x10000 + ((hexval - 0xD800) << 10) + (low - 0xDC00);
+                i += 6;
+              }
+            }
             outlength += json_encode_utf8(string + outlength, hexval);
           }
           break;
