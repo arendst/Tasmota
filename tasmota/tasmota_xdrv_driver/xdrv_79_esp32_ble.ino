@@ -1820,12 +1820,26 @@ static void BLEPreInit(void) {
 }
 
 
+#ifndef BLE_ESP32_NO_NETWORK_START_SEC
+#define BLE_ESP32_NO_NETWORK_START_SEC 0   // Seconds after boot before BLE starts if neither wifi nor ethernet is up, 0 = wait for the network
+#endif
+
 static void BLEInit(void) {
   if (BLEMode == BLEModeDisabled) return;
 
   if (BLEInitState) { return; }
 
-  if (TasmotaGlobal.global_state.wifi_down && TasmotaGlobal.global_state.eth_down) { return; }
+  if (TasmotaGlobal.global_state.wifi_down && TasmotaGlobal.global_state.eth_down) {
+#if BLE_ESP32_NO_NETWORK_START_SEC > 0
+    // No network: start BLE anyway once the delay since boot has passed, so BLE devices
+    // keep working when the access point is unreachable. Make sure wifi is allowed to
+    // sleep if it connects later, as BLE and wifi share the radio.
+    if (TasmotaGlobal.uptime < BLE_ESP32_NO_NETWORK_START_SEC) { return; }
+    TasmotaGlobal.wifi_stay_asleep = true;
+#else
+    return;
+#endif  // BLE_ESP32_NO_NETWORK_START_SEC
+  }
 
   if (!TasmotaGlobal.global_state.wifi_down) {
     TasmotaGlobal.wifi_stay_asleep = true;

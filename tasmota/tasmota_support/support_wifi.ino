@@ -26,6 +26,10 @@
 //#define WIFI_RF_MODE_RF_CAL                // Set RF_MODE to RF_CAL for restart and deepsleep during user_rf_pre_init
 //#define WIFI_RF_PRE_INIT                   // Set RF_MODE to RF_CAL for restart, deepsleep and power on during user_rf_pre_init
 
+#ifdef ESP32
+#include <atomic>
+#endif
+
 #ifndef WIFI_RSSI_THRESHOLD
 #define WIFI_RSSI_THRESHOLD     10         // Difference in dB between current network and scanned network
 #endif
@@ -34,6 +38,9 @@
 #endif
 #ifndef WIFI_RETRY_SECONDS
 #define WIFI_RETRY_SECONDS      20         // Number of seconds connection to wifi network will retry
+#endif
+#ifndef WIFI_MAX_RETRY_RESTART
+#define WIFI_MAX_RETRY_RESTART  100        // Restart after this many failed wifi connect timeouts (1..255), 0 = never restart
 #endif
 
 const uint8_t WIFI_CONFIG_SEC = 180;       // seconds before restart
@@ -1248,7 +1255,7 @@ void WifiCheckIp(void) {
           AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_AP_TIMEOUT));
           Settings->wifi_channel = 0;  // Disable stored AP
           Wifi.max_retry++;
-          if (100 == Wifi.max_retry) {  // Restart after 100 * (WIFI_RETRY_OFFSET_SEC + MAC) / 2 seconds
+          if (WIFI_MAX_RETRY_RESTART && (WIFI_MAX_RETRY_RESTART == Wifi.max_retry)) {  // Restart after WIFI_MAX_RETRY_RESTART * (WIFI_RETRY_OFFSET_SEC + MAC) / 2 seconds
             TasmotaGlobal.restart_flag = 2;
           }
         } else {
@@ -1968,6 +1975,28 @@ bool WifiDnsPresent(const char* aHostname) {
   return WifiHostByName(aHostname, aResult);
 }
 
+uint64_t WifiGetNtp(void);
+
+#ifdef ESP32
+/*********************************************************************************************\
+ * Run the NTP request in a short-lived task so DNS lookups and the wait for a reply (up to
+ * a second per attempt) do not stall the main loop. The result is handed back to the main
+ * loop, which does all RTC updates.
+\*********************************************************************************************/
+
+struct {
+  std::atomic<bool> running{false};             // A request task is active
+  std::atomic<bool> done{false};                // The task has finished, result is valid
+  uint64_t nanos = 0;                           // Result, written before done is set
+} WifiNtpAsync;
+
+void WifiNtpTask(void *pvParameters) {
+  WifiNtpAsync.nanos = WifiGetNtp();
+  WifiNtpAsync.done.store(true, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
+#endif  // ESP32
+
 /**
  * Periodically polls NTP servers to synchronize device time
  * 
@@ -1977,7 +2006,8 @@ bool WifiDnsPresent(const char* aHostname) {
  *    - Hourly sync attempts thereafter
  *    - Forced sync requests via TasmotaGlobal.ntp_force_sync
  * 
- * 2. Calls WifiGetNtp() to retrieve the current time from NTP servers
+ * 2. Calls WifiGetNtp() to retrieve the current time from NTP servers (on ESP32 from a
+ *    short-lived task, so the main loop is not blocked while waiting for a reply)
  * 
  * 3. Updates the RTC time if a valid time is received
  * 
@@ -1991,6 +2021,33 @@ bool WifiDnsPresent(const char* aHostname) {
 void WifiPollNtp() {
   static uint8_t ntp_sync_minute = 0;
   static uint32_t ntp_run_time = 0;
+  static uint32_t ntp_start_time = 0;
+
+  // Process the outcome of an NTP request, either direct or from the request task
+  auto ntp_result = [&](uint64_t ntp_nanos) {
+    uint32_t ntp_time = ntp_nanos / 1000000000;
+    ntp_run_time = (millis() - ntp_start_time) / 1000;
+//    AddLog(LOG_LEVEL_DEBUG, PSTR("NTP: Runtime %d"), ntp_run_time);
+    if (ntp_run_time < 5) { ntp_run_time = 0; }  // DNS timeout is around 10s
+
+    if (ntp_time > START_VALID_TIME) {
+      Rtc.utc_time = ntp_time;
+      Rtc.nanos = ntp_nanos % 1000000000;
+      ntp_sync_minute = 60;             // Sync so block further requests
+      RtcSync("NTP");
+    } else {
+      ntp_sync_minute++;                // Try again in next minute
+    }
+  };
+
+#ifdef ESP32
+  if (WifiNtpAsync.done.load(std::memory_order_acquire)) {
+    WifiNtpAsync.done.store(false, std::memory_order_relaxed);
+    WifiNtpAsync.running.store(false, std::memory_order_relaxed);
+    if (!Rtc.user_time_entry) { ntp_result(WifiNtpAsync.nanos); }
+  }
+  if (WifiNtpAsync.running.load(std::memory_order_relaxed)) { return; }  // Request in progress
+#endif  // ESP32
 
   if (TasmotaGlobal.global_state.network_down || Rtc.user_time_entry) { return; }
 
@@ -2008,21 +2065,16 @@ void WifiPollNtp() {
     TasmotaGlobal.ntp_force_sync = false;
 
     AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("NTP: Sync time..."));
-    ntp_run_time = millis();
-    uint64_t ntp_nanos = WifiGetNtp();
-    uint32_t ntp_time = ntp_nanos / 1000000000;
-    ntp_run_time = (millis() - ntp_run_time) / 1000;
-//    AddLog(LOG_LEVEL_DEBUG, PSTR("NTP: Runtime %d"), ntp_run_time);
-    if (ntp_run_time < 5) { ntp_run_time = 0; }  // DNS timeout is around 10s
-
-    if (ntp_time > START_VALID_TIME) {
-      Rtc.utc_time = ntp_time;
-      Rtc.nanos = ntp_nanos % 1000000000;
-      ntp_sync_minute = 60;             // Sync so block further requests
-      RtcSync("NTP");
-    } else {
-      ntp_sync_minute++;                // Try again in next minute
+    ntp_start_time = millis();
+#ifdef ESP32
+    WifiNtpAsync.done.store(false, std::memory_order_relaxed);
+    WifiNtpAsync.running.store(true, std::memory_order_relaxed);
+    if (pdPASS == xTaskCreate(WifiNtpTask, "NTP", 6 * 1024, nullptr, tskIDLE_PRIORITY + 1, nullptr)) {
+      return;                           // Result is processed on a later call
     }
+    WifiNtpAsync.running.store(false, std::memory_order_relaxed);  // No task, fall back to a blocking request
+#endif  // ESP32
+    ntp_result(WifiGetNtp());
   }
 }
 

@@ -354,61 +354,64 @@ extern "C" {
 }
 
 // Check if any ping requests is completed, and publish the results
+//
+// Only one completed ping is published per call. The entry is removed from the
+// linked list BEFORE publishing, because publishing runs rules synchronously and a
+// rule may start a new ping (e.g. ON Ping#1.1.1.1#Success==0 DO Ping4 8.8.8.8),
+// which inserts a new entry at ping_head. Unlinking after publishing used a stale
+// prev_link and dropped that new entry from the list: its result was never
+// published and the object leaked.
 void PingResponsePoll(void) {
+  Ping_t **prev_link = &ping_head;      // previous link pointer (used to remove an entry)
   Ping_t *ping = ping_head;
-  Ping_t **prev_link = &ping_head;      // previous link pointer (used to remove en entry)
 
-  while (ping != nullptr) {
-    if (ping->done) {
-      uint32_t success = ping->success_count;
-      bool resolved = !ip_addr_isany_val(ping->ip);
-
-      if (!resolved) {
-        Response_P(PSTR("{\"" D_JSON_PING "\":{\"%s\":{"
-                        "\"Reachable\":false"
-                        ",\"IP\":\"\""
-                        ",\"Success\":false"
-                        "}}}"),
-                        ping->hostname.c_str()
-                        );
-      } else {
-        Response_P(PSTR("{\"" D_JSON_PING "\":{\"%s\":{"
-                        "\"Reachable\":%s"
-                        ",\"IP\":\"%s\""
-                        ",\"Success\":%d"
-                        ",\"Timeout\":%d"
-                        ",\"MinTime\":%d"
-                        ",\"MaxTime\":%d"
-                        ",\"AvgTime\":%d"
-                        "}}}"),
-                        ping->hostname.c_str(),
-                        success ? PSTR("true") : PSTR("false"),
-#ifdef USE_IPV6
-                        IPAddress(&ping->ip).toString(true).c_str(),
-#else
-                        IPAddress(ip_addr_get_ip4_u32(&ping->ip)).toString().c_str(),
-#endif
-                        // ip & 0xFF, (ip >> 8) & 0xFF, (ip >> 16) & 0xFF, ip >> 24,
-                        success,
-                        ping->timeout_count,
-                        success ? ping->min_time : 0,
-                        ping->max_time,
-                        success ? ping->sum_time / success : 0
-                        );
-      }
-      MqttPublishPrefixTopicRulesProcess_P(RESULT_OR_TELE, PSTR(D_JSON_PING));
-
-      // remove from linked list
-      *prev_link = ping->next;
-      // don't increment prev_link
-      Ping_t *ping_to_delete = ping;
-      ping = ping->next;              // move to next before deleting the object
-      delete ping_to_delete;          // free memory allocated
-    } else {
-      prev_link = &ping->next;
-      ping = ping->next;
-    }
+  while ((ping != nullptr) && !ping->done) {
+    prev_link = &ping->next;
+    ping = ping->next;
   }
+  if (nullptr == ping) { return; }      // nothing completed
+
+  // remove from linked list before publishing (rules may modify the list)
+  *prev_link = ping->next;
+
+  uint32_t success = ping->success_count;
+  bool resolved = !ip_addr_isany_val(ping->ip);
+
+  if (!resolved) {
+    Response_P(PSTR("{\"" D_JSON_PING "\":{\"%s\":{"
+                    "\"Reachable\":false"
+                    ",\"IP\":\"\""
+                    ",\"Success\":false"
+                    "}}}"),
+                    ping->hostname.c_str()
+                    );
+  } else {
+    Response_P(PSTR("{\"" D_JSON_PING "\":{\"%s\":{"
+                    "\"Reachable\":%s"
+                    ",\"IP\":\"%s\""
+                    ",\"Success\":%d"
+                    ",\"Timeout\":%d"
+                    ",\"MinTime\":%d"
+                    ",\"MaxTime\":%d"
+                    ",\"AvgTime\":%d"
+                    "}}}"),
+                    ping->hostname.c_str(),
+                    success ? PSTR("true") : PSTR("false"),
+#ifdef USE_IPV6
+                    IPAddress(&ping->ip).toString(true).c_str(),
+#else
+                    IPAddress(ip_addr_get_ip4_u32(&ping->ip)).toString().c_str(),
+#endif
+                    // ip & 0xFF, (ip >> 8) & 0xFF, (ip >> 16) & 0xFF, ip >> 24,
+                    success,
+                    ping->timeout_count,
+                    success ? ping->min_time : 0,
+                    ping->max_time,
+                    success ? ping->sum_time / success : 0
+                    );
+  }
+  MqttPublishPrefixTopicRulesProcess_P(RESULT_OR_TELE, PSTR(D_JSON_PING));
+  delete ping;                          // free memory allocated
 }
 
 /*********************************************************************************************\

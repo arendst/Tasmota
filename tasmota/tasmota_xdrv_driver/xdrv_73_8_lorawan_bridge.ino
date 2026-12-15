@@ -93,6 +93,7 @@ bool LoraWanAddNode(void) {
 #define D_JSON_FCNTUP   "FCntUp"
 #define D_JSON_FCNTDOWN "FCntDown"
 #define D_JSON_FLAGS    "Flags"
+#define D_JSON_JOINNONCE "JoinNonce"
 
 bool LoraWanLoadData(void) {
   char key[12];                                      // Max 99 nodes (drvset73_1 to drvset73_99)
@@ -117,6 +118,7 @@ bool LoraWanLoadData(void) {
     Lora->settings.end_node[n]->DevEUIh = root.getUInt(PSTR(D_JSON_DEVEUI "h"), Lora->settings.end_node[n]->DevEUIh);
     Lora->settings.end_node[n]->DevEUIl = root.getUInt(PSTR(D_JSON_DEVEUI "l"), Lora->settings.end_node[n]->DevEUIl);
     Lora->settings.end_node[n]->DevNonce = root.getUInt(PSTR(D_JSON_DEVNONCE), Lora->settings.end_node[n]->DevNonce);
+    Lora->settings.end_node[n]->JoinNonce = root.getUInt(PSTR(D_JSON_JOINNONCE), Lora->settings.end_node[n]->JoinNonce);
     Lora->settings.end_node[n]->FCntUp = root.getUInt(PSTR(D_JSON_FCNTUP), Lora->settings.end_node[n]->FCntUp);
     Lora->settings.end_node[n]->FCntDown = root.getUInt(PSTR(D_JSON_FCNTDOWN), Lora->settings.end_node[n]->FCntDown);
     Lora->settings.end_node[n]->flags = root.getUInt(PSTR(D_JSON_FLAGS), Lora->settings.end_node[n]->flags);
@@ -135,7 +137,7 @@ bool LoraWanSaveData(void) {
     if (Lora->settings.end_node[n]->AppKey[0] > 0) { // Only save used slots
       Response_P(PSTR("{\"" XDRV_73_KEY "_%d\":{\"" D_JSON_APPKEY "\":\"%16_H\""
                                               ",\"" D_JSON_DEVEUI "h\":%lu,\"" D_JSON_DEVEUI "l\":%lu"
-                                              ",\"" D_JSON_DEVNONCE "\":%u"
+                                              ",\"" D_JSON_DEVNONCE "\":%u,\"" D_JSON_JOINNONCE "\":%u"
                                               ",\"" D_JSON_FCNTUP "\":%u,\"" D_JSON_FCNTDOWN "\":%u"
                                               ",\"" D_JSON_FLAGS "\":%u"
                                               ",\"" D_JSON_NAME "\":\"%s\""
@@ -143,7 +145,7 @@ bool LoraWanSaveData(void) {
         n +1,
         Lora->settings.end_node[n]->AppKey,
         Lora->settings.end_node[n]->DevEUIh, Lora->settings.end_node[n]->DevEUIl,
-        Lora->settings.end_node[n]->DevNonce,
+        Lora->settings.end_node[n]->DevNonce, Lora->settings.end_node[n]->JoinNonce,
         Lora->settings.end_node[n]->FCntUp, Lora->settings.end_node[n]->FCntDown,
         Lora->settings.end_node[n]->flags,
         (Lora->settings.end_node[n]->name) ? Lora->settings.end_node[n]->name.c_str() : "",
@@ -378,6 +380,12 @@ bool LoraWanProfile(uint32_t mode) {
   return changed;
 }
 
+uint32_t LoraWanJoinNonce(uint32_t node) {
+  // Nodes joined before JoinNonce was stored used a fixed value
+  uint32_t join_nonce = Lora->settings.end_node[node]->JoinNonce;
+  return (join_nonce) ? join_nonce : TAS_LORAWAN_JOINNONCE +node;
+}
+
 void LoraWanDefaults(uint32_t region) {
   Lora->settings.region           = region;
   LoraWanProfile(TAS_LORAWAN_RADIO_UPLINK);
@@ -419,6 +427,9 @@ void LoraWanTickerSend(void) {
     Lora->receive_time = 0;                          // Reset receive timer
   }
   if (Lora->rx) {                                    // If received in RX1 do not resend in RX2
+#ifdef ESP32
+    LoraRadioLock(true);                             // Keep main loop off the radio until back in receive mode
+#endif  // ESP32
     if (1 == Lora->send_buffer_step) {
       Lora->profile_changed = LoraWanProfile(TAS_LORAWAN_RADIO_RX1);  // Set Downlink RX1 profile
     } else {
@@ -432,6 +443,7 @@ void LoraWanTickerSend(void) {
     SleepSkip();                                     // Skip sleep
 #else   // ESP32
     LoRaWanSend();
+    LoraRadioUnlock();
 #endif  // ESP8266/ESP32
   }
 }
@@ -708,7 +720,9 @@ bool LoraWanInput(uint8_t* data, uint32_t packet_size) {
           Lora->settings.end_node[node]->name = name;
         }
 
-        uint32_t JoinNonce = TAS_LORAWAN_JOINNONCE +node;
+        // JoinNonce must be different (LoRaWAN 1.0.4: greater) for every join or the device rejects the JoinAccept
+        uint32_t JoinNonce = (LoraWanJoinNonce(node) +1) & 0x00FFFFFF;
+        Lora->settings.end_node[node]->JoinNonce = JoinNonce;
         uint32_t DevAddr = Lora->device_address +node;
         uint32_t NetID = TAS_LORAWAN_NETID;
         uint8_t join_data[33] = { 0 };
