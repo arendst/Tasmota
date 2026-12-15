@@ -19,6 +19,7 @@ MockClient::MockClient()
       _writeLimitAfterCalls(0),
       _writeLimitAfterValue(0),
       _writeCallsSinceLimit(0),
+      _writeRefused(false),
       _trickleBytesPerReveal(0),
       _trickleMsPerReveal(0),
       _trickleBaseMs(0),
@@ -77,6 +78,10 @@ void MockClient::setWriteLimitAfter(size_t successfulWriteCalls, size_t maxPerWr
     _writeLimitAfterCalls = successfulWriteCalls;
     _writeLimitAfterValue = maxPerWrite;
     _writeCallsSinceLimit = 0;
+}
+
+void MockClient::setWriteRefused(bool refused) {
+    _writeRefused = refused;
 }
 
 void MockClient::setTrickle(size_t bytesPerReveal, unsigned long msPerReveal) {
@@ -180,12 +185,15 @@ int MockClient::connect(const char* host, uint16_t port) {
 }
 
 size_t MockClient::write(uint8_t b) {
+    if (_writeRefused) {
+        return 0;
+    }
     _outbound.push_back(b);
     return 1;
 }
 
 size_t MockClient::write(const uint8_t* buf, size_t size) {
-    if (buf == nullptr) {
+    if ((buf == nullptr) || _writeRefused) {
         return 0;
     }
     // Partial-write injection (task 6.2): when a write limit is configured,

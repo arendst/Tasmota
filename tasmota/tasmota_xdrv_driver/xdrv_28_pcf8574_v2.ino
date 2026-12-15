@@ -445,22 +445,31 @@ bool Pcf8574AddSwitch(void) {
 \*********************************************************************************************/
 
 void Pcf8574SwitchRelay(void) {
-  uint32_t devices_present = TasmotaGlobal.devices_present - Pcf8574.relay_offset;
+  if (!Pcf8574.max_devices || !Pcf8574_pin) {
+    return;
+  }
+
+  uint32_t devices_present = Pcf8574.max_connected_ports;
+
   for (uint32_t i = 0; i < devices_present; i++) {
     uint8_t relay_state = bitRead(XdrvMailbox.index, Pcf8574.relay_offset + i);
 
-    if (Pcf8574.max_devices > 0 && Pcf8574_pin[i] < 99) {
-      uint8_t board = Pcf8574_pin[i]>>3;
-      uint8_t pin = Pcf8574_pin[i]&0x7;
+    if (Pcf8574_pin[i] < 99) {
+      uint8_t board = Pcf8574_pin[i] >> 3;
+      uint8_t pin = Pcf8574_pin[i] & 0x7;
+
+      if (board >= Pcf8574.max_devices) {
+        continue;
+      }
+
       uint8_t oldpinmask = Pcf8574.pin_mask[board];
       uint8_t _val = bitRead(TasmotaGlobal.rel_inverted, Pcf8574.relay_offset + i) ? !relay_state : relay_state;
 
-      //AddLog(LOG_LEVEL_DEBUG, PSTR("PCF: SwitchRelay %d=%d => PCF-%d.D%d=%d"), i, relay_state, board +1, pin, _val);
       bitWrite(Pcf8574.pin_mask[board], pin, _val);
+
       if (oldpinmask != Pcf8574.pin_mask[board]) {
         Pcf8574Write(board);
       }
-      //else AddLog(LOG_LEVEL_DEBUG, PSTR("PCF: SwitchRelay skipped"));
     }
   }
 }
@@ -584,34 +593,22 @@ void Pcf8574SaveSettings(void) {
   char stemp[7];
   char tmp[100];
 
-  //AddLog(LOG_LEVEL_DEBUG, PSTR("PCF: Start working on Save arguements: inverted:%d")), Webserver->hasArg("b1");
+  Settings->flag3.pcf8574_ports_inverted = Webserver->hasArg("b1"); // SetOption81 - Invert all ports on PCF8574 devices
 
-  Settings->flag3.pcf8574_ports_inverted = Webserver->hasArg("b1");  // SetOption81 - Invert all ports on PCF8574 devices
+  // Save configuration only.
+  // Runtime device mapping is rebuilt after restart.
   for (byte idx = 0; idx < Pcf8574.max_devices; idx++) {
-    byte count=0;
-    byte n = Settings->pcf8574_config[idx];
-    while(n!=0) {
-      n = n&(n-1);
-      count++;
-    }
-    uint32_t devices_present = TasmotaGlobal.devices_present - Pcf8574.relay_offset;
-    if (count <= devices_present) {
-      UpdateDevicesPresent(-count);
-    }
     for (byte i = 0; i < 8; i++) {
-      snprintf_P(stemp, sizeof(stemp), PSTR("i2cs%d"), i+8*idx);
+      snprintf_P(stemp, sizeof(stemp), PSTR("i2cs%d"), i + 8 * idx);
       WebGetArg(stemp, tmp, sizeof(tmp));
-      byte _value = (!strlen(tmp)) ?  0 : atoi(tmp);
+      byte _value = (!strlen(tmp)) ? 0 : atoi(tmp);
+
       if (_value) {
-        Settings->pcf8574_config[idx] = Settings->pcf8574_config[idx] | 1 << i;
-        UpdateDevicesPresent(1);
-        Pcf8574.max_connected_ports++;
+        Settings->pcf8574_config[idx] |= (1 << i);
       } else {
-        Settings->pcf8574_config[idx] = Settings->pcf8574_config[idx] & ~(1 << i );
+        Settings->pcf8574_config[idx] &= ~(1 << i);
       }
     }
-    //Settings->pcf8574_config[0] = (!strlen(webServer->arg("i2cs0").c_str())) ?  0 : atoi(webServer->arg("i2cs0").c_str());
-    //AddLog(LOG_LEVEL_INFO, PSTR("PCF: I2C Board: %d, Config: %2x")),  idx, Settings->pcf8574_config[idx];
   }
 }
 

@@ -660,6 +660,7 @@ Tasmota WebUI is designed for microcontrollers with severe memory constraints (E
 #### Memory Management:
 - **PROGMEM Storage**: All HTML/CSS/JS templates stored in flash memory (PROGMEM) not RAM
 - **Chunked Transfers**: Use `CHUNKED_BUFFER_SIZE = 500` to limit RAM usage during transfers
+- **Persistent Connections (ESP8266, `USE_WEBSERVER_KEEPALIVE`, off by default)**: `WSContentBegin()` asks the core to keep a GET connection open (not event streams, not WifiManager mode); `WSContentEnd()` then returns without closing. A handler that starts with `WSContentBegin()` must send everything through `WSContentSend*()` and end with `WSContentEnd()`/`WSContentStop()`, never with raw `client()` writes. A handler that writes raw data must call `client().stop()` itself
 - **String Reuse**: Reuse DOM elements and minimize string creation
 - **Abortable Requests**: `x.abort()` prevents memory leaks from pending requests
 

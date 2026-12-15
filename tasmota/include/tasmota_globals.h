@@ -179,6 +179,11 @@ const char WIFI_HOSTNAME[] = WIFI_DEFAULT_HOSTNAME;    // Override by user_confi
   #define TASMOTA_ARCH              "esp32s3"
 #elif CONFIG_IDF_TARGET_ESP32S31
   #define TASMOTA_ARCH              "esp32s31"
+
+  #ifdef SOC_DAC_SUPPORTED
+  #undef SOC_DAC_SUPPORTED                         // Currently DAC is not supported
+  #endif
+
 #else
   #define TASMOTA_ARCH              "esp32"
 #endif

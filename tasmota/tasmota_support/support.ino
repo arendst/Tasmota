@@ -44,7 +44,7 @@ extern "C" void __real_delay(uint32_t ms);  // original function from Arduino Co
 // Keep the linker-wrapped delay entry independent of neighboring LTO code.
 // With Xtensa GCC 15.3, LTO can otherwise place this symbol inside the tail
 // of SettingsText(), so calls to delay() enter the wrong instruction stream.
-extern "C" __attribute__((noipa, used, aligned(16))) void __wrap_delay(uint32_t ms) {
+extern "C" __attribute__((noipa, used, section(".text.__wrap_delay"))) void __wrap_delay(uint32_t ms) {
 #ifdef USE_ESP32_WDT
   if (ms) { feedLoopWDT(); }
   __real_delay(ms);
@@ -745,6 +745,16 @@ String UrlEncode(const String& text) {
 
 	}
 	return encoded;
+}
+
+// Replace characters that could break out of HTML or JSON context in names received over the air
+void NoHtmlJsonToUnderscore(char *name) {
+  for (; *name; name++){
+    unsigned char c = (unsigned char)*name;
+    if ((c < 0x20) || (c == 0x7F) || strchr("\"\\<>&'`", c)) {
+      *name = '_';
+    }
+  }
 }
 
 char* NoAlNumToUnderscore(char* dest, const char* source)
@@ -1793,15 +1803,17 @@ bool FlashPin(uint32_t pin) {
   return ((pin == 24) || (pin == 25) || (pin == 27) || (pin == 29) || (pin == 30));  // ESP32C6 has GPIOs 24-30 reserved for Flash, with some boards GPIOs 26 28 are useable
 #elif CONFIG_IDF_TARGET_ESP32C61
   return ((pin >= 14) && (pin <= 21)); // ESP32C61 has GPIOs 14-21 reserved for Flash/PSRAM
-#elif CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3
-  return (pin > 21) && (pin < 33);     // ESP32S2 skip 22-32
 #elif CONFIG_IDF_TARGET_ESP32P4
   return false;                        // ESP32P4 has no flash pins, but GPIOs 34-38 are strapping pins
+#elif CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3
+  return ((pin > 21) && (pin < 33));   // ESP32S2 skip 22-32
 #elif CONFIG_IDF_TARGET_ESP32S31
-  return ((pin >= 26) && (pin <= 28)) ||
-         ((pin >= 30) && (pin <= 32)); // SPI flash pins; GPIO29 is unbonded
+  return (((pin >= 26) && (pin <= 28)) ||  // SPI flash pins
+           (pin == 29) ||                  // Unbonded
+          ((pin >= 30) && (pin <= 32)) ||  // SPI flash pins
+           (pin == 41));                   // Unbonded
 #else
-  return (pin >= 28) && (pin <= 31);   // ESP32 skip 28-31
+  return ((pin >= 28) && (pin <= 31)); // ESP32 skip 28-31
 #endif  // ESP32C2/C3/C5/C6 and S2/S3
 #endif  // ESP32
 }
@@ -1821,14 +1833,22 @@ bool RedPin(uint32_t pin) {            // Pin may be dangerous to change, displa
   return (26 == pin) || (28 == pin);   // ESP32C6: GPIOs 26 28 are usually used for Flash (mode QIO/QOUT)
 #elif CONFIG_IDF_TARGET_ESP32C61
   return (0 == pin) || (2 == pin) || (3 == pin) || (4 == pin) || (7 == pin) || (8 == pin) || (9 == pin);  // ESP32C61: GPIO0,2,3,4,7,8,9 are strapping pins
-#elif CONFIG_IDF_TARGET_ESP32S2
-  return false;                        // No red pin on ESP32S3
 #elif  CONFIG_IDF_TARGET_ESP32P4
   return (34 >= pin) && (38 <= pin);   // strapping pins on ESP32P4
-#elif CONFIG_IDF_TARGET_ESP32S31
-  return false;
+#elif CONFIG_IDF_TARGET_ESP32S2
+  return false;                        // No red pin on ESP32S3
 #elif CONFIG_IDF_TARGET_ESP32S3
   return (33 <= pin) && (37 >= pin);   // ESP32S3: GPIOs 33..37 are usually used for PSRAM
+#elif CONFIG_IDF_TARGET_ESP32S31
+  return ((33 == pin) ||                 // USBP1_NO
+          (34 == pin) ||                 // USBP1_PO
+          (36 == pin) ||                 // Strapping pin VDD_SPI voltage
+          (37 == pin) ||                 // Strapping pin JTAG signal source
+         ((54 <= pin) && (57 >= pin)) || // JTAG pins
+          (58 == pin) ||                 // UART0_TXD_PAD
+          (59 == pin) ||                 // UART0_RXD_PAD
+          (60 == pin) ||                 // Strapping pin chip boot mode / ROM message printing
+          (61 == pin));                  // Strapping pin chip boot mode
 #else   // ESP32 red pins are 6-11 for original ESP32, other models like PICO are not impacted if flash pins are condfigured
   // PICO can also have 16/17/18/23 not available
   return ((6 <= pin) && (11 >= pin)) || (16 == pin) || (17 == pin);  // TODO adapt depending on the exact type of ESP32
@@ -2609,23 +2629,22 @@ void SyslogAsync(bool refresh) {
       TasConsole.write((uint8_t*)msg_start, msg_len);
       TasConsole.printf((char*)"'\r\n");
 */
-#ifdef ESP8266
-      // Packets over 1460 bytes are not send
-      uint32_t package_len;
-      int32_t log_len = msg_len;
-      while (log_len > 0) {
-        PortUdp.write(header);
-        package_len = (log_len > 1460) ? 1460 : log_len;
-        PortUdp.write((uint8_t*)msg_start, package_len);
+      // UDP packets are limited to 1460 bytes (ESP8266 MTU, ESP32 NetworkUDP tx_buffer).
+      // On ESP32 NetworkUDP::write() silently flushes a full tx_buffer and continues in a new
+      // packet WITHOUT syslog header. Split long messages here and prefix every chunk with the header.
+      uint32_t header_len = strlen(header);
+      uint32_t max_chunk = 1460 - header_len;      // header is max 128 bytes
+      bool first_chunk = true;
+      do {
+        if (!first_chunk && !PortUdp.beginPacket(syslog_host_addr, Settings->syslog_port)) { break; }
+        first_chunk = false;
+        uint32_t chunk_len = (msg_len > max_chunk) ? max_chunk : msg_len;
+        PortUdp.write((const uint8_t*)header, header_len);
+        PortUdp.write((const uint8_t*)msg_start, chunk_len);
         PortUdp.endPacket();
-        log_len -= 1460;
-        msg_start += 1460;
-      }
-#else
-      PortUdp.write((const uint8_t*)header, strlen(header));
-      PortUdp.write((uint8_t*)msg_start, msg_len);
-      PortUdp.endPacket();
-#endif
+        msg_start += chunk_len;
+        msg_len -= chunk_len;
+      } while (msg_len > 0);
 
       delay(1);                          // Add time for UDP handling (#5512)
     }

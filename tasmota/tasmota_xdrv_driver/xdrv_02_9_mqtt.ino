@@ -40,6 +40,8 @@ WiFiClient EspClient;                     // Wifi Client - non-TLS
   int httpsClientReturn;
 #endif // USE_MQTT_AZURE_DPS_SCOPEID
   #include <base64.hpp>
+  #include <libb64/cencode.h>
+  extern "C" int base64_encode_chars(const char* plaintext_in, int length_in, char* code_out);
   #include <t_bearssl.h>
   #include <JsonParser.h>
 #endif  // USE_MQTT_AZURE_IOT
@@ -67,6 +69,8 @@ const char kMqttCommands[] PROGMEM = "|"  // No prefix
   D_CMND_FULLTOPIC "|" D_CMND_PREFIX "|" D_CMND_GROUPTOPIC "|" D_CMND_TOPIC "|" D_CMND_PUBLISH "|" D_CMND_MQTTLOG "|"
   D_CMND_BUTTONTOPIC "|" D_CMND_SWITCHTOPIC "|" D_CMND_BUTTONRETAIN "|" D_CMND_SWITCHRETAIN "|" D_CMND_POWERRETAIN "|"
   D_CMND_SENSORRETAIN "|" D_CMND_INFORETAIN "|" D_CMND_STATERETAIN "|" D_CMND_STATUSRETAIN
+#elif defined(USE_MQTT_FILE) && defined(USE_MQTT_FILE_MINIMAL)
+  D_CMND_FILEUPLOAD "|" D_CMND_FILEDOWNLOAD
 #endif  // FIRMWARE_MINIMAL
   ;
 
@@ -94,6 +98,8 @@ void (* const MqttCommand[])(void) PROGMEM = {
   &CmndFullTopic, &CmndPrefix, &CmndGroupTopic, &CmndTopic, &CmndPublish, &CmndMqttlog,
   &CmndButtonTopic, &CmndSwitchTopic, &CmndButtonRetain, &CmndSwitchRetain, &CmndPowerRetain,
   &CmndSensorRetain, &CmndInfoRetain, &CmndStateRetain, &CmndStatusRetain
+#elif defined(USE_MQTT_FILE) && defined(USE_MQTT_FILE_MINIMAL)
+  &CmndFileUpload, &CmndFileDownload
 #endif  // FIRMWARE_MINIMAL
   };
 
@@ -353,8 +359,8 @@ void MqttInit(void) {
     br_hmac_update(&hmac_context, dataToSignChar, sizeof(dataToSignChar)-1);
     br_hmac_out(&hmac_context, encryptedSignature);
 
-    // base64 decode the HMAC to a char
-    encode_base64(encryptedSignature, br_hmac_size(&hmac_context), encodedSignature);
+    // base64 encode the HMAC to a char
+    base64_encode_chars((const char*)encryptedSignature, br_hmac_size(&hmac_context), (char*)encodedSignature);
 
     // creating the real SAS Token
     AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_MQTT "sha256 signature is '%s'"), String((char*)encodedSignature).c_str());
@@ -1066,6 +1072,9 @@ void MqttPublishLoggingAsync(bool refresh) {
   static uint32_t index = 1;
 
   if (!Settings->mqttlog_level || !Settings->flag.mqtt_enabled || !Mqtt.connected) { return; }  // SetOption3 - Enable MQTT
+#ifdef USE_TASMESH
+  if (MESHroleNode()) { return; }        // A node sends its mqtt messages as packets which are logged too: publishing the log would loop until out of memory
+#endif  // USE_TASMESH
   if (refresh && !NeedLogRefresh(Settings->mqttlog_level, index)) { return; }
 
   char* line;
@@ -2010,7 +2019,7 @@ void CmndPublish(void) {
       strlcpy(stemp1, mqtt_part, sizeof(stemp1));
       ReplaceChar(stemp1, '#', ' ');
       if ((payload_part != nullptr) && strlen(payload_part)) {
-        Response_P(payload_part);
+        Response_P(PSTR("%s"), payload_part);  // GHSA-mqvf-h9rf-m9j5 - remove possible format information resulting in exception
       } else {
         ResponseClear();
       }
@@ -2536,7 +2545,11 @@ bool Xdrv02(uint32_t function)
 #endif  // not FIRMWARE_MINIMAL
 #endif  // USE_WEBSERVER
       case FUNC_COMMAND:
+#ifndef FIRMWARE_MINIMAL
         result = DecodeCommand(kMqttCommands, MqttCommand, kMqttSynonyms);
+#else
+        result = DecodeCommand(kMqttCommands, MqttCommand);  // The SetOption synonym names are not in the minimal table
+#endif  // FIRMWARE_MINIMAL
         break;
       case FUNC_PRE_INIT:
         MqttInit();
