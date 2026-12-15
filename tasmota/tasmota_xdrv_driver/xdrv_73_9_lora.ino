@@ -400,6 +400,7 @@ void CmndLoraOption(void) {
   // LoraOption3 1 - Enable LoRaWanBridge decoding
   // LoraOption4 1 - Enable LoRaCommand reception
   // LoraOption5 1 - Skip LoRaWanBridge RX2 window send
+  // LoraOption6 1 - Receive with inverted IQ (LoRaWan end device downlinks), active after LoRaConfig or restart
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= 8)) {
     uint32_t pindex = XdrvMailbox.index -1;
     if (XdrvMailbox.payload >= 0) {
