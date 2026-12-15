@@ -129,6 +129,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - GPIOViewer labels to GPIOs using web app v2.3.4 [#25257](https://github.com/arendst/Tasmota/issues/25257)
 - IR receive optional check every loop (`#define IR_RCV_IN_LOOP`)  and configurable save buffer (`#define IR_FULL_RCV_SAVE_BUFFER`) [#25268](https://github.com/arendst/Tasmota/issues/25268)
 - uDisplay support for SPI QSPI displays [#25156](https://github.com/arendst/Tasmota/issues/25156)
+- ESP8266 command `UfsServe` support if enabled with `#define UFILESYS_STATIC_SERVING`, disabled by default [#25401](https://github.com/arendst/Tasmota/issues/25401)
 - ESP8266 WebUI HTTP/1.1 keep-alive with `#define USE_WEBSERVER_KEEPALIVE`, disabled by default [#25363](https://github.com/arendst/Tasmota/issues/25363)
 - TasMesh keep known nodes reachable when MeshBroker is run again [#25352](https://github.com/arendst/Tasmota/issues/25352)
 - Range Extender allow Ethernet as the uplink on ESP32, add command `RgxEthernet 0/1` [#25354](https://github.com/arendst/Tasmota/issues/25354)
@@ -159,6 +160,8 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - GPIO pin definitions for new camera models
 - Modify command args in settings.json for upload port
 - OTA give up on a stalled OTA after 30s, not 300 reads [#25177](https://github.com/arendst/Tasmota/issues/25177)
+- ADS1115 optimized driver and removed extensive waiting. [#25405](https://github.com/arendst/Tasmota/issues/25405)
+- WiFi retry restart user configurable with `#define WIFI_MAX_RETRY_RESTART`, default is 100 [#25412](https://github.com/arendst/Tasmota/issues/25412)
 - HttpClientLight keep read timeouts longer than 65s [#25180](https://github.com/arendst/Tasmota/issues/25180)
 - GUI allow `;` or `{` in a password saved from the settings page [#25184](https://github.com/arendst/Tasmota/issues/25184)
 - Refactor JPEG size retrieval function [#25226](https://github.com/arendst/Tasmota/issues/25226)
@@ -167,10 +170,12 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP32 compile NimBLE lib only when needed [#25330](https://github.com/arendst/Tasmota/issues/25330)
 - ESP32 web login uses own Basic auth instead Arduino [#25210](https://github.com/arendst/Tasmota/issues/25210)
 - Allow larger AsyncHttpClientLight response bodies [#25291](https://github.com/arendst/Tasmota/issues/25291)
+- Zigbee serial receive buffer size user configurable with `#define ZIGBEE_SERIAL_RX_BUFFER`, default is 256 [#25413](https://github.com/arendst/Tasmota/issues/25413)
+- BLE start without a network connection user configurable with `#define BLE_ESP32_NO_NETWORK_START_SEC`, disabled by default [#25414](https://github.com/arendst/Tasmota/issues/25414)
+- BLE improve scan state handling and command responses [#25378](https://github.com/arendst/Tasmota/issues/25378)
 - BLE EQ3-TRV avoid sending of empty status [#25182](https://github.com/arendst/Tasmota/issues/25182)
 - BLE EQ3-TRV handle button and wheel events [#25358](https://github.com/arendst/Tasmota/issues/25358)
 - BLE EQ3-TRV publish button and wheel events [#25379](https://github.com/arendst/Tasmota/issues/25379)
-- BLE improve scan state handling and command responses [#25378](https://github.com/arendst/Tasmota/issues/25378)
 - Matter cluster and device type revisions aligned with Matter 1.6.1, fixed ReachableChanged for MQTT [#25292](https://github.com/arendst/Tasmota/issues/25292)
 
 ### Fixed
