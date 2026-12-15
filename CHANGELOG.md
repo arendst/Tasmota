@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - MQTT OTA FileUpload to minimal/saveboot if enabled with `#define USE_MQTT_FILE_MINIMAL`, disabled by default (#25399)
 - ESP8266 command `UfsServe` support if enabled with `#define UFILESYS_STATIC_SERVING`, disabled by default (#25401)
 - SPS30 serial protocol (SHDLC) if enabled with `#define USE_SPS30_SHDLC`, disabled by default (#25326)
+- Berry `ULP.uart_init()` to configure the LP UART on ESP32-C6
 
 ### Breaking Changed
 
