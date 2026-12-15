@@ -25,12 +25,9 @@
 
 // Enables serving of static files on /fs/
 // costs 1844 bytes of flash and 40 bytes of RAM
-// ESP32 only (uses the ESP32 WebServer RequestHandler API)
+// ESP32 uses a dedicated RequestHandler, ESP8266 one built on the core's own.
 // You could serve a whole webapp from Tas itself.
 //#define UFILESYS_STATIC_SERVING
-#if defined(ESP8266) && defined(UFILESYS_STATIC_SERVING)
-  #undef UFILESYS_STATIC_SERVING
-#endif
 
 /*********************************************************************************************\
 This driver adds universal file system support for
@@ -1134,6 +1131,7 @@ void UFSList(void) {
 * by default, it also enables cors on the webserver - this allows you to have 
 * a website external to TAS which can access the files, else the browser refuses.
 */
+#ifdef ESP32
 #include "detail/mimetable.h"
 
 //#define SERVING_DEBUG
@@ -1301,6 +1299,72 @@ public:
     }
 };
 
+#else  // ESP8266
+
+// On ESP8266 RequestHandler is a class template, so the handler above does not
+// compile here. The core ships its own StaticRequestHandler (it resolves a
+// directory request to index.htm(.gz) / index.html(.gz)); we extend it with the
+// standard Tasmota authentication and with the same ".."-rejection as above.
+using CoreStaticHandler = esp8266webserver::StaticRequestHandler<WiFiServer>;
+
+class StaticRequestHandlerAuth : public CoreStaticHandler {
+public:
+    StaticRequestHandlerAuth(FS& fs, const char* path, const char* uri, bool requireAuth):
+      CoreStaticHandler(fs, path, uri, nullptr), _requireAuth(requireAuth)
+    {
+    }
+
+    // True if path contains a "." or ".." segment (slash-delimited)
+    static bool containsDotSegment(const String& path) {
+      int start = 0;
+      int len = path.length();
+      while (start <= len) {
+        int slash = path.indexOf('/', start);
+        int end = (slash < 0) ? len : slash;
+        int seg = end - start;
+        if ((1 == seg || 2 == seg) && ('.' == path[start]) && ((1 == seg) || ('.' == path[start + 1]))) { return true; }
+        if (slash < 0) { break; }
+        start = slash + 1;
+      }
+      return false;
+    }
+
+    // Same path resolution as the core's StaticRequestHandler::handle(), so that
+    // we only ask for auth if we would really serve a file. If we asked earlier,
+    // a miss would answer 401 instead of falling through to a later handler.
+    bool WouldServe(String requestUri) {
+      if (_isFile) { return true; }
+      if (requestUri.endsWith("/")) { requestUri += "index.htm"; }
+      String path(_path);
+      path += requestUri.substring(_baseUriLength);
+      if (!_fs.exists(path) && !_fs.exists(path + ".gz") && path.endsWith(".htm")) { path += "l"; }
+      return (_fs.exists(path) || _fs.exists(path + ".gz"));
+    }
+
+    bool handle(ESP8266WebServer& server, HTTPMethod requestMethod, String requestUri) override {
+      if (!canHandle(requestMethod, requestUri)) { return false; }
+
+      // Reject "." and ".." segments (also percent-encoded) so the request can't escape the served folder
+      String relative = requestUri.substring(_baseUriLength);
+      if (containsDotSegment(relative) || containsDotSegment(ESP8266WebServer::urlDecode(relative))) {
+        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "reject path %s"), requestUri.c_str());
+        return false;
+      }
+
+      if (_requireAuth && WouldServe(requestUri) && !WebAuthenticate()) {
+        server.requestAuthentication();   // Basic auth, as everywhere else in Tasmota
+        return true;
+      }
+
+      return CoreStaticHandler::handle(server, requestMethod, requestUri);
+    }
+
+protected:
+    bool _requireAuth;
+};
+
+#endif  // ESP32
+
 void UFSServe(void) {
   bool result = false;
   if (XdrvMailbox.data_len > 0) {
@@ -1316,7 +1380,6 @@ void UFSServe(void) {
           staticHandler = new StaticRequestHandlerAuth(*ffsp, fpath, url, true);
         }
         if (staticHandler) {
-          //Webserver->serveStatic(url, *ffsp, fpath);
           Webserver->addHandler(staticHandler);
           Webserver->enableCORS(true);
           result = true;
