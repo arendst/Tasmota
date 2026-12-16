@@ -1699,9 +1699,16 @@ void CmndSetoptionBase(bool indexed) {
             param_low = 1;
             param_high = 250;
             break;
+          case P_VIRTUAL_RELAYS:
+            param_low = 0;
+            param_high = MAX_RELAYS_SET;
+            break;
         }
         if ((XdrvMailbox.payload >= param_low) && (XdrvMailbox.payload <= param_high)) {
           Settings->param[pindex] = XdrvMailbox.payload;
+          if (P_VIRTUAL_RELAYS == pindex) {
+            TasmotaGlobal.restart_flag = 2;  // SetOption49 - (VRelay) Number of virtual relays needs a reboot
+          }
 #ifdef USE_LIGHT
           if (P_RGB_REMAP == pindex) {
             LightUpdateColorMapping();

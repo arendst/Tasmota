@@ -119,6 +119,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 ### Added
 - Support for ESP32-S31
 - Support for MCP41U83 10-bit digital potentiometer [#25397](https://github.com/arendst/Tasmota/issues/25397)
+- Command `VRelay <0..32>` to add virtual relays to be used by rules, scripts, berry as trigger [#25380](https://github.com/arendst/Tasmota/issues/25380)
 - Heap Map optional feature fur detailed memory usage at boot [#25186](https://github.com/arendst/Tasmota/issues/25186)
 - Device location and local pose with commands `Location`, `LocationRot`, `LocationScale`, `LocationClear` and `SetOption166` stored as JSON in file system or packed in ESP8266 settings [#25244](https://github.com/arendst/Tasmota/issues/25244)
 - BME680 IAQ (air quality index) to BMP sensor driver [#25175](https://github.com/arendst/Tasmota/issues/25175)
@@ -144,6 +145,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - LVGL/HASPmota visual touch pointer (dot under finger) [#25158](https://github.com/arendst/Tasmota/issues/25158)
 - Berry `tasmota.wakeup_cause()` mapped to `esp_sleep_get_wakeup_cause()` [#25251](https://github.com/arendst/Tasmota/issues/25251)
 - Berry `crypto.SHA384` hash class [#25311](https://github.com/arendst/Tasmota/issues/25311)
+- Berry `ULP.uart_init()` to configure the LP UART on ESP32-C6 [#25408](https://github.com/arendst/Tasmota/issues/25408)
 - Matter Boolean State StateChange event for Contact, Rain and Water Leak sensors [#25286](https://github.com/arendst/Tasmota/issues/25286)
 - Matter Doorbell (0x0148) device type mapped to a Button, with fabric-scoped Binding storage (Chime client not yet implemented) [#25187](https://github.com/arendst/Tasmota/issues/25187)
 - Matter `MtrUpdate` accepts values with units for Temperature, Humidity, Pressure, Illuminance and HVAC [#25322](https://github.com/arendst/Tasmota/issues/25322)
