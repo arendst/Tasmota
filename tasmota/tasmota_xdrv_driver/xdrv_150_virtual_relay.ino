@@ -12,8 +12,6 @@
 
 #define XDRV_150             150
 
-bool VRelay_active = false;
-
 /*********************************************************************************************/
 
 #define D_SO_VRELAY "VRelay"  // SO49
@@ -26,19 +24,27 @@ SO_SYNONYMS(kVRelaySynonyms,
   49
 );
 
-void VRelayInit(void) {
-  if ((Settings->param[P_VIRTUAL_RELAYS] > 0) &&       // SetOption49 - (VRelay) Number of virtual relays
-      (Settings->param[P_VIRTUAL_RELAYS] < MAX_RELAYS_SET)) {
-    uint32_t relay_offset = TasmotaGlobal.devices_present;
-    uint32_t relay_max = Settings->param[P_VIRTUAL_RELAYS];
-    relay_max -= UpdateDevicesPresent(relay_max);
-    if (relay_max) {
-      VRelay_active = true;
-      relay_max += relay_offset;
-      AddLog(LOG_LEVEL_INFO, PSTR("VRL: Virtual POWER%d to POWER%d"), relay_offset +1, relay_max);
+namespace VRELAY {
+  uint8_t vrelay_first = 0;
+  uint8_t vrelay_last = 0;
+
+  void VRelayLog(void) {
+    AddLog(LOG_LEVEL_INFO, PSTR("VRL: Virtual POWER%d to POWER%d"), vrelay_first, vrelay_last);
+  }
+
+  void VRelayInit(void) {
+    if (Settings->param[P_VIRTUAL_RELAYS] > 0) {  // SetOption49 - (VRelay) Number of virtual relays
+      uint32_t relay_offset = TasmotaGlobal.devices_present;
+      uint32_t relay_max = Settings->param[P_VIRTUAL_RELAYS];
+      relay_max -= UpdateDevicesPresent(relay_max);
+      if (relay_max) {
+        vrelay_first = relay_offset + 1;
+        vrelay_last = relay_offset + relay_max;
+        VRelayLog();
+      }
     }
   }
-}
+} // end namespace VRELAY
 
 /*********************************************************************************************\
  * Interface
@@ -49,18 +55,17 @@ bool Xdrv150(uint32_t function) {
 
   switch (function) {
     case FUNC_SETUP_RING2:
-      VRelayInit();
+      VRELAY::VRelayInit();
       break;
     case FUNC_COMMAND:
       result = DecodeCommand(kVRelayCommands, nullptr, kVRelaySynonyms);
+      if (result && !XdrvMailbox.data_len && VRELAY::vrelay_first) {
+        VRELAY::VRelayLog();
+      }
       break;
-  }  
-  if (VRelay_active) {
-    switch (function) {
-      case FUNC_ACTIVE:
-        result = true;
-        break;
-    }
+    case FUNC_ACTIVE:
+      result = VRELAY::vrelay_first;
+      break;
   }
   return result;
 }
