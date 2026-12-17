@@ -100,9 +100,7 @@
 #define PCA9557_LOG              "P38: "
 #define PCA9557_NAME             "PCA9538"
 #define PCA9557_NAME_LC          "pca9538"
-#ifndef PCA9557_FIXED_SLOTS
-#define PCA9557_FIXED_SLOTS      1
-#endif
+#define PCA9557_FIXED_SLOTS               // One slot per address, missing chips keep their pins
 #endif  // USE_PCA9538
 
 #ifdef USE_TCA9554
@@ -116,10 +114,6 @@
 #define PCA9557_LOG              "TCA: "
 #define PCA9557_NAME             "TCA9554"
 #define PCA9557_NAME_LC          "tca9554"
-#endif
-
-#ifndef PCA9557_FIXED_SLOTS
-#define PCA9557_FIXED_SLOTS      0
 #endif
 
 #define PCA9557_MAX_DEVICES      8        
@@ -230,7 +224,7 @@ void PCA9557Update(uint8_t pin, bool pin_value, uint8_t reg_addr) {
 /*********************************************************************************************/
 
 uint32_t PCA9557SetChip(uint8_t pin) {
-#if PCA9557_FIXED_SLOTS
+#ifdef PCA9557_FIXED_SLOTS
   Pca9557.chip = pin / 8;
   return pin % 8;
 #else
@@ -530,7 +524,7 @@ void PCA9557ModuleInit(void) {
     return;
   }
 
-#if PCA9557_FIXED_SLOTS
+#ifdef PCA9557_FIXED_SLOTS
   uint32_t slots_needed = (pins_needed + 7) / 8;
   uint32_t slots_available = PCA9557_ADDR_END - PCA9557_ADDR_START;
   if (slots_needed > slots_available) {
