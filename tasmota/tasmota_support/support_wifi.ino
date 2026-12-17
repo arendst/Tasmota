@@ -1523,6 +1523,7 @@ RF_PRE_INIT()
  * other parts of the code.
  */
 void WifiEnable(void) {
+  Wifi.retry = Wifi.retry_init;
   Wifi.counter = 1;
 }
 
