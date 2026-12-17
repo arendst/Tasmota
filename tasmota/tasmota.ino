@@ -378,6 +378,8 @@ struct TasmotaGlobal_t {
   uint8_t shutters_present;                 // Number of actual define shutters
   uint8_t discovery_counter;                // Delayed discovery counter
   uint8_t power_on_delay;                   // Delay relay power on to reduce power surge (SetOption47)
+  uint8_t vrelay_first;                     // Virtual relay POWER start index
+  uint8_t vrelay_last;                      // Virtual relay POWER end index
 #ifdef USE_PWM_DIMMER
   uint8_t restore_powered_off_led_counter;  // Seconds before powered-off LED (LEDLink) is restored
   uint8_t pwm_dimmer_led_bri;               // Adjusted brightness LED level
