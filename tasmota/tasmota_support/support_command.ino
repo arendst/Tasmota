@@ -25,7 +25,7 @@ const char kTasmotaCommands[] PROGMEM = "|"  // No prefix
 #ifndef FIRMWARE_MINIMAL
   D_CMND_BACKLOG "|" D_CMND_DELAY "|" D_CMND_POWER "|" D_CMND_POWERLOCK "|" D_CMND_TIMEDPOWER "|" D_CMND_STATUS "|" D_CMND_STATE "|" D_CMND_SLEEP "|"
   D_CMND_POWERONSTATE "|" D_CMND_PULSETIME "|" D_CMND_BLINKTIME "|" D_CMND_BLINKCOUNT "|" D_CMND_STATETEXT "|" D_CMND_SAVEDATA "|"
-  D_CMND_SO "|" D_CMND_SETOPTION "|" D_CMND_TEMPERATURE_RESOLUTION "|" D_CMND_HUMIDITY_RESOLUTION "|" D_CMND_PRESSURE_RESOLUTION "|" D_CMND_POWER_RESOLUTION "|"
+  D_CMND_SO "|" D_CMND_SETOPTION "|" D_CMND_VRELAY "|" D_CMND_TEMPERATURE_RESOLUTION "|" D_CMND_HUMIDITY_RESOLUTION "|" D_CMND_PRESSURE_RESOLUTION "|" D_CMND_POWER_RESOLUTION "|"
   D_CMND_VOLTAGE_RESOLUTION "|" D_CMND_FREQUENCY_RESOLUTION "|" D_CMND_CURRENT_RESOLUTION "|" D_CMND_ENERGY_RESOLUTION "|" D_CMND_WEIGHT_RESOLUTION "|"
   D_CMND_MODULE "|" D_CMND_MODULES "|" D_CMND_GPIO "|" D_CMND_GPIOREAD "|" D_CMND_GPIOS "|" D_CMND_TEMPLATE "|" D_CMND_PWM "|" D_CMND_PWMFREQUENCY "|" D_CMND_PWMRANGE "|"
   D_CMND_BUTTONDEBOUNCE "|" D_CMND_SWITCHDEBOUNCE "|" D_CMND_SYSLOG "|" D_CMND_LOGHOST "|" D_CMND_LOGPORT "|"
@@ -77,7 +77,7 @@ void (* const TasmotaCommand[])(void) PROGMEM = {
 #ifndef FIRMWARE_MINIMAL
   &CmndBacklog, &CmndDelay, &CmndPower, &CmndPowerLock, &CmndTimedPower, &CmndStatus, &CmndState, &CmndSleep,
   &CmndPowerOnState, &CmndPulsetime, &CmndBlinktime, &CmndBlinkcount, &CmndStateText, &CmndSavedata,
-  &CmndSetoption, &CmndSetoption, &CmndTemperatureResolution, &CmndHumidityResolution, &CmndPressureResolution, &CmndPowerResolution,
+  &CmndSetoption, &CmndSetoption, &CmndVRelay, &CmndTemperatureResolution, &CmndHumidityResolution, &CmndPressureResolution, &CmndPowerResolution,
   &CmndVoltageResolution, &CmndFrequencyResolution, &CmndCurrentResolution, &CmndEnergyResolution, &CmndWeightResolution,
   &CmndModule, &CmndModules, &CmndGpio, &CmndGpioRead, &CmndGpios, &CmndTemplate, &CmndPwm, &CmndPwmfrequency, &CmndPwmrange,
   &CmndButtonDebounce, &CmndSwitchDebounce, &CmndSyslog, &CmndLoghost, &CmndLogport,
@@ -1699,16 +1699,9 @@ void CmndSetoptionBase(bool indexed) {
             param_low = 1;
             param_high = 250;
             break;
-          case P_VIRTUAL_RELAYS:
-            param_low = 0;
-            param_high = MAX_RELAYS_SET;
-            break;
         }
         if ((XdrvMailbox.payload >= param_low) && (XdrvMailbox.payload <= param_high)) {
           Settings->param[pindex] = XdrvMailbox.payload;
-          if (P_VIRTUAL_RELAYS == pindex) {
-            TasmotaGlobal.restart_flag = 2;  // SetOption49 - (VRelay) Number of virtual relays needs a reboot
-          }
 #ifdef USE_LIGHT
           if (P_RGB_REMAP == pindex) {
             LightUpdateColorMapping();
@@ -1870,6 +1863,24 @@ void CmndSetoptionBase(bool indexed) {
       }
     }
   }
+}
+
+void VRelayLog(void) {
+  AddLog(LOG_LEVEL_INFO, PSTR("VRL: Virtual POWER%d to POWER%d"), TasmotaGlobal.vrelay_first, TasmotaGlobal.vrelay_last);
+}  
+
+void CmndVRelay(void) {
+  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= MAX_RELAYS_SET)) {
+    if (Settings->virtual_relays != XdrvMailbox.payload) {
+      Settings->virtual_relays = XdrvMailbox.payload;
+      TasmotaGlobal.restart_flag = 2;  // Change in number of virtual relays needs a reboot
+    }
+  } else {
+    if (TasmotaGlobal.vrelay_first) {
+      VRelayLog();  
+    }
+  }
+  ResponseCmndNumber(Settings->virtual_relays);
 }
 
 void CmndTemperatureResolution(void)

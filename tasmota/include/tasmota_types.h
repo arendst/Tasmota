@@ -782,11 +782,12 @@ typedef struct {
   uint8_t       user_template_base;        // 71F
   uint32_t      sensors2[2];               // 720  Disable individual (0) sensor drivers 129..160 / (1) GUI sensor 129..160 output
 
-  uint8_t       free_728[7];               // 728
+  uint8_t       free_728[6];               // 728
+
+  uint8_t       virtual_relays;            // 72E
 #ifdef ESP8266
   uint8_t       free_esp8266_72F[5];       // 72F
 #endif  // ESP8266
-
 #ifdef ESP32
   uint8_t       webcam_clk;                // 72F
   WebCamCfg2    webcam_config2;            // 730

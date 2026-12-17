@@ -2406,6 +2406,19 @@ void GpioInit(void)
   XdrvCall(FUNC_SETUP_RING1);                              // Setup RTC hardware
   XsnsXdrvCall(FUNC_SETUP_RING2);                          // Setup hardware supporting virtual switches/buttons/relays
 
+#ifndef FIRMWARE_MINIMAL
+  if (Settings->virtual_relays > 0) {                      // (VRelay) Number of virtual relays
+    uint32_t relay_offset = TasmotaGlobal.devices_present;
+    uint32_t relay_max = Settings->virtual_relays;
+    relay_max -= UpdateDevicesPresent(relay_max);
+    if (relay_max) {
+      TasmotaGlobal.vrelay_first = relay_offset + 1;
+      TasmotaGlobal.vrelay_last = relay_offset + relay_max;
+      VRelayLog();
+    }
+  }
+#endif  // FIRMWARE_MINIMAL
+
   TasmotaGlobal.light_type = LT_BASIC;                     // Use basic PWM control if SetOption15 = 0
 
   if (XdrvCall(FUNC_MODULE_INIT)) {                        // Init and claim single module (like tuya, armtronix, ifan, light)
