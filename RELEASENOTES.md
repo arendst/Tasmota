@@ -90,7 +90,6 @@ The following binary downloads have been compiled with ESP32/Arduino library cor
 - **tasmota32s2.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S2 with serial and 4M+ flash.
 - **tasmota32s2cdc.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S2 with serial over embedded USB CDC only and 4M+ flash.
 - **tasmota32s3.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S3 with USB HWCDC and fallback to serial and 4M+ flash.
-- **tasmota32s31.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S31 with USB HWCDC and fallback to serial and 4M+ flash.
 - **tasmota32-AD.bin** to **tasmota32-VN.bin** = The Tasmota version in different languages for 4M+ flash.
 - **tasmota32-bluetooth.bin** = The Bluetooth version adds BLE support for 4M+ flash.
 - **tasmota32-display.bin** = The Display version without Energy Monitoring but adds display support for 4M+ flash.
@@ -99,6 +98,9 @@ The following binary downloads have been compiled with ESP32/Arduino library cor
 - **tasmota32-nspanel.bin** = The Sonoff NSPanel Smart Scene Wall Switch version with HASPmota display support.
 - **tasmota32-webcam.bin** = The Webcam version adds webcam support for 4M+ flash.
 - **tasmota32-zbbridgepro.bin** - The Sonoff Zigbee Bridge Pro version with CC2652P firmware load support.
+
+The following binary download has been compiled with ESP32/Arduino library core version **v4.0.0**.
+- **tasmota32s31.bin** = The Tasmota version with most drivers including additional sensors and KNX for ESP32-S31 with USB HWCDC and fallback to serial and 4M+ flash.
 
 Latest released binaries can be downloaded from
 - https://github.com/arendst/Tasmota-firmware/tree/firmware/release-firmware
@@ -170,6 +172,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Refactor JPEG size retrieval function [#25226](https://github.com/arendst/Tasmota/issues/25226)
 - OpenTherm use RMT on ESP32, add command `ot_report` [#25254](https://github.com/arendst/Tasmota/issues/25254)
 - MiEL HVAC temperatures below 0 C wrapping to about 127 C [#25368](https://github.com/arendst/Tasmota/issues/25368)
+- LoRa put radio into sleep before DeepSleep [#25417](https://github.com/arendst/Tasmota/issues/25417)
 - ESP32 make ntp poll asynchronous [#25411](https://github.com/arendst/Tasmota/issues/25411)
 - ESP32 compile NimBLE lib only when needed [#25330](https://github.com/arendst/Tasmota/issues/25330)
 - ESP32 web login uses own Basic auth instead Arduino [#25210](https://github.com/arendst/Tasmota/issues/25210)

@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - ESP32 BLE start without a network connection user configurable with `#define BLE_ESP32_NO_NETWORK_START_SEC`, disabled by default (#25414)
 - ADS1115 optimized driver and removed extensive waiting. (#25405)
 - ESP32 make ntp poll asynchronous (#25411)
+- LoRa put radio into sleep before DeepSleep (#25417)
 
 ### Fixed
 - MiEL HVAC offer air direction only while i-See control is active (#25396)
