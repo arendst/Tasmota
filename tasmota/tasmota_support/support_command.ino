@@ -1870,15 +1870,11 @@ void VRelayLog(void) {
 }  
 
 void CmndVRelay(void) {
-  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= MAX_RELAYS_SET)) {
-    if (Settings->virtual_relays != XdrvMailbox.payload) {
-      Settings->virtual_relays = XdrvMailbox.payload;
-      TasmotaGlobal.restart_flag = 2;  // Change in number of virtual relays needs a reboot
-    }
-  } else {
-    if (TasmotaGlobal.vrelay_first) {
-      VRelayLog();  
-    }
+  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= MAX_RELAYS_SET) && (Settings->virtual_relays != XdrvMailbox.payload)) {
+    Settings->virtual_relays = XdrvMailbox.payload;
+    TasmotaGlobal.restart_flag = 2;  // Change in number of virtual relays needs a reboot
+  } else if (TasmotaGlobal.vrelay_first) {
+    VRelayLog();  
   }
   ResponseCmndNumber(Settings->virtual_relays);
 }
