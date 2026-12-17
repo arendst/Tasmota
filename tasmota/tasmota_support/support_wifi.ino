@@ -1224,7 +1224,6 @@ void WifiCheckIp(void) {
       case WL_CONNECTED:
         AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_NO_IP_ADDRESS));
         Wifi.status = 0;
-        Wifi.retry = Wifi.retry_init;
         break;
       case WL_NO_SSID_AVAIL:
         AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_AP_NOT_REACHED));
@@ -1524,6 +1523,7 @@ RF_PRE_INIT()
  * other parts of the code.
  */
 void WifiEnable(void) {
+  Wifi.retry = Wifi.retry_init;
   Wifi.counter = 1;
 }
 

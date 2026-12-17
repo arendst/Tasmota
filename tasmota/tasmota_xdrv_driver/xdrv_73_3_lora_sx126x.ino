@@ -120,6 +120,14 @@ bool LoraSx126xSend(uint8_t* data, uint32_t len, bool invert) {
   return (RADIOLIB_ERR_NONE == state);
 }
 
+void LoraSx126xSleep(void) {
+  LoraSx126xBusy();
+  int sleep_state = LoRaRadio.sleep();
+  if (sleep_state != RADIOLIB_ERR_NONE) {
+    AddLog(LOG_LEVEL_DEBUG, PSTR("S6X: Sleep error %d"), sleep_state);
+  }
+}
+
 bool LoraSx126xConfig(bool full) {
   LoRaRadio.setSpreadingFactor(Lora->settings.spreading_factor);
   LoRaRadio.setBandwidth(Lora->settings.bandwidth);
@@ -147,6 +155,7 @@ bool LoraSx126xInit(void) {
     LoraSx126xConfig(true);
     LoRaRadio.setDio1Action(LoraSx126xOnInterrupt);
     if (RADIOLIB_ERR_NONE == LoRaRadio.startReceive()) {
+      Lora->Sleep = LoraSx126xSleep;
       return true;
     }
   }

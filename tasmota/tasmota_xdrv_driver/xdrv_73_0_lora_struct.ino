@@ -309,6 +309,7 @@ typedef struct Lora_t {
   int (* Receive)(char*);
   bool (* Send)(uint8_t*, uint32_t, bool);
   bool (* Init)(void);
+  void (* Sleep)(void);
   LoraSettings_t settings;                       // Persistent settings
   volatile uint32_t receive_time;
   float rssi;
@@ -334,6 +335,12 @@ typedef struct Lora_t {
 #endif  // USE_LORAWAN_BRIDGE
 } Lora_t;
 Lora_t* Lora = nullptr;
+
+void LoraSleep(void) {
+  if ((Lora != nullptr) && (Lora->Sleep != nullptr)) {
+    Lora->Sleep();
+  }
+}
 
 #endif  // USE_SPI_LORA
 #endif  // USE_SPI
