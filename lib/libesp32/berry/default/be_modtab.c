@@ -39,6 +39,9 @@ be_extern_native_module(extension_manager);
 be_extern_native_module(tapp);
 be_extern_native_module(light);
 be_extern_native_module(gpio);
+#if defined(USE_BERRY_SPI) && defined(USE_SPI)
+be_extern_native_module(spi);
+#endif
 be_extern_native_module(display);
 be_extern_native_module(energy);
 be_extern_native_module(webserver);
@@ -162,6 +165,9 @@ BERRY_LOCAL const bntvmodule_t* const be_module_table[] = {
 #endif // USE_EXTENSION_MANAGER
     &be_native_module(tapp),
     &be_native_module(gpio),
+#if defined(USE_BERRY_SPI) && defined(USE_SPI)
+    &be_native_module(spi),
+#endif
 #ifdef USE_DISPLAY
     &be_native_module(display),
 #endif // USE_DISPLAY
