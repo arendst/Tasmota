@@ -416,6 +416,11 @@ void SetAllPower(uint32_t state, uint32_t source) {
       TasmotaGlobal.power |= (current_power & 0xFFFE);
     }
 #endif  // USE_SONOFF_IFAN
+    if (Settings->flag.interlock &&        // CMND_INTERLOCK - Enable/disable interlock
+        (current_power & ~TasmotaGlobal.power) && (TasmotaGlobal.power & ~current_power)) {
+      SetDevicePower(current_power & TasmotaGlobal.power, source);  // Turn relays off first
+      delay(50);                           // Add some delay to make sure never have more than one relay on
+    }
     SetDevicePower(TasmotaGlobal.power, source);
   }
   if (publish_power) {
