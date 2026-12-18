@@ -7,7 +7,7 @@
 
 ## Migration Information
 
-**This version removes support for direct migration from versions before v8.1.0 (Doris)**
+**This version removes support for direct migration from versions before v9.1.0 (Imogen)**
 
 See [migration path](https://tasmota.github.io/docs/Upgrading#migration-path) for instructions how to migrate to a major version.
 
@@ -125,5 +125,6 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 ### Changed
 
 ### Fixed
+- HRG15 stops reporting data some minutes after a restart [#25422](https://github.com/arendst/Tasmota/issues/25422)
 
 ### Removed

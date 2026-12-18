@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 ### Fixed
+- HRG15 stops reporting data some minutes after a restart (#25422)
 
 ### Removed
 
