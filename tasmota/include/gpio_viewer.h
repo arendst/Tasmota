@@ -6,6 +6,7 @@
 #include <driver/gpio.h>
 #include <WString.h>
 #include "esp_app_desc.h"
+#include "esp_idf_version.h"
 #include "esp_netif.h"
 #include "esp_sleep.h"
 #include "esp_wifi.h"
@@ -43,8 +44,10 @@ namespace gpio_viewer_detail
     }
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 4
+    // Arduino core 4.x can be built on IDF 5.5 or IDF 6.x; some IDF APIs below are 6.x-only.
     inline const char *imageFlashMode()
     {
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
         // The descriptor uses ESP-IDF's CONFIG_ESPTOOLPY_FLASHMODE_VAL encoding.
         switch (esp_app_get_description()->spi_flash_mode)
         {
@@ -61,6 +64,9 @@ namespace gpio_viewer_detail
         default:
             return nullptr;
         }
+#else
+        return nullptr;  // IDF 5.x: esp_app_desc_t has no spi_flash_mode
+#endif
     }
 
     inline const char *bluetoothControllerStatus()
@@ -108,10 +114,12 @@ namespace gpio_viewer_detail
             return info;
         }
 
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
         if (esp_netif_get_mtu(station, &info.mtu) != ESP_OK)
         {
             info.mtu = 0;
         }
+#endif
 
         wifi_ap_record_t accessPoint{};
         if (esp_wifi_sta_get_ap_info(&accessPoint) == ESP_OK)
@@ -137,15 +145,19 @@ namespace gpio_viewer_detail
             {ESP_SLEEP_WAKEUP_EXT1, "EXT1"},
             {ESP_SLEEP_WAKEUP_TOUCHPAD, "Touch"},
             {ESP_SLEEP_WAKEUP_ULP, "ULP"},
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
             {ESP_SLEEP_WAKEUP_UART0, "UART0"},
+#else
+            {ESP_SLEEP_WAKEUP_UART, "UART0"},
+#endif
             {ESP_SLEEP_WAKEUP_UART1, "UART1"},
 #if (SOC_UART_HP_NUM > 2) && !SOC_PM_RTC_NOT_SUPPORT_UART2_WAKEUP
             {ESP_SLEEP_WAKEUP_UART2, "UART2"},
 #endif
-#if SOC_UART_HP_NUM > 3
+#if (SOC_UART_HP_NUM > 3) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0))
             {ESP_SLEEP_WAKEUP_UART3, "UART3"},
 #endif
-#if SOC_UART_HP_NUM > 4
+#if (SOC_UART_HP_NUM > 4) && (ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0))
             {ESP_SLEEP_WAKEUP_UART4, "UART4"},
 #endif
             {ESP_SLEEP_WAKEUP_WIFI, "Wi-Fi"},
