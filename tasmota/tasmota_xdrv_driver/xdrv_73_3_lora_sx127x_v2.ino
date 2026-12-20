@@ -120,7 +120,11 @@ bool LoraSx127xV2Config(bool full) {
 }
 
 bool LoraSx127xV2Init(void) {
-  LoRaRadio7x = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI0), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_DI1));
+  static Module* lora_module = nullptr;      // Allocate once as LoRaWan re-inits the radio after every RX2 downlink
+  if (nullptr == lora_module) {
+    lora_module = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI0), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_DI1));
+  }
+  LoRaRadio7x = lora_module;
   if (RADIOLIB_ERR_NONE == LoRaRadio7x.begin(Lora->settings.frequency)) {
     LoraSx127xV2Config(true);
     LoRaRadio7x.setPacketReceivedAction(LoraSx127xV2OnReceive);

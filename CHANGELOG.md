@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 - Discovery relay function order (#25440)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain (#25442)
 - Hue crash in `HueNotImplemented()` (#25445)
+- LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink)
 
 ### Removed
 

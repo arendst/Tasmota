@@ -150,7 +150,11 @@ bool LoraSx126xConfig(bool full) {
 }
 
 bool LoraSx126xInit(void) {
-  LoRaRadio = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI1), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_BUSY));
+  static Module* lora_module = nullptr;      // Allocate once as LoRaWan re-inits the radio after every RX2 downlink
+  if (nullptr == lora_module) {
+    lora_module = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI1), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_BUSY));
+  }
+  LoRaRadio = lora_module;
   if (RADIOLIB_ERR_NONE == LoRaRadio.begin(Lora->settings.frequency)) {
     LoraSx126xConfig(true);
     LoRaRadio.setDio1Action(LoraSx126xOnInterrupt);
