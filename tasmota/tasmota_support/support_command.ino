@@ -932,15 +932,13 @@ void CmndStatus(void)
 #endif  // USE_SONOFF_IFAN
     uint32_t pos = 0;
     stemp[0] = '\0';
-    for (uint32_t i = 0; i < maxfn && pos < sizeof(stemp) - 1; i++) {
-      int n = snprintf_P(stemp + pos, sizeof(stemp) - pos, PSTR("%s\"%s\""), (i > 0 ? "," : ""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
-      if (n > 0) { pos += ((uint32_t)n < sizeof(stemp) - pos) ? (uint32_t)n : (sizeof(stemp) - pos - 1); }
+    for (uint32_t i = 0; (i < maxfn) && (pos < sizeof(stemp)); i++) {
+      pos += snprintf_P(stemp + pos, sizeof(stemp) - pos, PSTR("%s\"%s\""), (i > 0 ? "," : ""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
     }
     pos = 0;
     stemp2[0] = '\0';
-    for (uint32_t i = 0; i < MAX_SWITCHES_SET && pos < sizeof(stemp2) - 1; i++) {
-      int n = snprintf_P(stemp2 + pos, sizeof(stemp2) - pos, PSTR("%s%d"), (i > 0 ? "," : ""), Settings->switchmode[i]);
-      if (n > 0) { pos += ((uint32_t)n < sizeof(stemp2) - pos) ? (uint32_t)n : (sizeof(stemp2) - pos - 1); }
+    for (uint32_t i = 0; (i < MAX_SWITCHES_SET) && (pos < sizeof(stemp2)); i++) {
+      pos += snprintf_P(stemp2 + pos, sizeof(stemp2) - pos, PSTR("%s%d"), (i > 0 ? "," : ""), Settings->switchmode[i]);
     }
     Response_P(PSTR("{\"" D_CMND_STATUS "\":{\"" D_CMND_MODULE "\":%d,\"" D_CMND_DEVICENAME "\":\"%s\",\"" D_CMND_FRIENDLYNAME "\":[%s],\""
                           D_CMND_TOPIC "\":\"%s\",\"" D_CMND_BUTTONTOPIC "\":\"%s\",\""
