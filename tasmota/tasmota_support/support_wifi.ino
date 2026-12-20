@@ -1681,16 +1681,36 @@ void WifiShutdown(bool option) {
   delay(100);                 // Flush anything in the network buffers.
 }
 
-// Distinguish an explicit network shutdown from handing the radio to ESP-NOW.
+// Wifi 0 / SetOption95 0 requested, WifiDisable() must turn the radio off
 static bool wifi_disable_pending = false;
 
-void WifiSetNetworkEnabled(bool enabled, bool keep_radio) {
-  if (enabled || keep_radio) {
+/**
+ * Sets network_wifi on user request (Wifi 0/1, SetOption95 0/1)
+ *
+ * Switching WiFi off makes the next WifiDisable() turn the radio off even if
+ * wifi_down is already set (initial connect, recovery or WifiManager).
+ * A TasMesh node keeps the radio for ESP-NOW.
+ */
+void WifiSetNetworkEnabled(bool enabled) {
+  if (enabled) {
     wifi_disable_pending = false;
   } else if (Settings->flag4.network_wifi) {
     wifi_disable_pending = true;
+#ifdef USE_TASMESH
+    if (MESHroleNode()) { wifi_disable_pending = false; }  // ESP-NOW mesh owns the radio
+#endif  // USE_TASMESH
   }
   Settings->flag4.network_wifi = enabled;
+}
+
+/**
+ * Switches network WiFi off but keeps the radio on for ESP-NOW
+ *
+ * Cancels any pending shutdown so WifiDisable() leaves the radio mode untouched.
+ */
+void WifiHandOverToEspNow(void) {
+  Settings->flag4.network_wifi = 0;
+  wifi_disable_pending = false;
 }
 
 bool WifiDisablePending(void) {
