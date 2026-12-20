@@ -1079,6 +1079,9 @@ void SettingsDefaultSet2(void) {
 #ifdef ESP32
   Settings->eth_type = ETH_TYPE;
   Settings->eth_clk_mode = ETH_CLKMODE;
+#ifdef ETH_SPI_FREQ
+  Settings->eth_clk_mode |= (ETH_SPI_FREQ & 0x3F) << 2;  // EthSpiFreq in bits 2..7
+#endif  // ETH_SPI_FREQ
   Settings->eth_address = ETH_ADDRESS;
 #endif  // ESP32
 
