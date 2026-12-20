@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - HRG15 stops reporting data some minutes after a restart (#25422)
 - Command `Power0 2` is switching an interlocked relay on before the other is off (#25431)
+- Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index
 
 ### Removed
 
