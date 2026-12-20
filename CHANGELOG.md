@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT (#25436)
+- LVGL library from v9.6.0 to v9.6.1
 
 ### Fixed
 - HRG15 stops reporting data some minutes after a restart (#25422)
