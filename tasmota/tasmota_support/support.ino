@@ -671,9 +671,11 @@ String HexToString(uint8_t* data, uint32_t length) {
   if (!data || !length) { return ""; }
 
   uint32_t len = (length < 16) ? length : 16;
-  char hex_data[32];
+  char hex_data[33];                // 16 bytes as 32 hex chars + NUL
   ToHex_P((const unsigned char*)data, len, hex_data, sizeof(hex_data));
-  String result = hex_data;
+  String result;
+  result.reserve((len * 3) + 7);
+  result = hex_data;
   result += F(" [");
   for (uint32_t i = 0; i < len; i++) {
     result += (isprint(data[i])) ? (char)data[i] : ' ';
@@ -2798,7 +2800,9 @@ bool LogDataJsonPrettyPrint(const char *log_line, uint32_t log_data_len, std::fu
 
       char line[len_full];              // Known max value pair size is 152
       strlcpy(line, log_line, len_id);  // Repeat mxtime
-      sprintf(line, "%s%*s", line, len_indent, "");  // Add space indent
+      uint32_t pos = strlen(line);
+      memset(line + pos, ' ', len_indent);
+      line[pos + len_indent] = '\0';  // Add space indent
       strncat(line, log_line + pos_value_pair, len_value_pair);
       println(line, strlen(line));      // Callback for output
       pos_value_pair = i +1;
