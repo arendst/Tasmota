@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ## [16.1.0.1]
 ### Added
+- LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks)
 
 ### Breaking Changed
 
