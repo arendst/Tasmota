@@ -96,6 +96,13 @@
 
 #define ETH_USES_SPI    0x80                    // Use the highest significant bit to mark SPI Ethernet
 
+// Settings->eth_clk_mode is shared:
+//   bits 0..1 = RMII clock mode (EthClockMode 0..3)
+//   bits 2..7 = SPI clock in MHz (EthSpiFreq 1..63, 0 = default ETH_PHY_SPI_FREQ_MHZ)
+#define ETH_CLK_MODE_MASK   0x03
+#define ETH_SPI_FREQ_SHIFT  2
+#define ETH_SPI_FREQ_MAX    63
+
 const uint8_t eth_type_xtable[] = {
 #if CONFIG_ETH_USE_ESP32_EMAC
   ETH_PHY_LAN8720,      //  0 = LAN8720
@@ -292,7 +299,7 @@ void EthernetInit(void) {
 #ifdef CONFIG_IDF_TARGET_ESP32P4
     init_ok = (ETH.begin((eth_phy_type_t)eth_type, Settings->eth_address, eth_mdc, eth_mdio, eth_power, EMAC_CLK_EXT_IN));
 #else
-    init_ok = (ETH.begin((eth_phy_type_t)eth_type, Settings->eth_address, eth_mdc, eth_mdio, eth_power, (eth_clock_mode_t)Settings->eth_clk_mode));
+    init_ok = (ETH.begin((eth_phy_type_t)eth_type, Settings->eth_address, eth_mdc, eth_mdio, eth_power, (eth_clock_mode_t)(Settings->eth_clk_mode & ETH_CLK_MODE_MASK)));
 #endif //CONFIG_IDF_TARGET_ESP32P4
 #endif  // CONFIG_ETH_USE_ESP32_EMAC
   } else {
@@ -326,13 +333,16 @@ void EthernetInit(void) {
       }
     }
 #endif  // USE_SPI
+    // ETH ignores a frequency of 0 and keeps its own hard-coded 20MHz, so map 0 to the build default
+    uint8_t eth_spi_freq = Settings->eth_clk_mode >> ETH_SPI_FREQ_SHIFT;
+    if (!eth_spi_freq) { eth_spi_freq = ETH_PHY_SPI_FREQ_MHZ; }
 #ifndef FIRMWARE_MINIMAL
-    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ETH "Ethernet %s SPI (bus%d)"), eth_spi ? PSTR("sharing") : PSTR("using"), spi_bus +1);
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ETH "Ethernet %s SPI (bus%d) at %dMHz"), eth_spi ? PSTR("sharing") : PSTR("using"), spi_bus +1, eth_spi_freq);
 #endif // FIRMWARE_MINIMAL
     if (eth_spi) {
       // CS is driven by ETH using digitalWrite(), not by the SPI peripheral
       init_ok = (ETH.begin((eth_phy_type_t)eth_type, Settings->eth_address,
-                           eth_mdc, eth_mdio, eth_power, *eth_spi));
+                           eth_mdc, eth_mdio, eth_power, *eth_spi, eth_spi_freq));
     } else {
       init_ok = (ETH.begin((eth_phy_type_t)eth_type, Settings->eth_address,
                            eth_mdc, eth_mdio, eth_power,
@@ -341,7 +351,8 @@ void EthernetInit(void) {
 #else
                            SPI2_HOST,
 #endif
-                           Pin(GPIO_SPI_CLK, spi_bus), Pin(GPIO_SPI_MISO, spi_bus), Pin(GPIO_SPI_MOSI, spi_bus)));
+                           Pin(GPIO_SPI_CLK, spi_bus), Pin(GPIO_SPI_MISO, spi_bus), Pin(GPIO_SPI_MOSI, spi_bus),
+                           eth_spi_freq));
     }
   }
   if (!init_ok) {
@@ -420,14 +431,17 @@ void EthernetConfigChange(void) {
 #define D_CMND_ETHGATEWAY   D_JSON_GATEWAY
 #define D_CMND_ETHNETMASK   D_JSON_SUBNETMASK
 #define D_CMND_ETHDNS       D_JSON_DNSSERVER
+#define D_CMND_ETHSPIFREQ   "SpiFreq"
 
 const char kEthernetCommands[] PROGMEM = "Eth|"  // Prefix
   "ernet|" D_CMND_ETHADDRESS "|" D_CMND_ETHTYPE "|" D_CMND_ETHCLOCKMODE "|"
-  D_CMND_ETHIPADDRESS "|" D_CMND_ETHGATEWAY "|" D_CMND_ETHNETMASK "|" D_CMND_ETHDNS ;
+  D_CMND_ETHIPADDRESS "|" D_CMND_ETHGATEWAY "|" D_CMND_ETHNETMASK "|" D_CMND_ETHDNS "|"
+  D_CMND_ETHSPIFREQ ;
 
 void (* const EthernetCommand[])(void) PROGMEM = {
   &CmndEthernet, &CmndEthAddress, &CmndEthType, &CmndEthClockMode,
-  &CmndEthSetIpConfig, &CmndEthSetIpConfig, &CmndEthSetIpConfig, &CmndEthSetIpConfig };
+  &CmndEthSetIpConfig, &CmndEthSetIpConfig, &CmndEthSetIpConfig, &CmndEthSetIpConfig,
+  &CmndEthSpiFreq };
 
 #define ETH_PARAM_OFFSET 4                       // Offset of command index in above table of first CmndEthIpConfig
 
@@ -457,10 +471,19 @@ void CmndEthType(void) {
 
 void CmndEthClockMode(void) {
   if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= 3)) {
-    Settings->eth_clk_mode = XdrvMailbox.payload;
+    Settings->eth_clk_mode = (Settings->eth_clk_mode & ~ETH_CLK_MODE_MASK) | XdrvMailbox.payload;
     TasmotaGlobal.restart_flag = 2;
   }
-  ResponseCmndNumber(Settings->eth_clk_mode);
+  ResponseCmndNumber(Settings->eth_clk_mode & ETH_CLK_MODE_MASK);
+}
+
+void CmndEthSpiFreq(void) {
+  // EthSpiFreq 0 = default (ETH_PHY_SPI_FREQ_MHZ), 1..63 = SPI Ethernet clock in MHz
+  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= ETH_SPI_FREQ_MAX)) {
+    Settings->eth_clk_mode = (Settings->eth_clk_mode & ETH_CLK_MODE_MASK) | (XdrvMailbox.payload << ETH_SPI_FREQ_SHIFT);
+    TasmotaGlobal.restart_flag = 2;
+  }
+  ResponseCmndNumber(Settings->eth_clk_mode >> ETH_SPI_FREQ_SHIFT);
 }
 
 void CmndEthSetIpConfig(void) {

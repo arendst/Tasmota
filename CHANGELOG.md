@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ## [16.1.0.1]
 ### Added
+- Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz
 
 ### Breaking Changed
 
