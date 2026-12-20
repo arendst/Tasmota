@@ -671,7 +671,7 @@ String HexToString(uint8_t* data, uint32_t length) {
   if (!data || !length) { return ""; }
 
   uint32_t len = (length < 16) ? length : 16;
-  char hex_data[32];
+  char hex_data[33];                // 16 bytes as 32 hex chars + NUL
   ToHex_P((const unsigned char*)data, len, hex_data, sizeof(hex_data));
   String result;
   result.reserve((len * 3) + 7);
