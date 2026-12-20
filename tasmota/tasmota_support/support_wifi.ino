@@ -1681,6 +1681,42 @@ void WifiShutdown(bool option) {
   delay(100);                 // Flush anything in the network buffers.
 }
 
+// Wifi 0 / SetOption95 0 requested, WifiDisable() must turn the radio off
+static bool wifi_disable_pending = false;
+
+/**
+ * Sets network_wifi on user request (Wifi 0/1, SetOption95 0/1)
+ *
+ * Switching WiFi off makes the next WifiDisable() turn the radio off even if
+ * wifi_down is already set (initial connect, recovery or WifiManager).
+ * A TasMesh node keeps the radio for ESP-NOW.
+ */
+void WifiSetNetworkEnabled(bool enabled) {
+  if (enabled) {
+    wifi_disable_pending = false;
+  } else if (Settings->flag4.network_wifi) {
+    wifi_disable_pending = true;
+#ifdef USE_TASMESH
+    if (MESHroleNode()) { wifi_disable_pending = false; }  // ESP-NOW mesh owns the radio
+#endif  // USE_TASMESH
+  }
+  Settings->flag4.network_wifi = enabled;
+}
+
+/**
+ * Switches network WiFi off but keeps the radio on for ESP-NOW
+ *
+ * Cancels any pending shutdown so WifiDisable() leaves the radio mode untouched.
+ */
+void WifiHandOverToEspNow(void) {
+  Settings->flag4.network_wifi = 0;
+  wifi_disable_pending = false;
+}
+
+bool WifiDisablePending(void) {
+  return wifi_disable_pending;
+}
+
 /**
  * Completely disables WiFi functionality
  * 
@@ -1694,7 +1730,8 @@ void WifiShutdown(bool option) {
  * re-enabled. This is useful for power saving or when WiFi is not needed.
  */
 void WifiDisable(void) {
-  if (!TasmotaGlobal.global_state.wifi_down) {
+  if (!TasmotaGlobal.global_state.wifi_down ||
+      (wifi_disable_pending && (WiFi.getMode() != WIFI_OFF))) {
 #ifdef USE_WEBSERVER
     // Close the webserver listening socket BEFORE WiFi teardown.
     // WifiShutdown() contains delay() calls that yield to the RTOS,
@@ -1723,6 +1760,7 @@ void WifiDisable(void) {
     }
   }
   TasmotaGlobal.global_state.wifi_down = 1;
+  wifi_disable_pending = false;
 }
 
 /**

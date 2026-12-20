@@ -1781,7 +1781,11 @@ void CmndSetoptionBase(bool indexed) {
             }
           }
           else if (4 == ptype) {           // SetOption82 .. 113
-            bitWrite(Settings->flag4.data, pindex, XdrvMailbox.payload);
+            if (13 == pindex) {     // SetOption95 - network WiFi
+              WifiSetNetworkEnabled(XdrvMailbox.payload);
+            } else {
+              bitWrite(Settings->flag4.data, pindex, XdrvMailbox.payload);
+            }
             switch (pindex) {
 #ifdef USE_LIGHT
               case 0:                      // SetOption 82 - (Alexa) Reduced CT range for Alexa (1)
@@ -3047,7 +3051,7 @@ void CmndWifi(void) {
     case 0:  // Wifi 0 = Off
     case 1:  // Wifi 1 = On
       {
-        Settings->flag4.network_wifi = XdrvMailbox.payload;
+        WifiSetNetworkEnabled(XdrvMailbox.payload);
         if (Settings->flag4.network_wifi) {
 //          TasmotaGlobal.wifi_state_flag = WIFI_RESTART;
 //          WifiConnect();
