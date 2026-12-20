@@ -286,7 +286,7 @@ void UfsCheckSDCardInit(void) {
 
 uint32_t UfsInfo(uint32_t sel, uint32_t type) {
   uint64_t result = 0;
-  FS *ifsp = ufsp;
+  [[maybe_unused]] FS *ifsp = ufsp;   // only used on ESP8266
   uint8_t itype = ufs_type;
   if (type) {
     ifsp = ffsp;

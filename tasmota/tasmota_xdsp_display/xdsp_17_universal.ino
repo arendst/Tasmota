@@ -274,7 +274,7 @@ Renderer *Init_uDisplay(const char *desc) {
       }
     }
 
-    uint16_t xs, ys;
+    [[maybe_unused]] uint16_t xs, ys;   // only used with USE_GT911
     // we need screen size for gt911 touch controler
     cp = strstr(ddesc, ":H,");
     if (cp) {

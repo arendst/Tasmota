@@ -72,7 +72,7 @@ enum : uint8_t {
 #define I2S_SLOTS   2
 #define AUDIO_SETTINGS_VERSION  2
 
-typedef struct{
+typedef struct tI2SSettings {
   struct{
     uint8_t   version = AUDIO_SETTINGS_VERSION;    // B00
 

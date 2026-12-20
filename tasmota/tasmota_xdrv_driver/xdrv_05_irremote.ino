@@ -270,7 +270,6 @@ void IrReceiveCheck(void)
       }
 
       IRRawTable raw_table;
-      bool prev_number = false;     // was the previous value a number, meaning we may need a comma prefix
       bool ir_high = true;          // alternate high/low
       // Add raw data in a compact format
       if (Settings->flag3.receive_raw) {  // SetOption58 - Add IR Raw data to JSON message
@@ -287,11 +286,9 @@ void IrReceiveCheck(void)
           if (letter) {
             if (!ir_high) { letter = tolower(letter); }
             ResponseAppend_P(PSTR("%c"), letter);
-            prev_number = false;
           } else {
             // number
             ResponseAppend_P(PSTR("%c%d"), ir_high ? '+' : '-', (uint32_t)raw_dms * 5);
-            prev_number = true;
           }
           ir_high = !ir_high;
           if (ResponseLength() + 40 > ResponseSize()) { break; }  // Quit if char string becomes too long
