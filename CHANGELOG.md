@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ## [16.1.0.1]
 ### Added
+- LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32`
 
 ### Breaking Changed
 
