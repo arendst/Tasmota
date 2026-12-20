@@ -10,12 +10,15 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT (#25436)
-- LVGL library from v9.6.0 to v9.6.1
+- LVGL library from v9.6.0 to v9.6.1 (#25444)
 
 ### Fixed
 - HRG15 stops reporting data some minutes after a restart (#25422)
 - Command `Power0 2` is switching an interlocked relay on before the other is off (#25431)
-- Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index
+- Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index (#25410)
+- Discovery relay function order (#25440)
+- ESP32 compile with idf 6.x based framework and warnings with newer toolchain (#25442)
+- Hue crash in `HueNotImplemented()` (#25445)
 
 ### Removed
 

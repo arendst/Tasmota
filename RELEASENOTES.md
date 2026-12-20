@@ -124,9 +124,14 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 
 ### Changed
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT [#25436](https://github.com/arendst/Tasmota/issues/25436)
+- LVGL library from v9.6.0 to v9.6.1 [#25444](https://github.com/arendst/Tasmota/issues/25444)
 
 ### Fixed
 - Command `Power0 2` is switching an interlocked relay on before the other is off [#25431](https://github.com/arendst/Tasmota/issues/25431)
+- Discovery relay function order [#25440](https://github.com/arendst/Tasmota/issues/25440)
+- Hue crash in `HueNotImplemented()` [#25445](https://github.com/arendst/Tasmota/issues/25445)
 - HRG15 stops reporting data some minutes after a restart [#25422](https://github.com/arendst/Tasmota/issues/25422)
+- ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
+- Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index [#25410](https://github.com/arendst/Tasmota/issues/25410)
 
 ### Removed
