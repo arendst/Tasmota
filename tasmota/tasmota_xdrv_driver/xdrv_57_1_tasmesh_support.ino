@@ -382,11 +382,11 @@ void MESHsetSleep(void) {
 void MESHsetWifi(bool state) {
 #ifdef ESP8266                         // Only ESP8266 as ESP32 is a broker and needs Wifi
   if (state) {                         // Wifi On
-    WifiSetNetworkEnabled(true, true);  // (Re-)enable wifi as long as Mesh is not enabled
+    WifiSetNetworkEnabled(true);       // (Re-)enable wifi as long as Mesh is not enabled
 //    TasmotaGlobal.global_state.wifi_down = 0;
     Settings->flag.global_state = 0;   // (Wifi, MQTT) Control link led blinking (1)
   } else {                             // Wifi Off and use ESP-NOW
-    WifiSetNetworkEnabled(false, true);  // Transfer radio ownership to ESP-NOW
+    WifiHandOverToEspNow();            // Network wifi off, radio kept for ESP-NOW
     TasmotaGlobal.global_state.wifi_down = 1;
     Settings->flag.global_state = 1;   // (Wifi, MQTT) Control link led blinking (1)
   }
