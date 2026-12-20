@@ -277,6 +277,7 @@ typedef struct LoraEndNode_t {
   uint32_t FCntDown;
   String name;
   String decoder;
+  uint32_t JoinNonce;
   uint16_t DevNonce;
   uint16_t flags;
   uint8_t AppKey[TAS_LORAWAN_AES128_KEY_SIZE];
@@ -308,6 +309,7 @@ typedef struct Lora_t {
   int (* Receive)(char*);
   bool (* Send)(uint8_t*, uint32_t, bool);
   bool (* Init)(void);
+  void (* Sleep)(void);
   LoraSettings_t settings;                       // Persistent settings
   volatile uint32_t receive_time;
   float rssi;
@@ -316,6 +318,9 @@ typedef struct Lora_t {
   volatile bool received_flag;                   // flag to indicate that a packet was received
   volatile bool send_flag;
   bool raw;
+#ifdef ESP32
+  SemaphoreHandle_t radio_mutex;                 // Radio is used from both the main loop and the LoRaWan RX1/RX2 ticker task
+#endif  // ESP32
 #ifdef USE_LORAWAN_BRIDGE
   uint32_t device_address;
   LoraSettings_t backup_settings;
@@ -330,6 +335,12 @@ typedef struct Lora_t {
 #endif  // USE_LORAWAN_BRIDGE
 } Lora_t;
 Lora_t* Lora = nullptr;
+
+void LoraSleep(void) {
+  if ((Lora != nullptr) && (Lora->Sleep != nullptr)) {
+    Lora->Sleep();
+  }
+}
 
 #endif  // USE_SPI_LORA
 #endif  // USE_SPI

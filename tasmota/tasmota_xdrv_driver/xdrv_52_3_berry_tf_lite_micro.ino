@@ -114,6 +114,7 @@ TfLiteTensor* output = nullptr;
 int8_t *berry_output_buf = nullptr;
 size_t berry_output_bufsize;
 int TensorArenaSize = 2000;
+uint8_t *tensor_arena = nullptr; // owned by the context, allocated in be_TFL_load(), freed in TFL_delete_tasks()
 uint8_t max_invocations = 4;    // max. invocations per second
 
 TaskHandle_t loop_task = nullptr;
@@ -163,16 +164,47 @@ bool TFL_create_task(){
     if (TFL->option.running_loop) return bfalse;
     if(TFL->loop_task!=nullptr) vTaskDelete(TFL->loop_task);
     
-    xTaskCreatePinnedToCore(
+    BaseType_t ret = xTaskCreatePinnedToCore(
     TFL_task_loop,                /* Function to implement the task */
     "tfl_loop",                   /* Name of the task */
-    8000 + (TFL->TensorArenaSize),/* Stack size in words */
+    8000,                         /* Stack size in bytes, the tensor arena is on the heap */
     NULL,                         /* Task input parameter */
     1,                            /* Priority of the task */
     &TFL->loop_task,              /* Task handle. */
     1);                           /* Core where the task should run */
 
+    if (ret != pdPASS) {
+      TFL->loop_task = nullptr;
+      return bfalse;
+    }
     return btrue;
+}
+
+/**
+ * @brief Allocate the tensor arena, in PSRAM if available, otherwise in internal RAM
+ * 
+ * @return true - success
+ * @return false - out of memory
+ */
+bool TFL_alloc_arena(){
+  TFL->tensor_arena = (uint8_t*)special_malloc(TFL->TensorArenaSize);
+  if (TFL->tensor_arena == nullptr) {
+    TFL->tensor_arena = (uint8_t*)malloc(TFL->TensorArenaSize);   // PSRAM full, try internal RAM
+  }
+  return (TFL->tensor_arena != nullptr);
+}
+
+/**
+ * @brief Free the tensor arena. Must not be called while the TFL task can still use it.
+ * 
+ */
+void TFL_free_arena(){
+  if (TFL->tensor_arena != nullptr) {
+    free(TFL->tensor_arena);
+    TFL->tensor_arena = nullptr;
+  }
+  TFL->input = nullptr;   // input and output tensors live in the arena
+  TFL->output = nullptr;
 }
 
 #ifdef USE_I2S
@@ -408,10 +440,13 @@ void TFL_stop_audio_capture(){
 void TFL_delete_tasks(){
   if(TFL == nullptr) return;
   TFL->option.running_loop = 0;
-  while(TFL->option.loop_ended == 0){
-    vTaskDelay(pdMS_TO_TICKS(10));
+  if(TFL->loop_task != nullptr){  // no task to wait for if no model was loaded
+    while(TFL->option.loop_ended == 0){
+      vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    AddLog(LOG_LEVEL_DEBUG, PSTR("TFL: task loop did stop"));
   }
-  AddLog(LOG_LEVEL_DEBUG, PSTR("TFL: task loop did stop"));
+  TFL_free_arena();   // the task has ended, nothing uses the arena anymore
 #ifdef USE_I2S
   if(TFL->mic != nullptr) {delete TFL->mic;} 
 #endif //USE_I2S
@@ -425,11 +460,10 @@ void TFL_delete_tasks(){
  * @param pvParameters - not used
  */
 void TFL_task_loop(void *pvParameters){
-  uint8_t tensor_arena[TFL->TensorArenaSize];
   TFL->stats = new TFL_stats_t;
   tflite::AllOpsResolver resolver; //TODO: infer needed Ops from model??
   tflite::MicroInterpreter interpreter(
-      TFL->model, resolver, tensor_arena, TFL->TensorArenaSize);
+      TFL->model, resolver, TFL->tensor_arena, TFL->TensorArenaSize);
   int allocate_status = interpreter.AllocateTensors();
   if (allocate_status != kTfLiteOk) {
     MicroPrintf( PSTR("AllocateTensors() failed"));
@@ -501,6 +535,7 @@ void TFL_task_loop(void *pvParameters){
 // end of loop section
 loop_task_exit:
   delete TFL->stats;
+  TFL->stats = nullptr;
 #ifdef USE_I2S
   if(TFL->option.use_mic == 1) {TFL_stop_audio_capture();}
 #endif //USE_I2S
@@ -591,14 +626,26 @@ extern "C" {
           AddLog(LOG_LEVEL_INFO, PSTR("TFL: model not 8-byte aligned"));
           return bfalse;
         }
-        if(arena){
+        if(TFL->loop_task != nullptr){
+          AddLog(LOG_LEVEL_INFO, PSTR("TFL: model already loaded, call begin() first"));
+          return bfalse;
+        }
+        if(arena > 0){
           TFL->TensorArenaSize = arena;
+        }
+        if(!TFL_alloc_arena()){
+          be_raise(vm, "memory_error", "TFL: cannot allocate tensor arena");
         }
 
         TFL->berry_output_buf = (int8_t*)output_buf;
         TFL->berry_output_bufsize = output_size;
-        TFL_create_task();
-        AddLog(LOG_LEVEL_DEBUG, PSTR("TFL: starting TFL task, model sz: %u, allocated arena sz: %u"),model_size,TFL->TensorArenaSize);
+        if(!TFL_create_task()){
+          TFL_free_arena();
+          AddLog(LOG_LEVEL_ERROR, PSTR("TFL: cannot create TFL task"));
+          return bfalse;
+        }
+        AddLog(LOG_LEVEL_DEBUG, PSTR("TFL: starting TFL task, model sz: %u, allocated arena sz: %u %s"),model_size,TFL->TensorArenaSize,
+               esp_ptr_external_ram(TFL->tensor_arena) ? "(PSRAM)" : "(internal RAM)");
         AddLog(LOG_LEVEL_DEBUG, PSTR("TFL: Berry output buffer of size: %u"),output_size);
         return btrue;
       }
@@ -689,6 +736,8 @@ extern "C" {
  * @return json string
  */
   const char * be_TFL_stats(struct bvm *vm){
+    // the input and output tensors live in the tensor arena, stats are deleted when the task ends
+    if(!TFL || !TFL->stats || !TFL->input || !TFL->output) return nullptr;
 
     const size_t size = 512;
     char * s = (char*)calloc(size,1);

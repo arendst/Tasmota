@@ -42,9 +42,11 @@ static void execute_drawing(lv_draw_dave2d_unit_t * u);
 
 static int32_t _dave2d_evaluate(lv_draw_unit_t * draw_unit, lv_draw_task_t * task);
 static int32_t _dave2d_wait_finish(lv_draw_unit_t * draw_unit);
+static int32_t _dave2d_delete(lv_draw_unit_t * draw_unit);
 static int32_t lv_draw_dave2d_dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer);
 
 static d2_s32 lv_dave2d_init(void);
+static void lv_dave2d_release(bool hw_bound);
 static void lv_draw_buf_dave2d_init_handlers(void);
 static bool lv_draw_dave2d_image_color_format_supported(lv_color_format_t color_format);
 void dave2d_execute_dlist_and_flush(void);
@@ -90,6 +92,7 @@ void lv_draw_dave2d_init(void)
     draw_dave2d_unit->base_unit.dispatch_cb = lv_draw_dave2d_dispatch;
     draw_dave2d_unit->base_unit.evaluate_cb = _dave2d_evaluate;
     draw_dave2d_unit->base_unit.wait_for_finish_cb = _dave2d_wait_finish;
+    draw_dave2d_unit->base_unit.delete_cb = _dave2d_delete;
     draw_dave2d_unit->base_unit.name = "DAVE2D";
     draw_dave2d_unit->idx = DRAW_UNIT_ID_DAVE2D;
 
@@ -334,7 +337,7 @@ static int32_t _dave2d_evaluate(lv_draw_unit_t * u, lv_draw_task_t * t)
 
         case LV_DRAW_TASK_TYPE_TRIANGLE: {
 #if USE_D2
-                lv_draw_fill_dsc_t * dsc = t->draw_dsc;
+                lv_draw_triangle_dsc_t * dsc = t->draw_dsc;
                 if(dsc->grad.dir == LV_GRAD_DIR_NONE
                    || ((dsc->grad.dir != LV_GRAD_DIR_NONE)
                        && ((dsc->grad.stops[0].color.blue == dsc->grad.stops[dsc->grad.stops_count - 1].color.blue)
@@ -376,7 +379,6 @@ static int32_t _dave2d_evaluate(lv_draw_unit_t * u, lv_draw_task_t * t)
 static int32_t lv_draw_dave2d_dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
 {
     lv_draw_dave2d_unit_t * draw_dave2d_unit = (lv_draw_dave2d_unit_t *) draw_unit;
-    uint32_t deps = 0;
 
     if(draw_dave2d_unit->task_act) {
         /* Return immediately if it's busy with draw task */
@@ -407,7 +409,7 @@ static int32_t lv_draw_dave2d_dispatch(lv_draw_unit_t * draw_unit, lv_layer_t * 
 
     /*Disable the command buffer as a temporary fix to rendering issues. */
 #if 0
-    deps = lv_draw_get_dependent_count(t);
+    uint32_t deps = lv_draw_get_dependent_count(t);
     if(deps > 0 || draw_pressure > 0) {
         draw_pressure += deps;
         if(draw_pressure < LV_DAVE2D_MAX_DRAW_PRESSURE) {
@@ -464,7 +466,7 @@ static int32_t _dave2d_wait_finish(lv_draw_unit_t * draw_unit)
      * has been maxed out, defer the block of tasks to be rendered by the
      * Dave and wait for its interrupt. (Dave2D driver is RTOS aware, no need for semaphores);
      */
-    lv_draw_dave2d_unit_t * draw_dave2d_unit = (lv_draw_dave2d_unit_t *) draw_unit;
+    LV_UNUSED(draw_unit);
 
     if(!draw_pressure) {
         /* It reached here because Dave2D Draw Unit was not suitable to take a task
@@ -475,6 +477,24 @@ static int32_t _dave2d_wait_finish(lv_draw_unit_t * draw_unit)
     }
     dave2d_execute_dlist_and_flush();
     draw_pressure = 0;
+
+    return 0;
+}
+
+static int32_t _dave2d_delete(lv_draw_unit_t * draw_unit)
+{
+    LV_UNUSED(draw_unit);
+
+    lv_ll_clear(&draw_tasks_on_dlist);
+    draw_pressure = 0;
+
+    if(_d2_handle != NULL) {
+        lv_dave2d_release(true);
+    }
+
+#if LV_USE_OS
+    lv_mutex_delete(&xd2Semaphore);
+#endif
 
     return 0;
 }
@@ -570,7 +590,7 @@ static d2_s32 lv_dave2d_init(void)
     result = d2_inithw(_d2_handle, 0);
     if(result != D2_OK) {
         LV_LOG_ERROR("Could NOT d2_inithw");
-        d2_closedevice(_d2_handle);
+        lv_dave2d_release(false);
         return result;
     }
 
@@ -578,6 +598,7 @@ static d2_s32 lv_dave2d_init(void)
     // Set various D2 parameters
     //
     result = d2_setblendmode(_d2_handle, d2_bm_alpha, d2_bm_one_minus_alpha);
+    result = d2_setalphablendmode(_d2_handle, d2_bm_one, d2_bm_one_minus_alpha);
     result = d2_setalphamode(_d2_handle, d2_am_constant);
     result = d2_setalpha(_d2_handle, UINT8_MAX);
     result = d2_setantialiasing(_d2_handle, 1);
@@ -588,14 +609,14 @@ static d2_s32 lv_dave2d_init(void)
     result = d2_setdlistblocksize(_d2_handle, 20);
     if(D2_OK != result) {
         LV_LOG_ERROR("Could NOT d2_setdlistblocksize");
-        d2_closedevice(_d2_handle);
+        lv_dave2d_release(true);
         return result;
     }
 
     _renderbuffer = d2_newrenderbuffer(_d2_handle, 250, 25);
     if(!_renderbuffer) {
         LV_LOG_ERROR("NO renderbuffer");
-        d2_closedevice(_d2_handle);
+        lv_dave2d_release(true);
 
         return D2_NOMEMORY;
     }
@@ -603,7 +624,7 @@ static d2_s32 lv_dave2d_init(void)
     _label_renderbuffer = d2_newrenderbuffer(_d2_handle, 250, 25);
     if(!_label_renderbuffer) {
         LV_LOG_ERROR("NO renderbuffer");
-        d2_closedevice(_d2_handle);
+        lv_dave2d_release(true);
 
         return D2_NOMEMORY;
     }
@@ -611,10 +632,29 @@ static d2_s32 lv_dave2d_init(void)
     result = d2_selectrenderbuffer(_d2_handle, _renderbuffer);
     if(D2_OK != result) {
         LV_LOG_ERROR("Could NOT d2_selectrenderbuffer");
-        d2_closedevice(_d2_handle);
+        lv_dave2d_release(true);
     }
 
     return result;
+}
+
+/* Free the render buffers and close the device opened by `lv_dave2d_init`, so it can run again.
+ * `hw_bound`: `d2_inithw` succeeded and needs `d2_deinithw` */
+static void lv_dave2d_release(bool hw_bound)
+{
+    if(_label_renderbuffer != NULL) {
+        d2_freerenderbuffer(_d2_handle, _label_renderbuffer);
+        _label_renderbuffer = NULL;
+    }
+    if(_renderbuffer != NULL) {
+        d2_freerenderbuffer(_d2_handle, _renderbuffer);
+        _renderbuffer = NULL;
+    }
+    if(hw_bound) {
+        d2_deinithw(_d2_handle);
+    }
+    d2_closedevice(_d2_handle);
+    _d2_handle = NULL;
 }
 
 void dave2d_execute_dlist_and_flush(void)

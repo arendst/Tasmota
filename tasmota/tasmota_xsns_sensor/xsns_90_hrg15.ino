@@ -68,17 +68,19 @@ struct RG15 {
 bool Rg15ReadLine(char* buffer) {
   // All lines are terminated with a carriage return (\r or 13) followed by a new line (\n or 10)
   uint32_t i = 0;
-  uint32_t cmillis = millis();
-  while (HydreonSerial->available() ) {
-    char c = HydreonSerial->read();
-    if (c == 10) { break; }                  // New line ends the message
+  uint32_t cmillis = 0;
+  SetNextTimeInterval(cmillis, RG15_READ_TIMEOUT);
+  while (1) {
+    if (HydreonSerial->available()) {
+      char c = HydreonSerial->read();
+      if (c == 10) { break; }                  // New line ends the message
 
-    if ((c >= 32) && (c < 127)) {            // Accept only valid characters
-      buffer[i++] = c;
-      if (i == RG15_BUFFER_SIZE -1) { break; }  // Overflow
+      if ((c >= 32) && (c < 127)) {            // Accept only valid characters
+        buffer[i++] = c;
+        if (i == RG15_BUFFER_SIZE -1) { break; }  // Overflow
+      }
     }
-
-    if ((millis() - cmillis) > RG15_READ_TIMEOUT) {
+    if (TimeReached(cmillis)) {
       AddLog(LOG_LEVEL_DEBUG, PSTR("HRG: Timeout"));
       return false;
     }
