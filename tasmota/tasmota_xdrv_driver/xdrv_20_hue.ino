@@ -465,7 +465,7 @@ void HueNotImplemented(String *path)
 {
   AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_HTTP D_HUE_API_NOT_IMPLEMENTED " (%s)"), path->c_str());
 
-  WSSend(200, CT_APP_JSON, PSTR("{}"));
+  WSSend(200, CT_APP_JSON, F("{}"));
 }
 
 void HueConfigResponse(String *response)

@@ -3,25 +3,56 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - Development
 
-## [16.0.0.8]
+## [16.1.0.1]
 ### Added
-- Support for MCP41U83 10-bit digital potentiometer (#25397)
 
 ### Breaking Changed
+
+### Changed
+- VID6608 library from v1.2 to v1.3 fixing several craches using RMT (#25436)
+- LVGL library from v9.6.0 to v9.6.1
+
+### Fixed
+- HRG15 stops reporting data some minutes after a restart (#25422)
+- Command `Power0 2` is switching an interlocked relay on before the other is off (#25431)
+
+### Removed
+
+
+## [Released]
+
+## [16.1.0] 20261217
+- Release Tim
+
+## [16.0.0.8] 20261217
+### Added
+- Support for MCP41U83 10-bit digital potentiometer (#25397)
+- MQTT OTA FileUpload to minimal/saveboot if enabled with `#define USE_MQTT_FILE_MINIMAL`, disabled by default (#25399)
+- ESP8266 command `UfsServe` support if enabled with `#define UFILESYS_STATIC_SERVING`, disabled by default (#25401)
+- SPS30 serial protocol (SHDLC) if enabled with `#define USE_SPS30_SHDLC`, disabled by default (#25326)
+- Berry `ULP.uart_init()` to configure the LP UART on ESP32-C6 (#25408)
+- Command `VRelay <0..32>` to add virtual relays to be used by rules, scripts and berry as trigger (#25380)
 
 ### Changed
 - ESP8266 platform update from 2026.11.00 to 2026.12.00 (#25395)
 - ESP32 Platform from 2026.11.51 to 2026.12.50, Framework (Arduino Core) v3.3.12-3 and IDF v5.5.5 (#25395)
 - GPIOViewer from v1.7.0 to v1.8.0
+- Zigbee serial receive buffer size user configurable with `#define ZIGBEE_SERIAL_RX_BUFFER`, default is 256 (#25413)
+- WiFi retry restart user configurable with `#define WIFI_MAX_RETRY_RESTART`, default is 100 (#25412)
+- ESP32 BLE start without a network connection user configurable with `#define BLE_ESP32_NO_NETWORK_START_SEC`, disabled by default (#25414)
+- ADS1115 optimized driver and removed extensive waiting. (#25405)
+- ESP32 make ntp poll asynchronous (#25411)
+- LoRa put radio into sleep before DeepSleep (#25417)
 - Berry TensorFlow Lite tensor arena allocated in PSRAM when available instead of on the task stack
 
 ### Fixed
 - MiEL HVAC offer air direction only while i-See control is active (#25396)
 - ESP32 uninitialized relay GPIOs after restart (#25402)
-- LoRaWan bridge deaf radio after downlinks and rejected rejoin due to repeated JoinNonce
-
-### Removed
-
+- LoRaWan bridge deaf radio after downlinks and rejected rejoin due to repeated JoinNonce (#25407)
+- CommandsReady() with USE_UFILESYS enabled (#25404)
+- Thermostat divide by zero in ramp-up gradient (#25409)
+- Ping result lost when a rule starts a ping from a Ping result (#25403)
+- Goodix GT9xx touch I2C address selection on reset (#25415)
 
 ## [16.0.0.7] 20261210
 ### Added
@@ -192,8 +223,6 @@ All notable changes to this project will be documented in this file.
 - Boot loop when using a literal WIFI_DEFAULT_HOSTNAME (#25205)
 - Wireguard reconnect when a dynamic DNS `Endpoint` changes IP (#25204)
 - WebAsync rare crash and race conditions (#25209)
-
-## [Released]
 
 ## [16.0.0] 20261016
 - Release Theo

@@ -416,6 +416,11 @@ void SetAllPower(uint32_t state, uint32_t source) {
       TasmotaGlobal.power |= (current_power & 0xFFFE);
     }
 #endif  // USE_SONOFF_IFAN
+    if (Settings->flag.interlock &&        // CMND_INTERLOCK - Enable/disable interlock
+        (current_power & ~TasmotaGlobal.power) && (TasmotaGlobal.power & ~current_power)) {
+      SetDevicePower(current_power & TasmotaGlobal.power, source);  // Turn relays off first
+      delay(50);                           // Add some delay to make sure never have more than one relay on
+    }
     SetDevicePower(TasmotaGlobal.power, source);
   }
   if (publish_power) {
@@ -2405,6 +2410,19 @@ void GpioInit(void)
 
   XdrvCall(FUNC_SETUP_RING1);                              // Setup RTC hardware
   XsnsXdrvCall(FUNC_SETUP_RING2);                          // Setup hardware supporting virtual switches/buttons/relays
+
+#ifndef FIRMWARE_MINIMAL
+  if (Settings->virtual_relays > 0) {                      // (VRelay) Number of virtual relays
+    uint32_t relay_offset = TasmotaGlobal.devices_present;
+    uint32_t relay_max = Settings->virtual_relays;
+    relay_max -= UpdateDevicesPresent(relay_max);
+    if (relay_max) {
+      TasmotaGlobal.vrelay_first = relay_offset + 1;
+      TasmotaGlobal.vrelay_last = relay_offset + relay_max;
+      VRelayLog();
+    }
+  }
+#endif  // FIRMWARE_MINIMAL
 
   TasmotaGlobal.light_type = LT_BASIC;                     // Use basic PWM control if SetOption15 = 0
 
