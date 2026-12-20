@@ -62,6 +62,11 @@ int LoraSx127xV2Receive(char* data) {
     state = RADIOLIB_ERR_NONE;
     AddLog(LOG_LEVEL_DEBUG, PSTR("S7X: Ignoring CRC error"));
   }
+  if ((RADIOLIB_ERR_LORA_HEADER_DAMAGED == state) && bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ)) {
+    // LoRaWan downlinks (received with inverted IQ) carry no payload CRC: RadioLib reports a "damaged
+    // header" when CRC is enabled for sending; the data was read, the LoRaWan MIC checks it
+    state = RADIOLIB_ERR_NONE;
+  }
   if (RADIOLIB_ERR_NONE == state) { 
     Lora->rssi = LoRaRadio7x.getRSSI();
     Lora->snr = LoRaRadio7x.getSNR();
