@@ -155,7 +155,7 @@ enum GVPinTypes {
 #endif  // ESP_ARDUINO_VERSION_MAJOR >= 4
 #endif  // ESP32
 
-typedef struct {
+typedef struct tGV {
   TasmotaWebServer *WebServer;
   Ticker ticker;
   String baseUrl;

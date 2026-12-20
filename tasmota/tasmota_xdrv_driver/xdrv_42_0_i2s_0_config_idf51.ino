@@ -25,6 +25,10 @@
 #include "driver/gpio.h"
 #include "soc/soc_caps.h"
 
+#if ESP_IDF_VERSION_MAJOR >= 6
+typedef int i2s_port_t;   // IDF 6 removed the i2s_port_t enum, port id is a plain int
+#endif
+
 /*********************************************************************************************\
  * Driver Settings in memory
 \*********************************************************************************************/
@@ -68,7 +72,7 @@ enum : uint8_t {
 #define I2S_SLOTS   2
 #define AUDIO_SETTINGS_VERSION  2
 
-typedef struct{
+typedef struct tI2SSettings {
   struct{
     uint8_t   version = AUDIO_SETTINGS_VERSION;    // B00
 

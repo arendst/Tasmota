@@ -775,13 +775,12 @@ static void IRAM_ATTR MCP23xInputIsr(void) {
 
 void MCP23xInit(void) {
   if (Mcp23x.button_max || Mcp23x.switch_max) {
-    uint32_t gpio;
     for (Mcp23x.chip = 0; Mcp23x.chip < Mcp23x.max_devices; Mcp23x.chip++) {
       if (Mcp23x.device[Mcp23x.chip].pin_int > -1) {
         if (8 == Mcp23x.device[Mcp23x.chip].pins) {
-          gpio = MCP23xRead(MCP23X08_GPIO);            // Clear MCP23x08 interrupt
+          MCP23xRead(MCP23X08_GPIO);                   // Clear MCP23x08 interrupt
         } else {
-          gpio = MCP23xRead16(MCP23X17_GPIOA);         // Clear MCP23x17 interrupt
+          MCP23xRead16(MCP23X17_GPIOA);                // Clear MCP23x17 interrupt
         }
         if (Mcp23x.iocon.ODR && Mcp23x.chip) { continue; }
 //        pinMode(Mcp23x.device[Mcp23x.chip].pin_int, (Mcp23x.iocon.ODR) ? INPUT_PULLUP : INPUT);

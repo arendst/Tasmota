@@ -49,6 +49,28 @@
 #include "driver/jpeg_encode.h"
 #include "esp_ldo_regulator.h"
 
+// IDF 6 switched camera/ISP color types to FourCC codes
+// Keep #if inside the functions: the .ino converter ignores #if/#else and would report a macro defined in both branches as redefined
+static inline cam_ctlr_color_t WcCamCtlrColorYuv422(void) {
+#if ESP_IDF_VERSION_MAJOR >= 6
+  return CAM_CTLR_COLOR_YUV422_UYVY;                        // same byte order as ISP_COLOR_YUV422
+#else
+  return CAM_CTLR_COLOR_YUV422;
+#endif
+}
+
+static inline uint32_t WcRawColorType(uint8_t format) {     // format: 0=RAW8, 1=RAW10, 2=RAW12
+#if ESP_IDF_VERSION_MAJOR >= 6
+  switch (format) {
+    case 1:  return ESP_COLOR_FOURCC_RAW10;
+    case 2:  return ESP_COLOR_FOURCC_RAW12;
+    default: return ESP_COLOR_FOURCC_RAW8;
+  }
+#else
+  return COLOR_TYPE_ID(COLOR_SPACE_RAW, (color_pixel_raw_format_t)format);
+#endif
+}
+
 // H.264 encoder for RTP session (ESP32-P4 hardware)
 extern "C" {
 #include "esp_h264_enc_single_hw.h"
@@ -386,7 +408,7 @@ uint32_t WcInitPipeline() {
   Wc.core.read_idx = 1;
 
   // 2. Configure CSI
-  cam_ctlr_color_t csi_output_format = (Wc.core.session_type == SESSION_RTSP_AND_WS || Wc.core.session_type == SESSION_WEBRTC) ? CAM_CTLR_COLOR_YUV420 : CAM_CTLR_COLOR_YUV422; // H.264 requires YUV420, JPEG needs YUV422 on early P4 chips
+  cam_ctlr_color_t csi_output_format = (Wc.core.session_type == SESSION_RTSP_AND_WS || Wc.core.session_type == SESSION_WEBRTC) ? CAM_CTLR_COLOR_YUV420 : WcCamCtlrColorYuv422(); // H.264 requires YUV420, JPEG needs YUV422 on early P4 chips
   
   esp_cam_ctlr_csi_config_t csi_config = {
     .ctlr_id = 0,
@@ -394,7 +416,7 @@ uint32_t WcInitPipeline() {
     .v_res = Wc.core.config.height,
     .data_lane_num = Wc.core.config.lane_num,
     .lane_bit_rate_mbps = (int)Wc.core.config.mipi_clock,
-    .input_data_color_type = (cam_ctlr_color_t)COLOR_TYPE_ID(COLOR_SPACE_RAW, (color_pixel_raw_format_t)Wc.core.config.format),
+    .input_data_color_type = (cam_ctlr_color_t)WcRawColorType(Wc.core.config.format),
     .output_data_color_type = csi_output_format,
     .queue_items = 1,
     .byte_swap_en = false,
@@ -429,7 +451,7 @@ uint32_t WcInitPipeline() {
     esp_isp_processor_cfg_t isp_config = {
       .clk_hz = 120 * 1000 * 1000,
       .input_data_source = ISP_INPUT_DATA_SOURCE_CSI,
-      .input_data_color_type = (isp_color_t)COLOR_TYPE_ID(COLOR_SPACE_RAW, (color_pixel_raw_format_t)Wc.core.config.format),
+      .input_data_color_type = (isp_color_t)WcRawColorType(Wc.core.config.format),
       .output_data_color_type = isp_output_format,
       .h_res = Wc.core.config.width,
       .v_res = Wc.core.config.height,
