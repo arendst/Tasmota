@@ -210,6 +210,7 @@ static lv_result_t decoder_info(lv_image_decoder_t * decoder, lv_image_decoder_d
 
     if(header->flags & LV_IMAGE_FLAGS_COMPRESSED) {
         lv_image_src_t src_type = lv_image_src_get_type(dsc->src);
+        LV_UNUSED(src_type);
         LV_LOG_WARN("NOT Supported compressed flags: %d, format: %d, type: %d, src: %p (%s)",
                     header->flags, header->cf, src_type, dsc->src, src_type == LV_IMAGE_SRC_FILE ? (const char *)dsc->src : "variable");
         return LV_RESULT_INVALID;
@@ -498,7 +499,7 @@ static lv_result_t decoder_open_file_index(lv_draw_buf_t * dest_buf,
 
     src_temp = lv_malloc(src_header->stride);
     if(!src_temp) {
-        LV_LOG_ERROR("malloc src_stride: %" LV_PRIu32 " failed", src_header->stride);
+        LV_LOG_ERROR("malloc src_stride: %" LV_PRIu32 " failed", (uint32_t)src_header->stride);
         LV_PROFILER_DECODER_END;
         return LV_RESULT_INVALID;
     }
@@ -533,7 +534,7 @@ static lv_result_t decoder_open_file_alpha(lv_draw_buf_t * dest_buf,
 
     uint8_t * src_temp = lv_malloc(src_header->stride);
     if(!src_temp) {
-        LV_LOG_ERROR("malloc src_stride: %" LV_PRIu32 " failed", src_header->stride);
+        LV_LOG_ERROR("malloc src_stride: %" LV_PRIu32 " failed", (uint32_t)src_header->stride);
         LV_PROFILER_DECODER_END;
         return LV_RESULT_INVALID;
     }
@@ -567,7 +568,7 @@ static lv_result_t decoder_open_file_rgb(lv_draw_buf_t * dest_buf,
 
     void * src_temp = lv_malloc(src_header->stride);
     if(!src_temp) {
-        LV_LOG_ERROR("malloc src_stride: %" LV_PRIu32 " failed", src_header->stride);
+        LV_LOG_ERROR("malloc src_stride: %" LV_PRIu32 " failed", (uint32_t)src_header->stride);
         LV_PROFILER_DECODER_END;
         return LV_RESULT_INVALID;
     }
