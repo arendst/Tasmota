@@ -743,6 +743,24 @@ void MCP23xServiceInput(void) {
   uint32_t pin_offset = 0;
   uint32_t gpio;
   for (Mcp23x.chip = 0; Mcp23x.chip < Mcp23x.max_devices; Mcp23x.chip++) {
+#ifdef USE_I2C
+    if (MCP23X_I2C == Mcp23x.device[Mcp23x.chip].interface) {
+      bool valid;
+      if (8 == Mcp23x.device[Mcp23x.chip].pins) {
+        uint8_t data;
+        valid = I2cValidRead8(&data, Mcp23x.device[Mcp23x.chip].address, MCP23X08_GPIO, Mcp23x.device[Mcp23x.chip].bus);
+        gpio = data;
+      } else {
+        uint16_t data;
+        valid = I2cValidRead16LE(&data, Mcp23x.device[Mcp23x.chip].address, MCP23X17_GPIOA, Mcp23x.device[Mcp23x.chip].bus);
+        gpio = data;
+      }
+      if (!valid) {
+        pin_offset += Mcp23x.device[Mcp23x.chip].pins;
+        continue;                                     // Keep last valid input states
+      }
+    } else
+#endif
     if (8 == Mcp23x.device[Mcp23x.chip].pins) {
       gpio = MCP23xRead(MCP23X08_GPIO);                // Read MCP23x08 gpio
     } else {
