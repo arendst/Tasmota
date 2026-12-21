@@ -95,6 +95,7 @@
 #endif
 
 #define ETH_USES_SPI    0x80                    // Use the highest significant bit to mark SPI Ethernet
+#define ETH_TYPE_UNSUPPORTED  0xFF              // No PHY driver in this build
 
 // Settings->eth_clk_mode is shared:
 //   bits 0..1 = RMII clock mode (EthClockMode 0..3)
@@ -113,39 +114,39 @@ const uint8_t eth_type_xtable[] = {
 #if CONFIG_ETH_SPI_ETHERNET_DM9051
   ETH_PHY_DM9051  | ETH_USES_SPI, //  4 = 10 = DM9051
 #else
-  0,                    //  4 = 10 = DM9051
+  ETH_TYPE_UNSUPPORTED, //  4 = 10 = DM9051
 #endif
 
   ETH_PHY_KSZ8081,      //  5 = KSZ8081
   ETH_PHY_KSZ8041,      //  6 = KSZ8041
   ETH_PHY_JL1101,       //  7 = JL1101
 #else
-  0,                    //  0 = LAN8720
-  0,                    //  1 = TLK110/IP101
-  0,                    //  2 = RTL8201
-  0,                    //  3 = DP83848
+  ETH_TYPE_UNSUPPORTED, //  0 = LAN8720
+  ETH_TYPE_UNSUPPORTED, //  1 = TLK110/IP101
+  ETH_TYPE_UNSUPPORTED, //  2 = RTL8201
+  ETH_TYPE_UNSUPPORTED, //  3 = DP83848
   
 #if CONFIG_ETH_SPI_ETHERNET_DM9051
   ETH_PHY_DM9051  | ETH_USES_SPI, //  4 = 10 = DM9051
 #else
-  0,                    //  4 = 10 = DM9051
+  ETH_TYPE_UNSUPPORTED, //  4 = 10 = DM9051
 #endif
 
-  0,                    //  5 = KSZ8081
-  0,                    //  6 = KSZ8041
-  0,                    //  7 = JL1101
+  ETH_TYPE_UNSUPPORTED, //  5 = KSZ8081
+  ETH_TYPE_UNSUPPORTED, //  6 = KSZ8041
+  ETH_TYPE_UNSUPPORTED, //  7 = JL1101
 #endif // CONFIG_ETH_USE_ESP32_EMAC
 
 #if CONFIG_ETH_SPI_ETHERNET_W5500
   ETH_PHY_W5500   | ETH_USES_SPI,     //  8 = W5500
 #else
-  0,                    //  8 = W5500
+  ETH_TYPE_UNSUPPORTED, //  8 = W5500
 #endif
 
 #if CONFIG_ETH_SPI_ETHERNET_KSZ8851SNL
   ETH_PHY_KSZ8851 | ETH_USES_SPI,     //  9 = KSZ8851
 #else
-  0,                    //  9 = KSZ8851
+  ETH_TYPE_UNSUPPORTED, //  9 = KSZ8851
 #endif
 };
 char eth_hostname[sizeof(TasmotaGlobal.hostname)];
@@ -216,6 +217,14 @@ void EthernetEvent(arduino_event_t *event) {
     break;
 #endif // USE_IPV6
 
+    case ARDUINO_EVENT_ETH_LOST_IP:
+      if (!EthernetHasIP() && !TasmotaGlobal.global_state.eth_down) {
+        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ETH "Lost IP"));
+        TasmotaGlobal.rules_flag.eth_disconnected = 1;
+        TasmotaGlobal.global_state.eth_down = 1;
+      }
+      break;
+
     case ARDUINO_EVENT_ETH_DISCONNECTED:
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ETH "Disconnected"));
       TasmotaGlobal.rules_flag.eth_disconnected = 1;
@@ -247,14 +256,15 @@ void EthernetInit(void) {
 #if CONFIG_ETH_USE_ESP32_EMAC     // deprecated, please use standard module and template + configuration instead
   if (WT32_ETH01 == TasmotaGlobal.module_type) {
     Settings->eth_address = 1;                    // EthAddress
-    Settings->eth_type = ETH_PHY_LAN8720;         // EthType 0 = LAN8720
+    Settings->eth_type = 0;                       // EthType 0 = LAN8720 (Tasmota table index)
     Settings->eth_clk_mode = 0;                   // EthClockMode 0 = ETH_CLOCK_GPIO0_IN
   }
 #endif  // CONFIG_ETH_USE_ESP32_EMAC
 
-  int32_t eth_type = (Settings->eth_type < sizeof(eth_type_xtable)) ? eth_type_xtable[Settings->eth_type] : 0;    // make sure we don't overflow
-  bool eth_uses_spi = (eth_type & ETH_USES_SPI);
-  eth_type = eth_type & 0x7F;     // remove SPI flag
+  int32_t eth_type = (Settings->eth_type < sizeof(eth_type_xtable))
+                    ? eth_type_xtable[Settings->eth_type]
+                    : ETH_TYPE_UNSUPPORTED;       // make sure we don't overflow
+  bool eth_uses_spi = (eth_type & ETH_USES_SPI);  // ETH_TYPE_UNSUPPORTED has the SPI flag, so only ETH MDC is checked
 
   if (eth_uses_spi) {
     // Uses SPI Ethernet and needs at least SPI CS being ETH MDC
@@ -273,6 +283,13 @@ void EthernetInit(void) {
       return;
     }
   }
+
+  // Only report an unsupported EthType once Ethernet GPIOs are configured, to avoid log noise on boards without Ethernet
+  if (ETH_TYPE_UNSUPPORTED == eth_type) {
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ETH "Unsupported EthType %u"), Settings->eth_type);
+    return;
+  }
+  eth_type = eth_type & 0x7F;     // remove SPI flag
 
   eth_config_change = 0;
 
@@ -303,19 +320,23 @@ void EthernetInit(void) {
 #endif //CONFIG_IDF_TARGET_ESP32P4
 #endif  // CONFIG_ETH_USE_ESP32_EMAC
   } else {
-#if CONFIG_SOC_SPI_PERIPH_NUM > 2 
-    if ((1 == spi_bus) && (SPI_MOSI_MISO != TasmotaGlobal.spi_enabled2)) {
+#if CONFIG_SOC_SPI_PERIPH_NUM > 2
+    if (1 == spi_bus) {
+      if (SPI_MOSI_MISO != TasmotaGlobal.spi_enabled2) {
 #ifndef FIRMWARE_MINIMAL
-      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_ETH "No SPI bus2 GPIO defined"));
+        AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_ETH "No SPI bus2 GPIO defined"));
 #endif // FIRMWARE_MINIMAL
-      return;
+        return;
+      }
     } else
 #endif  // CONFIG_SOC_SPI_PERIPH_NUM > 2
-    if (SPI_MOSI_MISO != TasmotaGlobal.spi_enabled) {
+    {
+      if (SPI_MOSI_MISO != TasmotaGlobal.spi_enabled) {
 #ifndef FIRMWARE_MINIMAL
-      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_ETH "No SPI bus1 GPIO defined"));
+        AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(D_LOG_ETH "No SPI bus1 GPIO defined"));
 #endif // FIRMWARE_MINIMAL
-      return;
+        return;
+      }
     }
 
     SPIClass *eth_spi = nullptr;
