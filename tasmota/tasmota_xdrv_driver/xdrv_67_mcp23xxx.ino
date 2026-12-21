@@ -83,7 +83,7 @@
 #define MCP23XXX_ADDR_START      0x20     // 32
 #endif
 #ifndef MCP23XXX_ADDR_END
-#define MCP23XXX_ADDR_END        0x26     // 38
+#define MCP23XXX_ADDR_END        0x27     // 39 (not included)
 #endif
 
 #define MCP23XXX_MAX_DEVICES     6
@@ -645,12 +645,15 @@ void MCP23xModuleInit(void) {
           Mcp23x.device[Mcp23x.chip].pins = 8;
 //          MCP23xWrite(MCP23X08_IOCON, 0b00011000);  // Slew rate disabled, HAEN pins for addressing
           MCP23xWrite(MCP23X08_IOCON, Mcp23x.iocon.reg & 0x3E);
+          MCP23xWrite(MCP23X08_IPOL, 0x00);           // Disable input polarity inversion
           Mcp23x.device[Mcp23x.chip].olata = MCP23xRead(MCP23X08_OLAT);
         } else if (0x80 == buffer) { // MCP23S17
           AddLog(LOG_LEVEL_INFO, PSTR("SPI: MCP23S17 found at CS%d"), Mcp23x.chip +1);
           Mcp23x.device[Mcp23x.chip].pins = 16;
 //          MCP23xWrite(MCP23X17_IOCONA, 0b01011000);    // Enable INT mirror, Slew rate disabled, HAEN pins for addressing
           MCP23xWrite(MCP23X17_IOCONA, Mcp23x.iocon.reg);
+          MCP23xWrite(MCP23X17_IPOLA, 0x00);          // Disable input polarity inversion
+          MCP23xWrite(MCP23X17_IPOLB, 0x00);
           Mcp23x.device[Mcp23x.chip].olata = MCP23xRead(MCP23X17_OLATA);
           Mcp23x.device[Mcp23x.chip].olatb = MCP23xRead(MCP23X17_OLATB);
         }
@@ -659,7 +662,7 @@ void MCP23xModuleInit(void) {
 
       Mcp23x.max_pins += Mcp23x.device[Mcp23x.chip].pins;
       pins_needed -= Mcp23x.device[Mcp23x.chip].pins;
-      if (!pins_needed) { break; }
+      if (pins_needed <= 0) { break; }
     }
   } else {
 #endif  // USE_SPI
@@ -683,6 +686,7 @@ void MCP23xModuleInit(void) {
               Mcp23x.device[Mcp23x.chip].pins = 8;
 //              MCP23xWrite(MCP23X08_IOCON, 0b00011000);   // Slew rate disabled, HAEN pins for addressing
               MCP23xWrite(MCP23X08_IOCON, Mcp23x.iocon.reg & 0x3E);
+              MCP23xWrite(MCP23X08_IPOL, 0x00);       // Disable input polarity inversion
               Mcp23x.device[Mcp23x.chip].olata = MCP23xRead(MCP23X08_OLAT);
               Mcp23x.max_devices++;
             }
@@ -692,6 +696,8 @@ void MCP23xModuleInit(void) {
               MCP23xWrite(MCP23X08_IOCON, 0x00);           // Reset bank mode to 0 (MCP23X17_GPINTENB)
 //              MCP23xWrite(MCP23X17_IOCONA, 0b01011000);  // Enable INT mirror, Slew rate disabled, HAEN pins for addressing
               MCP23xWrite(MCP23X17_IOCONA, Mcp23x.iocon.reg);
+              MCP23xWrite(MCP23X17_IPOLA, 0x00);      // Disable input polarity inversion
+              MCP23xWrite(MCP23X17_IPOLB, 0x00);
               Mcp23x.device[Mcp23x.chip].olata = MCP23xRead(MCP23X17_OLATA);
               Mcp23x.device[Mcp23x.chip].olatb = MCP23xRead(MCP23X17_OLATB);
               Mcp23x.max_devices++;
@@ -700,14 +706,10 @@ void MCP23xModuleInit(void) {
             pins_needed -= Mcp23x.device[Mcp23x.chip].pins;
           }
         }
-        if (pins_needed) {
-          mcp23xxx_address++;
-        } else {
-          mcp23xxx_address = MCP23XXX_ADDR_END;
-          break;
-        }
+        if (pins_needed <= 0) { break; }
+        mcp23xxx_address++;
       }
-      if (!pins_needed) {
+      if (pins_needed <= 0) {
         break;
       }
     }
