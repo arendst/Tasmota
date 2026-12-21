@@ -18,6 +18,11 @@
 
 #if MQTT_VERSION == MQTT_VERSION_5_0
 
+// Default close after a CONNACK timeout, see PubSubClient.h
+void __attribute__((weak)) MqttClientAbort(Client *client) {
+    client->stop();
+}
+
 // The effective protocol level is selected per instance. MQTT5-capable clients start
 // at level 5 and may permanently select runtime level-4 fallback for that instance.
 #define MQTT_RUNTIME_PROTOCOL() \
@@ -1346,7 +1351,7 @@ boolean PubSubClient::connect(const char *id, const char *user, const char *pass
                 unsigned long t = millis();
                 if (t-lastInActivity >= ((int32_t) this->socketTimeout*1000UL)) {
                     _state = MQTT_CONNECTION_TIMEOUT;
-                    _client->stop();
+                    MqttClientAbort(_client);
                     return false;
                 }
             }

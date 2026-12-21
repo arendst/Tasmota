@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - Discovery relay function order (#25440)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain (#25442)
 - Hue crash in `HueNotImplemented()` (#25445)
+- ESP8266 MQTT late CONNECT after timeout taking over the newer session
 
 ### Removed
 

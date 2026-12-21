@@ -18,6 +18,11 @@
 
 #if MQTT_VERSION == MQTT_VERSION_3_1_1
 
+// Default close after a CONNACK timeout, see PubSubClient.h
+void __attribute__((weak)) MqttClientAbort(Client *client) {
+    client->stop();
+}
+
 PubSubClient::PubSubClient() {
     this->_state = MQTT_DISCONNECTED;
     this->_client = NULL;
@@ -308,7 +313,7 @@ boolean PubSubClient::connect(const char *id, const char *user, const char *pass
                 unsigned long t = millis();
                 if (t-lastInActivity >= ((int32_t) this->socketTimeout*1000UL)) {
                     _state = MQTT_CONNECTION_TIMEOUT;
-                    _client->stop();
+                    MqttClientAbort(_client);
                     return false;
                 }
             }
