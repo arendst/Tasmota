@@ -282,8 +282,8 @@ bool MCP23xValidRead(uint8_t reg, uint8_t *data) {
   if (MCP23X_I2C == Mcp23x.device[Mcp23x.chip].interface) {
     return I2cValidRead8(data, Mcp23x.device[Mcp23x.chip].address, reg, Mcp23x.device[Mcp23x.chip].bus);
   }
-  return false;
 #endif
+  return false;
 }
 
 void MCP23xWrite(uint8_t reg, uint8_t value) {
@@ -456,7 +456,7 @@ int MCP23xPin(uint32_t gpio, uint32_t index) {
     real_gpio += index;
     mask = 0xFFFF;
   }
-  for (uint32_t i = 0; i <= Mcp23x.max_pins; i++) {
+  for (uint32_t i = 0; i < Mcp23x.max_pins; i++) {
     if ((Mcp23x_gpio_pin[i] & mask) == real_gpio) {
       return i;                                        // Pin number configured for gpio
     }
@@ -470,7 +470,7 @@ bool MCP23xPinUsed(uint32_t gpio, uint32_t index) {
 }
 
 uint32_t MCP23xGetPin(uint32_t lpin) {
-  if (lpin <= Mcp23x.max_pins) {
+  if (lpin < Mcp23x.max_pins) {
     return Mcp23x_gpio_pin[lpin];
   } else {
     return GPIO_NONE;
@@ -718,8 +718,12 @@ void MCP23xModuleInit(void) {
 
   if (!Mcp23x.max_devices) { return; }
 
-  Mcp23x_gpio_pin = (uint16_t*)calloc(Mcp23x.max_pins, 2);
-  if (!Mcp23x_gpio_pin) { return; }
+  Mcp23x_gpio_pin = (uint16_t*)calloc(Mcp23x.max_pins, sizeof(uint16_t));
+  if (!Mcp23x_gpio_pin) {
+    Mcp23x.max_devices = 0;
+    Mcp23x.max_pins = 0;
+    return;
+  }
 
   if (!MCP23xLoadTemplate()) {
     AddLog(LOG_LEVEL_INFO, PSTR("MCP: No valid template found"));  // Too many GPIO's
