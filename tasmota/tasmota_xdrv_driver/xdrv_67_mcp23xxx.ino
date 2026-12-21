@@ -339,7 +339,7 @@ void MCP23xUpdate(uint8_t pin, bool pin_value, uint8_t reg_addr) {
 
 uint32_t MCP23xSetChip(uint8_t pin) {
   // Calculate chip based on number of pins per chip. 8 for MCP23x08, 16 for MCP23x17
-  // pin 0 - 63
+  // pin 0 - 95
   for (Mcp23x.chip = 0; Mcp23x.chip < Mcp23x.max_devices; Mcp23x.chip++) {
     if (Mcp23x.device[Mcp23x.chip].pins > pin) { break; }
     pin -= Mcp23x.device[Mcp23x.chip].pins;
@@ -348,7 +348,7 @@ uint32_t MCP23xSetChip(uint8_t pin) {
 }
 
 void MCP23xPinMode(uint8_t pin, uint8_t flags) {
-  // pin 0 - 63
+  // pin 0 - 95
   pin = MCP23xSetChip(pin);
   uint8_t iodir;
   uint8_t gppu;
@@ -377,7 +377,7 @@ void MCP23xPinMode(uint8_t pin, uint8_t flags) {
 }
 
 void MCP23xPinInterruptMode(uint8_t pin, uint8_t interrupt_mode) {
-  // pin 0 - 63
+  // pin 0 - 95
   pin = MCP23xSetChip(pin);
   uint8_t gpinten;
   uint8_t intcon;
@@ -413,7 +413,7 @@ void MCP23xPinInterruptMode(uint8_t pin, uint8_t interrupt_mode) {
 }
 
 void MCP23xSetPinModes(uint8_t pin, uint8_t flags) {
-  // pin 0 - 63
+  // pin 0 - 95
   MCP23xPinMode(pin, flags);
   if (Mcp23x.device[Mcp23x.chip].pin_int > -1) {       // Mcp23x.chip is updated by call to MCP23xPinMode
     MCP23xPinInterruptMode(pin, (Mcp23x.iocon.ODR) ? MCP23XXX_FALLING : MCP23XXX_CHANGE);
@@ -421,7 +421,7 @@ void MCP23xSetPinModes(uint8_t pin, uint8_t flags) {
 }
 
 bool MCP23xDigitalRead(uint8_t pin) {
-  // pin 0 - 63
+  // pin 0 - 95
   pin = MCP23xSetChip(pin);
   uint8_t bit = pin % 8;
   uint8_t reg_addr;
@@ -435,7 +435,7 @@ bool MCP23xDigitalRead(uint8_t pin) {
 }
 
 void MCP23xDigitalWrite(uint8_t pin, bool value) {
-  // pin 0 - 63
+  // pin 0 - 95
   pin = MCP23xSetChip(pin);
   uint8_t reg_addr = pin < 8 ? MCP23X17_OLATA : MCP23X17_OLATB;
 
@@ -810,8 +810,8 @@ void MCP23xPower(void) {
   DevicesPresentNonDisplayOrLight(relay_max);          // Skip display and/or light(s)
   for (uint32_t index = 0; index < relay_max; index++) {
     power_t state = rpower &1;
-    if (MCP23xPinUsed(GPIO_REL1, index)) {
-      uint32_t pin = MCP23xPin(GPIO_REL1, index) & 0x3F;   // Fix possible overflow over 63 gpios
+    int32_t pin = MCP23xPin(GPIO_REL1, index);
+    if ((pin >= 0) && (pin < Mcp23x.max_pins)) {
       MCP23xDigitalWrite(pin, bitRead(Mcp23x.relay_inverted, index) ? !state : state);
     }
     rpower >>= 1;                                      // Select next power
