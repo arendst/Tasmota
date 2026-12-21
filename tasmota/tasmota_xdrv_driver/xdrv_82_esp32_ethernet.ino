@@ -256,7 +256,7 @@ void EthernetInit(void) {
 #if CONFIG_ETH_USE_ESP32_EMAC     // deprecated, please use standard module and template + configuration instead
   if (WT32_ETH01 == TasmotaGlobal.module_type) {
     Settings->eth_address = 1;                    // EthAddress
-    Settings->eth_type = 0;                      // EthType 0 = LAN8720 (Tasmota table index)
+    Settings->eth_type = 0;                       // EthType 0 = LAN8720 (Tasmota table index)
     Settings->eth_clk_mode = 0;                   // EthClockMode 0 = ETH_CLOCK_GPIO0_IN
   }
 #endif  // CONFIG_ETH_USE_ESP32_EMAC
@@ -264,13 +264,7 @@ void EthernetInit(void) {
   int32_t eth_type = (Settings->eth_type < sizeof(eth_type_xtable))
                     ? eth_type_xtable[Settings->eth_type]
                     : ETH_TYPE_UNSUPPORTED;       // make sure we don't overflow
-  if (ETH_TYPE_UNSUPPORTED == eth_type) {
-    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ETH "Unsupported EthType %u"), (unsigned)Settings->eth_type);
-    return;
-  }
-
-  bool eth_uses_spi = (eth_type & ETH_USES_SPI);
-  eth_type = eth_type & 0x7F;     // remove SPI flag
+  bool eth_uses_spi = (eth_type & ETH_USES_SPI);  // ETH_TYPE_UNSUPPORTED has the SPI flag, so only ETH MDC is checked
 
   if (eth_uses_spi) {
     // Uses SPI Ethernet and needs at least SPI CS being ETH MDC
@@ -289,6 +283,13 @@ void EthernetInit(void) {
       return;
     }
   }
+
+  // Only report an unsupported EthType once Ethernet GPIOs are configured, to avoid log noise on boards without Ethernet
+  if (ETH_TYPE_UNSUPPORTED == eth_type) {
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_ETH "Unsupported EthType %u"), Settings->eth_type);
+    return;
+  }
+  eth_type = eth_type & 0x7F;     // remove SPI flag
 
   eth_config_change = 0;
 
