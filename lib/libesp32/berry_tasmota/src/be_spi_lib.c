@@ -6,7 +6,7 @@
 */
 #include "be_constobj.h"
 
-#if defined(USE_BERRY_SPI) && defined(USE_SPI)
+#ifdef USE_SPI
 extern int b_spi_init(bvm *vm);
 extern int b_spi_close(bvm *vm);
 extern int b_spi_transfer(bvm *vm);
@@ -25,4 +25,4 @@ module spi (scope: global) {
     device, class(be_class_spi_device)
 }
 @const_object_info_end */
-#endif
+#endif // USE_SPI
