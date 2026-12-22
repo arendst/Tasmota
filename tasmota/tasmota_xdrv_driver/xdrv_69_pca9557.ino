@@ -35,6 +35,7 @@
  *   A missing chip keeps its slot so pin numbering does not shift. Outputs get their safe state
  *   (relay off / Output_Hi / Output_lo) before the pin is switched to output; on a warm restart
  *   the current output latch is kept.
+ *   Buttons, switches and relays of a missing chip stay registered: relays have no effect and inputs read idle (high).
  * - Max support for 32  buttons (input) / 28 switches (input) / 32 relays (output)
  *
  * Supported template fields:
@@ -100,7 +101,6 @@
 #define PCA9557_LOG              "P38: "
 #define PCA9557_NAME             "PCA9538"
 #define PCA9557_NAME_LC          "pca9538"
-#define PCA9557_FIXED_SLOTS               // One slot per address, missing chips keep their pins
 #endif  // USE_PCA9538
 
 #ifdef USE_TCA9554
@@ -133,10 +133,11 @@ typedef struct {
   uint8_t r1;
   uint8_t address;
   uint8_t pins;                                        // 8 (PCA9557)
-  uint8_t r3;
-  uint8_t safe_r1;
-  uint8_t input_mask;
   bool present;
+#ifdef USE_PCA9538
+  uint8_t r3;                                          // Configuration register from template
+  uint8_t safe_r1;                                     // Safe output latch from template
+#endif
 } tPca9557Device;
 
 struct PCA9557 {
@@ -189,6 +190,7 @@ uint32_t PCA9557Read(uint8_t reg) {
   return value;
 }
 
+// PCA9557_MAX_DEVICES, not max_devices: the incremental probe accesses chip == max_devices
 bool PCA9557ValidRead(uint8_t reg, uint8_t *data) {
   if ((Pca9557.chip >= PCA9557_MAX_DEVICES) || !Pca9557.device[Pca9557.chip].present) { return false; }
   return I2cValidRead8(data, Pca9557.device[Pca9557.chip].address, reg);
@@ -224,7 +226,7 @@ void PCA9557Update(uint8_t pin, bool pin_value, uint8_t reg_addr) {
 /*********************************************************************************************/
 
 uint32_t PCA9557SetChip(uint8_t pin) {
-#ifdef PCA9557_FIXED_SLOTS
+#ifdef USE_PCA9538
   Pca9557.chip = pin / 8;
   return pin % 8;
 #else
@@ -339,13 +341,9 @@ void PCA9538TemplatePin(uint8_t pin, uint16_t gpio) {
   uint8_t mask = 1 << bit;
   tPca9557Device &device = Pca9557.device[chip];
 
-  if (((gpio >= AGPIO(GPIO_SWT1_NP)) && (gpio < (AGPIO(GPIO_SWT1_NP) + MAX_SWITCHES_SET))) ||
-      ((gpio >= AGPIO(GPIO_KEY1_NP)) && (gpio < (AGPIO(GPIO_KEY1_NP) + MAX_KEYS_SET))) ||
-      ((gpio >= AGPIO(GPIO_KEY1_INV_NP)) && (gpio < (AGPIO(GPIO_KEY1_INV_NP) + MAX_KEYS_SET)))) {
-    device.input_mask |= mask;
-  } else if (((gpio >= AGPIO(GPIO_REL1)) && (gpio < (AGPIO(GPIO_REL1) + MAX_RELAYS_SET))) ||
-             ((gpio >= AGPIO(GPIO_REL1_INV)) && (gpio < (AGPIO(GPIO_REL1_INV) + MAX_RELAYS_SET))) ||
-             (gpio == AGPIO(GPIO_OUTPUT_HI)) || (gpio == AGPIO(GPIO_OUTPUT_LO))) {
+  if (((gpio >= AGPIO(GPIO_REL1)) && (gpio < (AGPIO(GPIO_REL1) + MAX_RELAYS_SET))) ||
+      ((gpio >= AGPIO(GPIO_REL1_INV)) && (gpio < (AGPIO(GPIO_REL1_INV) + MAX_RELAYS_SET))) ||
+      (gpio == AGPIO(GPIO_OUTPUT_HI)) || (gpio == AGPIO(GPIO_OUTPUT_LO))) {
     device.r3 &= ~mask;
     if ((gpio >= AGPIO(GPIO_REL1_INV)) && (gpio < (AGPIO(GPIO_REL1_INV) + MAX_RELAYS_SET))) {
       device.safe_r1 |= mask;
@@ -424,7 +422,6 @@ bool PCA9557LoadTemplate(void) {
       Pca9557.device[chip].r1 = 0xFF;
       Pca9557.device[chip].safe_r1 = 0xFF;
       Pca9557.device[chip].r3 = 0xFF;
-      Pca9557.device[chip].input_mask = 0;
     }
 #endif
     for (pin; pin < Pca9557.max_pins; pin++) {          // Max number of detected chip pins
@@ -524,7 +521,7 @@ void PCA9557ModuleInit(void) {
     return;
   }
 
-#ifdef PCA9557_FIXED_SLOTS
+#ifdef USE_PCA9538
   uint32_t slots_needed = (pins_needed + 7) / 8;
   uint32_t slots_available = PCA9557_ADDR_END - PCA9557_ADDR_START;
   if (slots_needed > slots_available) {
@@ -626,13 +623,12 @@ void PCA9557ServiceInput(void) {
   // Pca9557.interrupt = false;
   // This works with no interrupt
   uint32_t pin_offset = 0;
-  uint32_t gpio;
   for (Pca9557.chip = 0; Pca9557.chip < Pca9557.max_devices; Pca9557.chip++) {
-    if (!Pca9557.device[Pca9557.chip].present) {
+    uint8_t gpio;
+    if (!PCA9557ValidRead(PCA9557_R0, &gpio)) {        // Absent chip or I2C error: keep last state
       pin_offset += Pca9557.device[Pca9557.chip].pins;
       continue;
     }
-    gpio = PCA9557Read(PCA9557_R0);             // Read PCA9557 gpio
 
 //    AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(PCA9557_LOG "Chip %d, State %02X"), Pca9557.chip, gpio);
 
