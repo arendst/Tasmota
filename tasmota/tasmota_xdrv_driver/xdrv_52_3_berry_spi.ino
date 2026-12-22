@@ -5,16 +5,29 @@
   SPDX-License-Identifier: GPL-3.0-only
 */
 
-#if defined(USE_BERRY) && defined(USE_BERRY_SPI) && defined(USE_SPI)
+#if defined(USE_BERRY) && defined(USE_SPI)
 
 #include <berry.h>
-#include <be_mapping.h>
 #include <SPI.h>
 #include <driver/gpio.h>
 #include <new>
 
-// No radio protocol or interrupt handler belongs here. In particular, CC1101
-// GDO0 can be configured as Counter1_n and observed with gpio.counter_read(0).
+/*********************************************************************************************\
+ * Berry `spi` module
+ *
+ * `import spi`
+ * `var dev = spi.device(cs:int [, hz:int, mode:int])`
+ * `var dev = spi.device({'cs':5, 'hz':1000000, 'ready_pin':19})`
+ * `dev.transfer(tx:bytes) -> bytes`
+ * `dev.close()`
+ *
+ * Uses the Arduino `SPI` object on the configured bus 1. Native drivers driving the same
+ * host through the ESP-IDF spi_master driver (uDisplay with DMA) are not serialized.
+ *
+ * No radio protocol or interrupt handler belongs here. In particular, CC1101
+ * GDO0 can be configured as Counter1_n and observed with gpio.counter_read(0).
+\*********************************************************************************************/
+
 struct BerrySpiDevice {
   BerrySpiDevice *next = nullptr;
   uint32_t hz = 1000000;
@@ -57,41 +70,64 @@ extern "C" {
     return device;
   }
 
-  // Map instance's internal map is at stack index 3 during init().
-  static int32_t BerrySpiOption(bvm *vm, const char *name, int32_t fallback, bool boolean) {
+  // Read an option from the internal map at stack index `map_idx`; int options also accept real.
+  static int32_t BerrySpiOption(bvm *vm, int map_idx, const char *name, int32_t fallback, bool boolean) {
     be_pushstring(vm, name);
-    be_getindex(vm, 3);
+    be_getindex(vm, map_idx);
     int32_t result = fallback;
     if (!be_isnil(vm, -1)) {
-      if (boolean ? !be_isbool(vm, -1) : !be_isint(vm, -1)) {
-        be_raisef(vm, "type_error", "spi option '%s' has invalid type", name);
+      if (boolean) {
+        if (!be_isbool(vm, -1)) { be_raisef(vm, "type_error", "spi option '%s' must be bool", name); }
+        result = be_tobool(vm, -1);
+      } else if (be_isint(vm, -1)) {
+        result = be_toint(vm, -1);
+      } else if (be_isreal(vm, -1)) {
+        result = (int32_t)be_toreal(vm, -1);
+      } else {
+        be_raisef(vm, "type_error", "spi option '%s' must be int", name);
       }
-      result = boolean ? be_tobool(vm, -1) : be_toint(vm, -1);
     }
     be_pop(vm, 2);
     return result;
   }
 
+  // Berry: `init(cs:int [, hz:int, mode:int])` or `init(options:map)`
   int b_spi_init(bvm *vm);
   int b_spi_init(bvm *vm) {
-    if (be_top(vm) != 2 || !be_isinstance(vm, 2) ||
-        strcmp(be_classname(vm, 2), "map") != 0) {
-      be_raise(vm, "type_error", "spi.device expects an options map");
-    }
+    int32_t argc = be_top(vm);
     // Calling init() manually must not orphan an existing claim.
     if (BerrySpiGet(vm)) {
       be_raise(vm, "value_error", "SPI device is already initialized");
     }
-    be_getmember(vm, 2, ".p");
-    if (!be_ismap(vm, 3)) { be_raise(vm, "type_error", "invalid options map"); }
-    const int32_t bus = BerrySpiOption(vm, "bus", 1, false);
-    const int32_t cs = BerrySpiOption(vm, "cs", -1, false);
-    const int32_t hz = BerrySpiOption(vm, "hz", 1000000, false);
-    const int32_t mode = BerrySpiOption(vm, "mode", 0, false);
-    const bool lsb_first = BerrySpiOption(vm, "lsb_first", false, true);
-    const int32_t ready_pin = BerrySpiOption(vm, "ready_pin", -1, false);
-    const int32_t ready_level = BerrySpiOption(vm, "ready_level", 0, false);
-    const int32_t timeout = BerrySpiOption(vm, "ready_timeout_us", 2000, false);
+    int32_t bus = 1;
+    int32_t cs = -1;
+    int32_t hz = 1000000;
+    int32_t mode = 0;
+    bool lsb_first = false;
+    int32_t ready_pin = -1;
+    int32_t ready_level = 0;
+    int32_t timeout = 2000;
+    if (argc == 2 && be_ismapinstance(vm, 2)) {
+      be_getmember(vm, 2, ".p");
+      const int32_t map_idx = be_absindex(vm, -1);
+      if (!be_ismap(vm, map_idx)) { be_raise(vm, "type_error", "invalid options map"); }
+      bus = BerrySpiOption(vm, map_idx, "bus", bus, false);
+      cs = BerrySpiOption(vm, map_idx, "cs", cs, false);
+      hz = BerrySpiOption(vm, map_idx, "hz", hz, false);
+      mode = BerrySpiOption(vm, map_idx, "mode", mode, false);
+      lsb_first = BerrySpiOption(vm, map_idx, "lsb_first", lsb_first, true);
+      ready_pin = BerrySpiOption(vm, map_idx, "ready_pin", ready_pin, false);
+      ready_level = BerrySpiOption(vm, map_idx, "ready_level", ready_level, false);
+      timeout = BerrySpiOption(vm, map_idx, "ready_timeout_us", timeout, false);
+      be_pop(vm, 1);
+    } else if (argc >= 2 && argc <= 4 && be_isint(vm, 2) &&
+               (argc < 3 || be_isint(vm, 3)) && (argc < 4 || be_isint(vm, 4))) {
+      cs = be_toint(vm, 2);
+      if (argc >= 3) { hz = be_toint(vm, 3); }
+      if (argc >= 4) { mode = be_toint(vm, 4); }
+    } else {
+      be_raise(vm, "type_error", "spi.device expects (cs [, hz, mode]) or an options map");
+    }
     if (bus != 1 || hz < 100000 || hz > 40000000 || mode < 0 || mode > 3 ||
         ready_level < 0 || ready_level > 1 || timeout < 1 || timeout > 10000) {
       be_raise(vm, "value_error", "invalid SPI bus, frequency, mode or ready timeout/level");
@@ -126,8 +162,10 @@ extern "C" {
     BerrySpiDevice *device = new (std::nothrow) BerrySpiDevice;
     if (!device) { be_raise(vm, "memory_error", "cannot allocate SPI device"); }
     // A managed common object runs its destructor on GC and VM deletion too.
+    // If be_newcomobj() itself runs out of memory, the few bytes of `device` are lost.
     be_newcomobj(vm, device, BerrySpiDestroy);
     be_setmember(vm, 1, ".p");
+    be_pop(vm, 1);
     device->cs = cs;
     device->hz = hz;
     device->mode = mode;
@@ -135,20 +173,21 @@ extern "C" {
     device->ready_pin = ready_pin;
     device->ready_level = ready_level;
     device->ready_timeout_us = timeout;
-    digitalWrite(cs, HIGH);
-    pinMode(cs, OUTPUT);
+    digitalWrite(cs, HIGH);   // already Output Hi; keep CS inactive
     device->open = true;
     device->next = berry_spi_devices;
     berry_spi_devices = device;
     be_return_nil(vm);
   }
 
+  // Berry: `close() -> nil`, idempotent
   int b_spi_close(bvm *vm);
   int b_spi_close(bvm *vm) {
     BerrySpiClose(BerrySpiGet(vm));
     be_return_nil(vm);
   }
 
+  // Berry: `transfer(tx:bytes) -> bytes` full-duplex, same length as tx
   int b_spi_transfer(bvm *vm);
   int b_spi_transfer(bvm *vm) {
     if (be_top(vm) != 2 || !be_isbytes(vm, 2)) {
@@ -156,15 +195,13 @@ extern "C" {
     }
     BerrySpiDevice *device = BerrySpiGet(vm);
     if (!device || !device->open) { be_raise(vm, "io_error", "SPI device is closed"); }
+    if (!SPI.bus()) { be_raise(vm, "io_error", "SPI bus is not initialized"); }
     size_t length = 0;
     const uint8_t *tx = static_cast<const uint8_t *>(be_tobytes(vm, 2, &length));
-    if (length > 256) { be_raise(vm, "value_error", "SPI transfer exceeds 256 bytes"); }
-    if (!length) {
-      be_pushbytes(vm, nullptr, 0);
-      be_return(vm);
-    }
-    if (!SPI.bus()) { be_raise(vm, "io_error", "SPI bus is not initialized"); }
-    uint8_t rx[256];
+    // Allocate the result before the transaction: no Berry allocation, exception or
+    // callback may happen while CS is asserted. Berry buffers do not move, so `tx` stays valid.
+    uint8_t *rx = static_cast<uint8_t *>(be_pushbytes(vm, nullptr, length));
+    if (!length) { be_return(vm); }
     bool ready = true;
     SPI.beginTransaction(SPISettings(device->hz, device->lsb_first ? LSBFIRST : MSBFIRST, device->mode));
     digitalWrite(device->cs, LOW);
@@ -180,11 +217,9 @@ extern "C" {
     if (ready) { SPI.transferBytes(tx, rx, length); }
     digitalWrite(device->cs, HIGH);
     SPI.endTransaction();
-    // No Berry allocation, exception or callback while the transaction is open.
     if (!ready) { be_raise(vm, "timeout_error", "SPI device ready timeout"); }
-    be_pushbytes(vm, rx, length);
     be_return(vm);
   }
 }
 
-#endif  // USE_BERRY && USE_BERRY_SPI && USE_SPI
+#endif  // USE_BERRY && USE_SPI
