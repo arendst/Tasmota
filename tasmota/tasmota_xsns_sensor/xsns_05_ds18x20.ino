@@ -51,6 +51,10 @@
 #define DS18X20_MAX_SENSORS  8
 #endif
 
+#if (DS18X20_MAX_SENSORS < 1) || (DS18X20_MAX_SENSORS > 255)
+#error DS18X20_MAX_SENSORS must be in the range 1..255
+#endif
+
 #define DS18X20_ALIAS_LEN    17
 
 //#define DS18X20_DEBUG
@@ -68,8 +72,9 @@ struct {
   uint8_t index;
   uint8_t valid;
   int8_t pins_id;
+  bool eeprom_pending;
 #ifdef DS18x20_USE_ID_ALIAS
-  char *alias = (char*)calloc(DS18X20_ALIAS_LEN, 1);
+  char alias[DS18X20_ALIAS_LEN];
 #endif  // DS18x20_USE_ID_ALIAS
 } ds18x20_sensor[DS18X20_MAX_SENSORS];
 
@@ -81,8 +86,9 @@ struct {
 
 struct {
 #ifdef W1_PARASITE_POWER
-  uint32_t w1_power_until = 0;
+  uint32_t conversion_start = 0;
   uint8_t current_sensor = 0;
+  bool conversion_pending = false;
 #endif
   char name[17];
   uint8_t sensors;
@@ -324,18 +330,20 @@ void Ds18x20Init(void) {
   DS18X20Data.gpios = 0;
   for (uint32_t pins = 0; pins < MAX_DSB; pins++) {
     if (PinUsed(GPIO_DSB, pins)) {
-      ds18x20_gpios[pins].pin = Pin(GPIO_DSB, pins);
-
-      if (PinUsed(GPIO_DSB_OUT, pins)) {
-        ds18x20_gpios[pins].dual_mode = true;
-        ds18x20_gpios[pins].pin_out = Pin(GPIO_DSB_OUT, pins);
-      }
-      DS18X20Data.gpios++;
+      // Store configured buses contiguously, but keep the GPIO_DSB_OUT pairing.
+      uint32_t bus = DS18X20Data.gpios++;
+      ds18x20_gpios[bus].pin = Pin(GPIO_DSB, pins);
+      ds18x20_gpios[bus].dual_mode = PinUsed(GPIO_DSB_OUT, pins);
+      ds18x20_gpios[bus].pin_out = ds18x20_gpios[bus].dual_mode ? Pin(GPIO_DSB_OUT, pins) : 0;
     }
   }
 
   uint64_t ids[DS18X20_MAX_SENSORS];
   DS18X20Data.sensors = 0;
+#ifdef W1_PARASITE_POWER
+  DS18X20Data.current_sensor = 0;
+  DS18X20Data.conversion_pending = false;
+#endif
   DS18X20Data.input_mode = Settings->flag3.ds18x20_internal_pullup ? INPUT_PULLUP : INPUT;  // SetOption74 - Enable internal pullup for single DS18x20 sensor
 
   for (uint32_t pins = 0; pins < DS18X20Data.gpios; pins++) {
@@ -386,7 +394,7 @@ void Ds18x20Init(void) {
           ids[DS18X20Data.sensors] = ids[DS18X20Data.sensors] << 8 | ds18x20_sensor[DS18X20Data.sensors].address[j];
         }
 #ifdef DS18x20_USE_ID_ALIAS
-        ds18x20_sensor[DS18X20Data.sensors].alias[0] = '0';
+        ds18x20_sensor[DS18X20Data.sensors].alias[0] = '\0';
 #endif
         ds18x20_sensor[DS18X20Data.sensors].chip_id = chip_id;
         ds18x20_sensor[DS18X20Data.sensors].pins_id = pins;
@@ -411,23 +419,32 @@ void Ds18x20Init(void) {
   AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_DSB D_SENSORS_FOUND " %d"), DS18X20Data.sensors);
 }
 
-void Ds18x20Convert(void) {
-  for (uint8_t i = 0; i < DS18X20Data.gpios; i++) {
-    DS18X20Data.pin = ds18x20_gpios[i].pin;
-    DS18X20Data.dual_mode = ds18x20_gpios[i].dual_mode;
-    DS18X20Data.pin_out = ds18x20_gpios[i].pin_out;
-    OneWireReset();
+void Ds18x20SetBus(uint8_t bus) {
+  DS18X20Data.pin = ds18x20_gpios[bus].pin;
+  DS18X20Data.dual_mode = ds18x20_gpios[bus].dual_mode;
+  DS18X20Data.pin_out = ds18x20_gpios[bus].pin_out;
+}
+
+bool Ds18x20Convert(void) {
 #ifdef W1_PARASITE_POWER
-    // With parasite power address one sensor at a time
-    if (++DS18X20Data.current_sensor >= DS18X20Data.sensors)
-      DS18X20Data.current_sensor = 0;
-    OneWireSelect(ds18x20_sensor[DS18X20Data.current_sensor].address);
+  // Power only one selected sensor at a time, on its own bus.
+  uint8_t index = ds18x20_sensor[DS18X20Data.current_sensor].index;
+  Ds18x20SetBus(ds18x20_sensor[index].pins_id);
+  if (!OneWireReset()) { return false; }
+  OneWireSelect(ds18x20_sensor[index].address);
+  OneWireWrite(W1_CONVERT_TEMP);
+  return true;
 #else
-    OneWireWrite(W1_SKIP_ROM);           // Address all Sensors on Bus
-#endif
-    OneWireWrite(W1_CONVERT_TEMP);       // start conversion, no parasite power on at the end
-//    delay(750);                          // 750ms should be enough for 12bit conv
+  bool started = false;
+  for (uint8_t i = 0; i < DS18X20Data.gpios; i++) {
+    Ds18x20SetBus(i);
+    if (!OneWireReset()) { continue; }
+    OneWireWrite(W1_SKIP_ROM);           // Address all sensors on this bus
+    OneWireWrite(W1_CONVERT_TEMP);
+    started = true;
   }
+  return started;
+#endif
 }
 
 bool Ds18x20Read(uint8_t sensor) {
@@ -436,12 +453,10 @@ bool Ds18x20Read(uint8_t sensor) {
   int8_t sign = 1;
 
   uint8_t index = ds18x20_sensor[sensor].index;
-  DS18X20Data.pin = ds18x20_gpios[ds18x20_sensor[index].pins_id].pin;
-  DS18X20Data.pin_out = ds18x20_gpios[ds18x20_sensor[index].pins_id].pin_out;
-  DS18X20Data.dual_mode = ds18x20_gpios[ds18x20_sensor[index].pins_id].dual_mode;
+  Ds18x20SetBus(ds18x20_sensor[index].pins_id);
   if (ds18x20_sensor[index].valid) { ds18x20_sensor[index].valid--; }
   for (uint32_t retry = 0; retry < 3; retry++) {
-    OneWireReset();
+    if (!OneWireReset()) { continue; }
     OneWireSelect(ds18x20_sensor[index].address);
     OneWireWrite(W1_READ_SCRATCHPAD);
     for (uint32_t i = 0; i < 9; i++) {
@@ -450,7 +465,10 @@ bool Ds18x20Read(uint8_t sensor) {
 #ifdef DS18X20_DEBUG
     AddLog(LOG_LEVEL_DEBUG, PSTR("DSB: OneWireRead ChipId 0x%02X, %9_H"), ds18x20_sensor[index].chip_id, data);
 #endif  // DS18X20_DEBUG
-    if (OneWireCrc8(data, 8)) {
+    // A bus held low can return an all-zero scratchpad with a valid CRC.
+    uint8_t nonzero = 0;
+    for (uint32_t i = 0; i < sizeof(data); i++) { nonzero |= data[i]; }
+    if (nonzero && OneWireCrc8(data, 8)) {
       switch(ds18x20_sensor[index].chip_id) {
         case DS18S20_CHIPID: {
           int16_t tempS = (((data[1] << 8) | (data[0] & 0xFE)) << 3) | ((0x10 - data[6]) & 0x0F);
@@ -460,19 +478,27 @@ bool Ds18x20Read(uint8_t sensor) {
         case DS1822_CHIPID:
         case DS18B20_CHIPID: {
           // 71 01 4B 46 7F FF 0F 10 56
-          if (data[4] != 0x7F) {
-            data[4] = 0x7F;                 // Set resolution to 12-bit
-            OneWireReset();
+          bool copy_ready = (data[4] == 0x7F);
+          if (!copy_ready && OneWireReset()) {
             OneWireSelect(ds18x20_sensor[index].address);
             OneWireWrite(W1_WRITE_SCRATCHPAD);
             OneWireWrite(data[2]);          // Th Register
             OneWireWrite(data[3]);          // Tl Register
-            OneWireWrite(data[4]);          // Configuration Register
-            OneWireSelect(ds18x20_sensor[index].address);
-            OneWireWrite(W1_WRITE_EEPROM);  // Save scratchpad to EEPROM
-#ifdef W1_PARASITE_POWER
-            DS18X20Data.w1_power_until = millis() + 10; // 10ms specified duration for EEPROM write
-#endif
+            OneWireWrite(0x7F);             // Set resolution to 12-bit
+            ds18x20_sensor[index].eeprom_pending = true;
+            copy_ready = true;
+          }
+          if (copy_ready && ds18x20_sensor[index].eeprom_pending) {
+            // Copy Scratchpad is a new transaction and requires Reset + Match ROM.
+            if (OneWireReset()) {
+              OneWireSelect(ds18x20_sensor[index].address);
+              OneWireWrite(W1_WRITE_EEPROM);
+              delay(10);                    // Allow EEPROM copy / strong pullup to finish
+              ds18x20_sensor[index].eeprom_pending = false;
+            } else {
+              // Keep the pending flag and retry on the next successful measurement.
+              AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_DSB "EEPROM copy: no presence"));
+            }
           }
           uint16_t temp12 = (data[1] << 8) + data[0];
           if (temp12 > 2047) {
@@ -489,10 +515,17 @@ bool Ds18x20Read(uint8_t sensor) {
           break;
         }
         case MAX31850_CHIPID: {
+          if ((data[0] & 0x01) || (data[2] & 0x07)) {
+            ds18x20_sensor[index].valid = 0;
+            AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_DSB "MAX31850 thermocouple fault: 0x%02X"), data[2] & 0x07);
+            continue;
+          }
           int16_t temp14 = (data[1] << 8) + (data[0] & 0xFC);
           temperature = ConvertTemp(temp14 * 0.0625f);  // Divide by 16
           break;
         }
+        default:
+          continue;
       }
       ds18x20_sensor[index].temperature = temperature;
       if (Settings->flag5.ds18x20_mean) {
@@ -505,7 +538,7 @@ bool Ds18x20Read(uint8_t sensor) {
       return true;
     }
   }
-  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_DSB D_SENSOR_CRC_ERROR));
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_DSB "No presence or invalid scratchpad"));
   return false;
 }
 
@@ -527,7 +560,8 @@ void Ds18x20Name(uint8_t sensor) {
     sprintf(address+2*j, "%02X", ds18x20_sensor[sensor_index].address[3-j]);  // Only last 3 bytes
   }
   // DS18B20-8EC44C
-  snprintf_P(DS18X20Data.name, sizeof(DS18X20Data.name), PSTR("%s%c%s"), DS18X20Data.name, IndexSeparator(), address);
+  size_t len = strlen(DS18X20Data.name);
+  snprintf_P(DS18X20Data.name + len, sizeof(DS18X20Data.name) - len, PSTR("%c%s"), IndexSeparator(), address);
   return;
 #elif defined(DS18x20_USE_ID_ALIAS)
   if (ds18x20_sensor[sensor_index].alias[0] && (ds18x20_sensor[sensor_index].alias[0] != '0')) {
@@ -544,43 +578,59 @@ void Ds18x20Name(uint8_t sensor) {
 
   if (DS18X20Data.sensors > 1) {
     // DS18B20-1
-    snprintf_P(DS18X20Data.name, sizeof(DS18X20Data.name), PSTR("%s%c%d"), DS18X20Data.name, IndexSeparator(), sensor + 1);
+    size_t len = strlen(DS18X20Data.name);
+    snprintf_P(DS18X20Data.name + len, sizeof(DS18X20Data.name) - len, PSTR("%c%d"), IndexSeparator(), sensor + 1);
   }
 }
 
 /********************************************************************************************/
 
+// Returns true if the sensor table has been rebuilt.
+bool Ds18x20Missed(uint8_t sensor) {
+  Ds18x20Name(sensor);
+  AddLogMissed(DS18X20Data.name, ds18x20_sensor[ds18x20_sensor[sensor].index].valid);
+#ifdef USE_DS18x20_RECONFIGURE
+  if (!ds18x20_sensor[ds18x20_sensor[sensor].index].valid) {
+    memset(&ds18x20_sensor, 0, sizeof(ds18x20_sensor));
+    Ds18x20Init();
+    return true;
+  }
+#endif  // USE_DS18x20_RECONFIGURE
+  return false;
+}
+
 void Ds18x20EverySecond(void) {
   if (!DS18X20Data.sensors) { return; }
 
 #ifdef W1_PARASITE_POWER
-  // skip access if there is still an eeprom write ongoing
-  unsigned long now = millis();
-  if (now < DS18X20Data.w1_power_until) { return; }
-#endif
-  if (TasmotaGlobal.uptime & 1
-#ifdef W1_PARASITE_POWER
-      // if more than 1 sensor and only parasite power: convert every cycle
-      || DS18X20Data.sensors >= 2
-#endif
-  ) {
-    // 2mS
+  uint8_t sensor = DS18X20Data.current_sensor;
+  if (!DS18X20Data.conversion_pending) {
+    if (Ds18x20Convert()) {
+      DS18X20Data.conversion_start = millis();
+      DS18X20Data.conversion_pending = true;
+      return;
+    }
+    // No conversion was started. Do not read an old scratchpad as a new value.
+    uint8_t index = ds18x20_sensor[sensor].index;
+    if (ds18x20_sensor[index].valid) { ds18x20_sensor[index].valid--; }
+    if (Ds18x20Missed(sensor)) { return; }
+  } else {
+    // The line must remain powered for the complete 12-bit conversion.
+    // Unsigned elapsed time also handles millis() rollover.
+    if ((uint32_t)(millis() - DS18X20Data.conversion_start) < 750) { return; }
+    DS18X20Data.conversion_pending = false;
+    if (!Ds18x20Read(sensor) && Ds18x20Missed(sensor)) { return; }
+  }
+  DS18X20Data.current_sensor = (sensor + 1) % DS18X20Data.sensors;
+#else
+  if (TasmotaGlobal.uptime & 1) {
     Ds18x20Convert();          // Start conversion, takes up to one second
   } else {
     for (uint32_t i = 0; i < DS18X20Data.sensors; i++) {
-      // 12mS per device
-      if (!Ds18x20Read(i)) {   // Read temperature
-        Ds18x20Name(i);
-        AddLogMissed(DS18X20Data.name, ds18x20_sensor[ds18x20_sensor[i].index].valid);
-#ifdef USE_DS18x20_RECONFIGURE
-        if (!ds18x20_sensor[ds18x20_sensor[i].index].valid) {
-          memset(&ds18x20_sensor, 0, sizeof(ds18x20_sensor));
-          Ds18x20Init();       // Re-configure
-        }
-#endif  // USE_DS18x20_RECONFIGURE
-      }
+      if (!Ds18x20Read(i) && Ds18x20Missed(i)) { break; }
     }
   }
+#endif
 }
 
 void Ds18x20Show(bool json) {
@@ -632,8 +682,8 @@ void (* const DSCommand[])(void) PROGMEM = {
 void CmndDSAlias(void) {
   // Ds18Alias 430516707FA6FF28,SensorName - Use SensorName instead of DS18B20
   // Ds18Alias 430516707FA6FF28,0          - Disable alias (default)
-  char Argument1[XdrvMailbox.data_len];
-  char Argument2[XdrvMailbox.data_len];
+  char Argument1[XdrvMailbox.data_len + 1];
+  char Argument2[XdrvMailbox.data_len + 1];
   char address[17];
 
   if (ArgC()==2) {
@@ -660,7 +710,7 @@ void CmndDSAlias(void) {
       sprintf(address+2*j, "%02X", ds18x20_sensor[ds18x20_sensor[i].index].address[7-j]);  // Skip sensor type and crc
     }
     ResponseAppend_P(PSTR("\"%s\":{\"" D_JSON_ID "\":\"%s\"}"),DS18X20Data.name, address);
-    if (i < DS18X20Data.sensors-1) { ResponseAppend_P(PSTR(",")); }
+    if (i + 1 < DS18X20Data.sensors) { ResponseAppend_P(PSTR(",")); }
   }
   ResponseAppend_P(PSTR("}"));
 }
