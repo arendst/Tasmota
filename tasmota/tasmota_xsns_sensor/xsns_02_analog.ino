@@ -1067,7 +1067,7 @@ void CmndAdcParam(void) {
     if (XdrvMailbox.data_len) {
       AdcGetSettings(channel);
       if (ArgC() > 2) {  // Process parameter entry
-        char argument[XdrvMailbox.data_len];
+        char argument[XdrvMailbox.data_len +1];
         Adc[channel].param[0] = strtol(ArgV(argument, 2), nullptr, 10);             // param1 = int
         Adc[channel].param[1] = strtol(ArgV(argument, 3), nullptr, 10);             // param2 = int
         if ((GPIO_ADC_INPUT == adc_type) ||

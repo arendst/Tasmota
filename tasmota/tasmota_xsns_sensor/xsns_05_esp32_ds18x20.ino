@@ -360,7 +360,7 @@ void (* const DSCommand[])(void) PROGMEM = {
   &CmndDSAlias, &CmndDSRescan ,&CmndDSRetryRead };
 
 void CmndDSRetryRead(void) {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
 
   if (ArgC() == 1) {
     DS18X20Data.retryRead = atoi(ArgV(argument, 1));
@@ -369,7 +369,7 @@ void CmndDSRetryRead(void) {
 } 
 
 void CmndDSRescan(void) {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   uint8_t retries = 1;
   uint8_t sensorsToFind = 1;
   if ((ArgC() > 0) && (ArgC() < 3)) {
@@ -403,8 +403,8 @@ void CmndDSRescan(void) {
 void CmndDSAlias(void) {
   // Ds18Alias 430516707FA6FF28,SensorName - Use SensorName instead of DS18B20
   // Ds18Alias 430516707FA6FF28,0          - Disable alias (default)
-  char Argument1[XdrvMailbox.data_len];
-  char Argument2[XdrvMailbox.data_len];
+  char Argument1[XdrvMailbox.data_len +1];
+  char Argument2[XdrvMailbox.data_len +1];
   char address[17];
 
   if (ArgC() == 2) {

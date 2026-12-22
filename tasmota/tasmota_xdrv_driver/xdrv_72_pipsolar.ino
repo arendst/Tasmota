@@ -395,7 +395,7 @@ void CmndPipSolarCUSTOM(void) {
 
 void CmndPipSolarPollValues(void) {
   //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("PIPSOLAR: command PollValues"));
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
 
   if (ArgC()==1) {
     PIPSOLAR.pollValues = atoi(ArgV(argument, 1)) == 0 ? false : true;

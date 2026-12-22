@@ -270,7 +270,7 @@ bool Ina219Read(void)
 
 bool Ina219CommandSensor(void)
 {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
 
   if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= 255)) {
     Settings->ina219_mode = XdrvMailbox.payload;

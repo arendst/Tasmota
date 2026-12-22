@@ -1465,7 +1465,7 @@ void CmndKnxGa(void)
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= MAX_KNX_GA)) {
     if (XdrvMailbox.data_len) {
       if (ArgC() > 1) {  // Process parameter entry
-        char argument[XdrvMailbox.data_len];
+        char argument[XdrvMailbox.data_len +1];
 
         int ga_option = atoi(ArgV(argument, 1));
         int ga_area = atoi(ArgV(argument, 2));
@@ -1514,7 +1514,7 @@ void CmndKnxCb(void)
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= MAX_KNX_CB)) {
     if (XdrvMailbox.data_len) {
       if (ArgC() > 1) {  // Process parameter entry
-        char argument[XdrvMailbox.data_len];
+        char argument[XdrvMailbox.data_len +1];
 
         int cb_option = atoi(ArgV(argument, 1));
         int cb_area = atoi(ArgV(argument, 2));

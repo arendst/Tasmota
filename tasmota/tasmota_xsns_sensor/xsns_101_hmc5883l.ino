@@ -185,8 +185,8 @@ void HMC5883L_Show(uint8_t json) {
 // Process configuration commands
 bool HMC5883L_Command() {
   bool commandKnown = false;
-  char cmd[XdrvMailbox.data_len];
-  char ss2[XdrvMailbox.data_len];
+  char cmd[XdrvMailbox.data_len +1];
+  char ss2[XdrvMailbox.data_len +1];
 
   ArgV(cmd, 1);
   int8_t value = atoi(ArgV(ss2, 2));

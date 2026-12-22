@@ -2360,7 +2360,7 @@ void CmndScale(void)
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= MAX_RULE_VARS)) {
     if (XdrvMailbox.data_len > 0) {
       if (ArgC() == 5) {  // Process parameter entry
-        char argument[XdrvMailbox.data_len];
+        char argument[XdrvMailbox.data_len +1];
 
         float valueIN = CharToFloat(ArgV(argument, 1));
         float fromLow = CharToFloat(ArgV(argument, 2));

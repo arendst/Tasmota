@@ -541,8 +541,8 @@ static int8_t Bme680SensorByOrdinal(uint8_t ordinal) {
 }
 
 void Bme680IaqCommand(void) {
-  char arg1[XdrvMailbox.data_len];
-  char arg2[XdrvMailbox.data_len];
+  char arg1[XdrvMailbox.data_len +1];
+  char arg2[XdrvMailbox.data_len +1];
   char str[FLOATSZ];
 
   uint32_t argc = ArgC();

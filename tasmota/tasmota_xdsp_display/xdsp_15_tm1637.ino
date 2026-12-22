@@ -328,7 +328,7 @@ void TM1637SetDigitOrder(void) {
 \*********************************************************************************************/
 bool CmndTM1637Number(bool clear)
 {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   uint8_t length = 0;
   bool leadingzeros = false;
   uint8_t position = 0;
@@ -418,7 +418,7 @@ bool CmndTM1637Number(bool clear)
 \*********************************************************************************************/
 bool CmndTM1637Float(bool clear)
 {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   uint8_t length = 0;
   uint8_t precision = Settings->display_width;
   uint8_t position = 0;
@@ -567,8 +567,8 @@ void TM1637ClearDisplay(void)
 \*********************************************************************************************/
 bool CmndTM1637ScrollText(void)
 {
-  char argument[XdrvMailbox.data_len];
-  char sString[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
+  char sString[XdrvMailbox.data_len +1];
   uint8_t maxLoopCount = 0;
 
   switch (ArgC())
@@ -746,7 +746,7 @@ bool CmndTM1637Level(void)
 \*********************************************************************************************/
 bool CmndTM1637Raw(void)
 {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
 
   uint8_t DATA[6] = {0, 0, 0, 0, 0, 0};
   uint32_t position = 0;
@@ -822,8 +822,8 @@ bool CmndTM1637Raw(void)
 \*********************************************************************************************/
 bool CmndTM1637Text(bool clear)
 {
-  char argument[XdrvMailbox.data_len];
-  char sString[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
+  char sString[XdrvMailbox.data_len +1];
   uint8_t length = 0;
   uint8_t position = 0;
 

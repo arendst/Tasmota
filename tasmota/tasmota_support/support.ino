@@ -361,7 +361,7 @@ uint32_t ArgVul(uint32_t *args, uint32_t count) {
   if (argc > count) { argc = count; }
   count = argc;
   if (argc) {
-    char argument[XdrvMailbox.data_len];
+    char argument[XdrvMailbox.data_len +1];
     for (uint32_t i = 0; i < argc; i++) {
       if (strlen(ArgV(argument, i +1))) {
         args[i] = strtoul(argument, nullptr, 0);

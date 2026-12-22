@@ -1491,7 +1491,7 @@ void CmndZbenroll(void) {
   if (zigbee.init_phase) { ResponseCmndChar_P(PSTR(D_ZIGBEE_NOT_STARTED)); return; }
 
   if ((XdrvMailbox.data_len) && (ArgC() > 1)) {  // Process parameter entry
-    char argument[XdrvMailbox.data_len];
+    char argument[XdrvMailbox.data_len +1];
     Z_Device & device = zigbee_devices.parseDeviceFromName(ArgV(argument, 1), nullptr, nullptr, XdrvMailbox.payload);
     int enrollEndpoint = atoi(ArgV(argument, 2));
 
@@ -1507,7 +1507,7 @@ void CmndZbCIE(void) {
   if (zigbee.init_phase) { ResponseCmndChar_P(PSTR(D_ZIGBEE_NOT_STARTED)); return; }
 
   if ((XdrvMailbox.data_len) && (ArgC() > 1)) {  // Process parameter entry
-    char argument[XdrvMailbox.data_len];
+    char argument[XdrvMailbox.data_len +1];
     Z_Device & device = zigbee_devices.parseDeviceFromName(ArgV(argument, 1), nullptr, nullptr, XdrvMailbox.payload);
     int enrollEndpoint = atoi(ArgV(argument, 2));
 
@@ -1523,7 +1523,7 @@ void CmndZbEmulation(void) {
   if (zigbee.init_phase) { ResponseCmndChar_P(PSTR(D_ZIGBEE_NOT_STARTED)); return; }
 
   if ((XdrvMailbox.data_len) && (ArgC() > 1)) {  // Process parameter entry
-    char argument[XdrvMailbox.data_len];
+    char argument[XdrvMailbox.data_len +1];
     Z_Device & device = zigbee_devices.parseDeviceFromName(ArgV(argument, 1), nullptr, nullptr, XdrvMailbox.payload);
     char * arg_v = ArgV(argument, 2);
     int emulation = atoi(arg_v);

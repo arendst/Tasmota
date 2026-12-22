@@ -401,7 +401,7 @@ void TM1650DisplayRaw (char *text)  // Text shall match regex (([^.]?\.?){0,4}\0
 
 bool CmndTM1650Number(bool clear)
 {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   uint8_t length = 0;
   bool leadingzeros = false;
   uint8_t position = 0;
@@ -486,7 +486,7 @@ bool CmndTM1650Number(bool clear)
 
 bool CmndTM1650Float(bool clear)
 {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   uint8_t length = 0;
   uint8_t precision = Settings->display_width-1;
   uint8_t position = 0;
@@ -608,8 +608,8 @@ void TM1650ClearDisplay (void)
 \*********************************************************************************************/
 bool CmndTM1650ScrollText(void)
 {
-  char argument[XdrvMailbox.data_len];
-  char sString[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
+  char sString[XdrvMailbox.data_len +1];
   uint8_t maxLoopCount = 0;
 
   switch (ArgC())
@@ -769,7 +769,7 @@ bool CmndTM1650Level(void)
 \*********************************************************************************************/
 bool CmndTM1650Raw(void)
 {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
 
   char text[TM1650_DIGITS + 1];
   for (uint32_t i = 0; i < TM1650_DIGITS; i++)
@@ -828,8 +828,8 @@ bool CmndTM1650Raw(void)
 bool CmndTM1650Text(bool clear)
 {
   char text[XdrvMailbox.data_len];
-  char argument[XdrvMailbox.data_len];
-  char sString[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
+  char sString[XdrvMailbox.data_len +1];
   uint8_t length = 0;
   uint8_t position = 0;
   uint8_t dots = 0;
