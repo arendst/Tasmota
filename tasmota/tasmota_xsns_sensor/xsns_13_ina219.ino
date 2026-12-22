@@ -284,8 +284,8 @@ bool Ina219CommandSensor(void)
   }
   Response_P(INA219_SENSORCMND_START, XSNS_13, Settings->ina219_mode);
   for (int i = 0 ; i < Ina219Count ; i++ ) {
-    dtostrfd(Ina219GetShunt(i),5,argument);
-    ResponseAppend_P(PSTR("%s%c"), argument, ((i < (Ina219Count-1))?',':'\0'));
+    float shunt = Ina219GetShunt(i);
+    ResponseAppend_P(PSTR("%5_f%c"), &shunt, ((i < (Ina219Count-1))?',':'\0'));
   }
   ResponseAppend_P(INA219_SENSORCMND_END);
 
