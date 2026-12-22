@@ -267,7 +267,7 @@ void Ds18x20EverySecond(void) {
     for (uint32_t i = 0; i < DS18X20Data.sensors; i++) {
       // 12mS per device
       bool result = false;
-      uint8_t counter = 0;
+      uint16_t counter = 0;
       while (counter++ < DS18X20Data.retryRead+1) {
         if(Ds18x20Read(i, t)) {
           result =  true;
@@ -303,7 +303,7 @@ void Ds18x20Show(bool json) {
       t = ds18x20_sensor[i].temperature;
 #else
       bool result = false;
-      uint8_t counter = 0;
+      uint16_t counter = 0;
       while (counter++ < DS18X20Data.retryRead+1) {
         if(Ds18x20Read(i, t)) {
           result =  true;
