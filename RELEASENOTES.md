@@ -119,6 +119,9 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 
 ## Changelog v16.1.0.1
 ### Added
+- Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz [#25449](https://github.com/arendst/Tasmota/issues/25449)
+- LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks) [#25448](https://github.com/arendst/Tasmota/issues/25448)
+- LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` [#25447](https://github.com/arendst/Tasmota/issues/25447)
 
 ### Breaking Changed
 
@@ -127,10 +130,20 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - LVGL library from v9.6.0 to v9.6.1 [#25444](https://github.com/arendst/Tasmota/issues/25444)
 
 ### Fixed
+- Command `AdcGpio` storing wrong parameters on ESP8266 [#25460](https://github.com/arendst/Tasmota/issues/25460)
 - Command `Power0 2` is switching an interlocked relay on before the other is off [#25431](https://github.com/arendst/Tasmota/issues/25431)
+- Missing command arguments read as the last one given [#25462](https://github.com/arendst/Tasmota/issues/25462)
+- WiFi shutdown when network is already down [#25430](https://github.com/arendst/Tasmota/issues/25430)
 - Discovery relay function order [#25440](https://github.com/arendst/Tasmota/issues/25440)
+- MCP23xxx array bounds and memory safety [#25453](https://github.com/arendst/Tasmota/issues/25453)
+- MCP23xxx device detection and input polarity initialization [#25454](https://github.com/arendst/Tasmota/issues/25454)
+- MCP23xxx prevent false input states on I2C read failure [#25456](https://github.com/arendst/Tasmota/issues/25456)
+- MCP23xxx GPIO validation, register updates and SPI device detection [#25461](https://github.com/arendst/Tasmota/issues/25461)
 - Hue crash in `HueNotImplemented()` [#25445](https://github.com/arendst/Tasmota/issues/25445)
 - HRG15 stops reporting data some minutes after a restart [#25422](https://github.com/arendst/Tasmota/issues/25422)
+- LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink) [#25450](https://github.com/arendst/Tasmota/issues/25450)
+- LoRa RadioLib SX127x driver dropping LoRaWan downlinks (no payload CRC) when receiving with inverted IQ [#25448](https://github.com/arendst/Tasmota/issues/25448)
+- ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
 - Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index [#25410](https://github.com/arendst/Tasmota/issues/25410)
 
