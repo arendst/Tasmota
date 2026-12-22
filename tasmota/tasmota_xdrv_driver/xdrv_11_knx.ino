@@ -386,12 +386,50 @@ uint8_t KNX_CB_Search( uint8_t param, uint8_t start = 0 )
 }
 
 
+// Reserve the upper six bits as a marker so zero-filled and erased settings default to off.
+static_assert(MAX_KNX_GA == 10, "KNX read flag layout");
+uint16_t KNX_ReadMask(void)
+{
+  const uint16_t flags = Settings->knx_GA_read;
+  return ((flags & 0xFC00) == 0xA400) ? flags & 0x03FF : 0;
+}
+
+void KNX_SetReadMask(uint16_t mask)
+{
+  if (mask != KNX_ReadMask()) {
+    Settings->knx_GA_read = 0xA400 | (mask & 0x03FF);
+  }
+}
+
+void KNX_RemoveReadFlag(uint32_t index)
+{
+  const uint16_t mask = KNX_ReadMask();
+  const uint16_t lower = (1U << index) - 1;
+  KNX_SetReadMask((mask & lower) | ((mask >> 1) & ~lower));
+}
+
+bool KNX_CanReadRelay(uint32_t i)
+{
+  const uint8_t relay = Settings->knx_GA_param[i];
+  const uint16_t addr = Settings->knx_GA_addr[i];
+  if (!addr || !relay || relay > 8 || !device_param[relay - 1].show) { return false; }
+  // Existing receive mappings have priority. Never reply on ambiguous send addresses.
+  for (uint32_t j = 0; j < Settings->knx_CB_registered; ++j) {
+    if (Settings->knx_CB_addr[j] == addr) { return false; }
+  }
+  for (uint32_t j = 0; j < Settings->knx_GA_registered; ++j) {
+    if (i != j && Settings->knx_GA_addr[j] == addr) { return false; }
+  }
+  return true;
+}
+
 void KNX_ADD_GA( uint8_t GAop, uint8_t GA_FNUM, uint8_t GA_AREA, uint8_t GA_FDEF )
 {
   // Check if all GA were assigned. If yes-> return
   if ( Settings->knx_GA_registered >= MAX_KNX_GA ) { return; }
   if ( GA_FNUM == 0 && GA_AREA == 0 && GA_FDEF == 0 ) { return; }
 
+  KNX_SetReadMask(KNX_ReadMask() & ~(1U << Settings->knx_GA_registered));
   // Assign a GA to that address
   Settings->knx_GA_param[Settings->knx_GA_registered] = GAop;
   KNX_addr.ga.area = GA_FNUM;
@@ -415,6 +453,8 @@ void KNX_DEL_GA( uint8_t GAnum )
   uint8_t src_offset = 0;
   uint8_t len = 0;
 
+  if (!GAnum || GAnum > Settings->knx_GA_registered) { return; }
+  KNX_RemoveReadFlag(GAnum - 1);
   // Delete GA
   Settings->knx_GA_param[GAnum-1] = 0;
 
@@ -600,6 +640,37 @@ void KNXStart(void)
 }
 
 
+// Only answer reads on unambiguous relay send addresses. Never switch from here.
+void KNX_ReadRelayStatus(message_t const &msg, void *arg)
+{
+  if (!Settings->flag.knx_enabled || msg.ct != KNX_CT_READ) { return; }
+  const device_parameters_t *relay = static_cast<const device_parameters_t *>(arg);
+  // Address edits may occur between registration and restart.
+  for (uint32_t i = 0; i < Settings->knx_GA_registered; ++i) {
+    if (Settings->knx_GA_addr[i] == msg.received_on.value &&
+        Settings->knx_GA_param[i] == relay->type && bitRead(KNX_ReadMask(), i) && KNX_CanReadRelay(i)) {
+      KNX_ANSWER_1BIT(msg.received_on, bitRead(TasmotaGlobal.power, relay->type - 1));
+      return;
+    }
+  }
+}
+
+void KNX_RegisterRelayStatus(void)
+{
+  for (uint32_t i = 0; i < Settings->knx_GA_registered; ++i) {
+    if (!bitRead(KNX_ReadMask(), i) || !KNX_CanReadRelay(i)) { continue; }
+    const uint8_t relay = Settings->knx_GA_param[i];
+    address_t addr;
+    addr.value = Settings->knx_GA_addr[i];
+    callback_id_t id = knx.callback_register("", KNX_ReadRelayStatus, &device_param[relay - 1]);
+    if (id == KNX_Empty || knx.callback_assign(id, addr) == KNX_Empty) {
+      if (id != KNX_Empty) { knx.callback_deregister(id); }
+      AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_KNX "No free slot for relay status reads"));
+      break;
+    }
+  }
+}
+
 void KNX_INIT(void)
 {
   // Check for incompatible config
@@ -686,6 +757,7 @@ void KNX_INIT(void)
   // Delete from KNX settings all configuration is not anymore related to this device
   if (KNX_CONFIG_NOT_MATCH()) {
     Settings->knx_GA_registered = 0;
+    KNX_SetReadMask(0);
     Settings->knx_CB_registered = 0;
     AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_KNX D_DELETE " " D_KNX_PARAMETERS));
   }
@@ -707,6 +779,7 @@ void KNX_INIT(void)
       knx.callback_assign( device_param[j-1].CB_id, KNX_addr );
     }
   }
+  KNX_RegisterRelayStatus();
 }
 
 
@@ -1086,12 +1159,14 @@ const char HTTP_FORM_KNX_ADD_BTN[] PROGMEM =
   "<table style='width:80%%; font-size: 14px;'><col width='250'><col width='30'>";
 
 const char HTTP_FORM_KNX_ADD_TABLE_ROW[] PROGMEM =
-  "<tr><td><b>%s -> %d / %d / %d </b></td>"
+  "<tr><td><b>%s -> %d / %d / %d </b></td>";
+
+const char HTTP_FORM_KNX_GA_DELETE[] PROGMEM =
   "<td><button type='submit' name='btn_del_ga' value='%d' class='button bred'> " D_DELETE " </button></td></tr>";
 
 const char HTTP_FORM_KNX3[] PROGMEM =
   "</table></center></fieldset><br>"
-  "<fieldset><form method='post' action='kn'><center>"
+  "<fieldset><center>"
   "<b>" D_KNX_GROUP_ADDRESS_TO_READ "</b><hr>";
 
 const char HTTP_FORM_KNX4[] PROGMEM =
@@ -1111,7 +1186,27 @@ void HandleKNXConfiguration(void)
   String stmp;
 
   if ( Webserver->hasArg("save") ) {
+    uint16_t mask = 0;
+    char field[] = "kr0";
+    uint32_t slots = Settings->knx_CB_registered;
+    for (uint32_t i = 0; i < Settings->knx_GA_registered; ++i) {
+      field[2] = '0' + i;
+      if (KNX_CanReadRelay(i) && Webserver->hasArg(field)) {
+        mask |= 1U << i;
+        ++slots;
+      }
+    }
+    if (slots > MAX_CALLBACK_ASSIGNMENTS || slots > MAX_CALLBACKS) {
+      Webserver->send(400, F("text/plain"), F(D_KNX_COMMAND_READ " + RX > 10"));
+      return;
+    }
+    const bool changed = mask != KNX_ReadMask();
+    KNX_SetReadMask(mask);
     KNX_Save_Settings();
+    if (changed) {
+      WebRestart(1);
+      return;
+    }
     HandleConfiguration();
   }
   else
@@ -1211,7 +1306,14 @@ void HandleKNXConfiguration(void)
       if ( Settings->knx_GA_param[i] )
       {
         KNX_addr.value = Settings->knx_GA_addr[i];
-        WSContentSend_P(HTTP_FORM_KNX_ADD_TABLE_ROW, device_param_ga[Settings->knx_GA_param[i]-1], KNX_addr.ga.area, KNX_addr.ga.line, KNX_addr.ga.member, i +1);
+        WSContentSend_P(HTTP_FORM_KNX_ADD_TABLE_ROW, device_param_ga[Settings->knx_GA_param[i]-1], KNX_addr.ga.area, KNX_addr.ga.line, KNX_addr.ga.member);
+        if (KNX_CanReadRelay(i)) {
+          WSContentSend_P(PSTR("<td style='white-space:nowrap;padding:0 8px'><label><input type='checkbox' name='kr%d'%s>" D_KNX_COMMAND_READ "</label></td>"),
+            i, bitRead(KNX_ReadMask(), i) ? PSTR(" checked") : "");
+        } else {
+          WSContentSend_P(PSTR("<td></td>"));
+        }
+        WSContentSend_P(HTTP_FORM_KNX_GA_DELETE, i + 1);
       }
     }
 
@@ -1242,6 +1344,7 @@ void HandleKNXConfiguration(void)
       }
     }
     WSContentSend_P(PSTR("</table></center></fieldset>"));
+    WSContentSend_P(PSTR("<small>" D_KNX_COMMAND_READ " &rarr; " D_SAVE " + " D_RESTART "</small>"));
     WSContentSend_P(HTTP_FORM_END);
     WSContentSpaceButton(BUTTON_CONFIGURATION);
     WSContentStop();
@@ -1488,6 +1591,7 @@ void CmndKnxGa(void)
           XdrvMailbox.index = Settings->knx_GA_registered;
         }
 
+        KNX_SetReadMask(KNX_ReadMask() & ~(1U << (XdrvMailbox.index - 1)));
         Settings->knx_GA_addr[XdrvMailbox.index -1] = KNX_addr.value;
         Settings->knx_GA_param[XdrvMailbox.index -1] = ga_option;
       } else {
