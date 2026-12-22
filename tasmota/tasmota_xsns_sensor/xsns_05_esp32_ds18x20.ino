@@ -90,8 +90,7 @@ void Ds18x20Init(void) {
       if (PinUsed(GPIO_DSB_OUT, pins)) {
         pin_out = Pin(GPIO_DSB_OUT, pins);
       }
-      ds18x20_gpios[pins] = new OneWire(Pin(GPIO_DSB, pins), pin_out);
-      DS18X20Data.gpios++;
+      ds18x20_gpios[DS18X20Data.gpios++] = new OneWire(Pin(GPIO_DSB, pins), pin_out);
     }
   }
   Ds18x20Search();
