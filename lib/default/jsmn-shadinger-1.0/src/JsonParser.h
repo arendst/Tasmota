@@ -119,14 +119,6 @@ public:
   const jsmntok_t   * t;
   // skip the next Token as a whole (i.e. skip an entire array)
   void skipToken(void);
-
-protected:
-
-  // skip the next token knowing it's an array
-  void skipArray(void);
-
-  // skip the next token knowing it's an object
-  void skipObject(void);
 };
 
 /*********************************************************************************************\
