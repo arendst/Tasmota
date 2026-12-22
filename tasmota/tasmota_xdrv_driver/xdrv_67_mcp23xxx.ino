@@ -317,7 +317,7 @@ void MCP23xUpdate(uint8_t pin, bool pin_value, uint8_t reg_addr) {
   } else if (reg_addr == MCP23X17_OLATB) {
     reg_value = Mcp23x.device[Mcp23x.chip].olatb;
   } else {
-    reg_value = MCP23xRead(reg_addr);
+    if (!MCP23xValidRead(reg_addr, &reg_value)) { return; }
   }
   if (pin_value) {
     reg_value |= 1 << bit;
@@ -650,6 +650,7 @@ void MCP23xModuleInit(void) {
         } else if (0x80 == buffer) { // MCP23S17
           AddLog(LOG_LEVEL_INFO, PSTR("SPI: MCP23S17 found at CS%d"), Mcp23x.chip +1);
           Mcp23x.device[Mcp23x.chip].pins = 16;
+          MCP23xWrite(MCP23X08_IOCON, 0x00);           // Restore BANK=0 or clear GPINTENB
 //          MCP23xWrite(MCP23X17_IOCONA, 0b01011000);    // Enable INT mirror, Slew rate disabled, HAEN pins for addressing
           MCP23xWrite(MCP23X17_IOCONA, Mcp23x.iocon.reg);
           MCP23xWrite(MCP23X17_IPOLA, 0x00);          // Disable input polarity inversion
@@ -658,6 +659,7 @@ void MCP23xModuleInit(void) {
           Mcp23x.device[Mcp23x.chip].olatb = MCP23xRead(MCP23X17_OLATB);
         }
       }
+      if (!Mcp23x.device[Mcp23x.chip].pins) { break; }  // Stop at first unrecognized CS
       Mcp23x.max_devices++;
 
       Mcp23x.max_pins += Mcp23x.device[Mcp23x.chip].pins;
@@ -781,10 +783,12 @@ void MCP23xServiceInput(void) {
       uint32_t lpin = MCP23xGetPin(pin_offset + pin);  // 0 for None, 32 for KEY1, 160 for SWT1, 224 for REL1
       uint32_t index = lpin & 0x001F;                  // Max 32 buttons or switches
       lpin = BGPIO(lpin);                              // UserSelectablePins number
-      if (GPIO_KEY1 == lpin) {
+      if ((GPIO_KEY1 == lpin) && (Mcp23x.button_offset >= 0) &&
+          (Mcp23x.button_offset + index < MAX_KEYS_SET)) {
         ButtonSetVirtualPinState(Mcp23x.button_offset + index, (state != bitRead(Mcp23x.button_inverted, index)));
       }
-      else if (GPIO_SWT1 == lpin) {
+      else if ((GPIO_SWT1 == lpin) && (Mcp23x.switch_offset >= 0) &&
+               (Mcp23x.switch_offset + index < MAX_SWITCHES_SET)) {
         SwitchSetVirtualPinState(Mcp23x.switch_offset + index, state);
       }
       mask <<= 1;
@@ -839,34 +843,34 @@ void MCP23xPower(void) {
 bool MCP23xAddButton(void) {
   // XdrvMailbox.index = button/switch index
   uint32_t index = XdrvMailbox.index;
+  if (index >= MAX_KEYS_SET) { return false; }
   if (!Mcp23x.base) {
     // Use relative and sequential button indexes
     if (Mcp23x.button_offset < 0) { Mcp23x.button_offset = index; }
     index -= Mcp23x.button_offset;
     if (index >= Mcp23x.button_max) { return false; }
-  } else {
-    // Use absolute button indexes unique with main template
-    if (!MCP23xPinUsed(GPIO_KEY1, index)) { return false; }
-    Mcp23x.button_offset = 0;
   }
-  XdrvMailbox.index = (MCP23xDigitalRead(MCP23xPin(GPIO_KEY1, index)) != bitRead(Mcp23x.button_inverted, index));
+  int32_t pin = MCP23xPin(GPIO_KEY1, index);
+  if (pin < 0) { return false; }
+  if (Mcp23x.base) { Mcp23x.button_offset = 0; }
+  XdrvMailbox.index = (MCP23xDigitalRead(pin) != bitRead(Mcp23x.button_inverted, index));
   return true;
 }
 
 bool MCP23xAddSwitch(void) {
   // XdrvMailbox.index = button/switch index
   uint32_t index = XdrvMailbox.index;
+  if (index >= MAX_SWITCHES_SET) { return false; }
   if (!Mcp23x.base) {
     // Use relative and sequential switch indexes
     if (Mcp23x.switch_offset < 0) { Mcp23x.switch_offset = index; }
     index -= Mcp23x.switch_offset;
     if (index >= Mcp23x.switch_max) { return false; }
-  } else {
-    // Use absolute switch indexes unique with main template
-    if (!MCP23xPinUsed(GPIO_SWT1, index)) { return false; }
-    Mcp23x.switch_offset = 0;
   }
-  XdrvMailbox.index = MCP23xDigitalRead(MCP23xPin(GPIO_SWT1, index));
+  int32_t pin = MCP23xPin(GPIO_SWT1, index);
+  if (pin < 0) { return false; }
+  if (Mcp23x.base) { Mcp23x.switch_offset = 0; }
+  XdrvMailbox.index = MCP23xDigitalRead(pin);
   return true;
 }
 
