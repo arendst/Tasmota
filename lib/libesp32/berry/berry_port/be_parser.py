@@ -2291,7 +2291,9 @@ def classstaticclass_stmt(parser, c_out, e_out):
         new_var(parser, name, e_class)
         be_code_class(parser.finfo, e_class, c)
         class_inherit(parser, e_class)
+        enter_recursion(parser)
         class_block(parser, c, e_class)
+        leave_recursion(parser)
         be_class_compress(parser.vm, c)
         match_token(parser, KeyEnd)
         # Assign the class to the static member
@@ -2517,22 +2519,28 @@ def statement(parser):
     # be_assert(parser->finfo->freereg >= be_list_count(parser->finfo->local))
 
 
-# static void stmtlist(bparser *parser)
-def stmtlist(parser):
-    """Parse a list of statements until a block-ending token."""
+# static void stmtlist_raw(bparser *parser)
+def stmtlist_raw(parser):
+    """Parse a list of statements until a block-ending token (not counted)."""
     while block_follow(parser):
         statement(parser)
+
+
+# static void stmtlist(bparser *parser)
+def stmtlist(parser):
+    """Parse a nested statement body, counted toward BE_MAX_PARSER_DEPTH."""
+    enter_recursion(parser)
+    stmtlist_raw(parser)
+    leave_recursion(parser)
 
 
 # static void block(bparser *parser, int type)
 def block(parser, type_):
     """Parse a block: begin_block, stmtlist, end_block."""
     binfo = bblockinfo()
-    enter_recursion(parser)
     begin_block(parser.finfo, binfo, type_)
     stmtlist(parser)
     end_block(parser)
-    leave_recursion(parser)
 
 
 # ============================================================================
@@ -2551,7 +2559,7 @@ def mainfunc(parser, cl):
     # be_remove(parser->vm, -3) — remove proto from stack
     from berry_port.be_api import be_remove as _be_remove
     _be_remove(parser.vm, -3)
-    stmtlist(parser)
+    stmtlist_raw(parser)  # top level is not a nested body
     end_func(parser)
     match_token(parser, TokenEOS)
 

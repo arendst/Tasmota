@@ -10,8 +10,10 @@ var c = time.clock()
 assert(type(c) == 'real')
 assert(c >= 0)
 
-# time.dump() with a known epoch: 2021-01-01 00:00:00 UTC = 1609459200
-var ts = 1609459200
+# time.dump() uses local time: pick mid-month noon UTC so year/month are the
+# same in every timezone (UTC-12 to UTC+14).
+# 2021-01-15 12:00:00 UTC = 1610712000
+var ts = 1610712000
 var d = time.dump(ts)
 assert(isinstance(d, map))
 assert(d['year'] == 2021)
@@ -35,11 +37,11 @@ assert(time.dump() == nil)
 assert(time.dump('hello') == nil)
 assert(time.dump(3.14) == nil)
 
-# time.dump() with another known timestamp: 2000-01-01 00:00:00 UTC = 946684800
-var d2 = time.dump(946684800)
+# time.dump() with another known timestamp: 2000-01-15 12:00:00 UTC = 947937600
+var d2 = time.dump(947937600)
 assert(isinstance(d2, map))
 assert(d2['year'] == 2000)
-assert(d2['epoch'] == 946684800)
+assert(d2['epoch'] == 947937600)
 
 # time.dump() with epoch 0 = 1970-01-01 00:00:00 UTC
 var d0 = time.dump(0)
