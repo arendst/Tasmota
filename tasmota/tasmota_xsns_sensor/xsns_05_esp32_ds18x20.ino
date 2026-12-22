@@ -64,7 +64,7 @@ struct {
   uint8_t valid;
   int8_t pins_id;
 #ifdef DS18x20_USE_ID_ALIAS
-  char *alias = (char*)calloc(DS18X20_ALIAS_LEN, 1);
+  char alias[DS18X20_ALIAS_LEN];
 #endif //DS18x20_USE_ID_ALIAS
 } ds18x20_sensor[DS18X20_MAX_SENSORS];
 
@@ -116,7 +116,7 @@ void Ds18x20Search(void) {
           (ds18x20_sensor[num_sensors].address[0] == DS18B20_CHIPID) ||
           (ds18x20_sensor[num_sensors].address[0] == MAX31850_CHIPID))) {
 #ifdef DS18x20_USE_ID_ALIAS
-        ds18x20_sensor[DS18X20Data.sensors].alias[0] = '0';
+        ds18x20_sensor[num_sensors].alias[0] = '0';
 #endif
         ds18x20_sensor[num_sensors].pins_id = pins;
         num_sensors++;
