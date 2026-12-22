@@ -140,7 +140,7 @@ void Ds18x20Search(void) {
 void Ds18x20Convert(void) {
   for (uint32_t i = 0; i < DS18X20Data.gpios; i++) {
     ds = ds18x20_gpios[i];
-    ds->reset();
+    if (!ds->reset()) { continue; }
 #ifdef W1_PARASITE_POWER
     // With parasite power held wire high at the end for parasitically powered devices
     ds->write(W1_SKIP_ROM, 1);        // Address all Sensors on Bus
@@ -162,7 +162,7 @@ bool Ds18x20Read(uint8_t sensor, float &t) {
   uint8_t index = ds18x20_sensor[sensor].index;
   if (ds18x20_sensor[index].valid) { ds18x20_sensor[index].valid--; }
   ds = ds18x20_gpios[ds18x20_sensor[index].pins_id];
-  ds->reset();
+  if (!ds->reset()) { return false; }
   ds->select(ds18x20_sensor[index].address);
 #ifdef W1_PARASITE_POWER
     // With parasite power held wire high at the end for parasitically powered devices
@@ -174,7 +174,10 @@ bool Ds18x20Read(uint8_t sensor, float &t) {
   for (uint32_t i = 0; i < 9; i++) {
     data[i] = ds->read();
   }
-  if (OneWire::crc8(data, 8) == data[8]) {
+  // An all-zero scratchpad also has a zero CRC (e.g. bus held low).
+  uint8_t nonzero = 0;
+  for (uint32_t i = 0; i < 9; i++) { nonzero |= data[i]; }
+  if (nonzero && (OneWire::crc8(data, 8) == data[8])) {
     switch(ds18x20_sensor[index].address[0]) {
       case DS18S20_CHIPID: {
         int16_t tempS = (((data[1] << 8) | (data[0] & 0xFE)) << 3) | ((0x10 - data[6]) & 0x0F);
