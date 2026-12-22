@@ -413,7 +413,7 @@ void Ds18x20Convert(void) {
     DS18X20Data.pin = ds18x20_gpios[i].pin;
     DS18X20Data.dual_mode = ds18x20_gpios[i].dual_mode;
     DS18X20Data.pin_out = ds18x20_gpios[i].pin_out;
-    OneWireReset();
+    if (!OneWireReset()) { continue; }
 #ifdef W1_PARASITE_POWER
     // With parasite power address one sensor at a time
     if (++DS18X20Data.current_sensor >= DS18X20Data.sensors)
@@ -438,7 +438,7 @@ bool Ds18x20Read(uint8_t sensor) {
   DS18X20Data.dual_mode = ds18x20_gpios[ds18x20_sensor[index].pins_id].dual_mode;
   if (ds18x20_sensor[index].valid) { ds18x20_sensor[index].valid--; }
   for (uint32_t retry = 0; retry < 3; retry++) {
-    OneWireReset();
+    if (!OneWireReset()) { continue; }
     OneWireSelect(ds18x20_sensor[index].address);
     OneWireWrite(W1_READ_SCRATCHPAD);
     for (uint32_t i = 0; i < 9; i++) {
@@ -447,7 +447,10 @@ bool Ds18x20Read(uint8_t sensor) {
 #ifdef DS18X20_DEBUG
     AddLog(LOG_LEVEL_DEBUG, PSTR("DSB: OneWireRead ChipId 0x%02X, %9_H"), ds18x20_sensor[index].chip_id, data);
 #endif  // DS18X20_DEBUG
-    if (OneWireCrc8(data, 8)) {
+    // An all-zero scratchpad also has a zero CRC (e.g. bus held low).
+    uint8_t nonzero = 0;
+    for (uint32_t i = 0; i < 9; i++) { nonzero |= data[i]; }
+    if (nonzero && OneWireCrc8(data, 8)) {
       switch(ds18x20_sensor[index].chip_id) {
         case DS18S20_CHIPID: {
           int16_t tempS = (((data[1] << 8) | (data[0] & 0xFE)) << 3) | ((0x10 - data[6]) & 0x0F);
