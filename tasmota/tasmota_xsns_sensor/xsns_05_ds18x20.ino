@@ -69,7 +69,7 @@ struct {
   uint8_t valid;
   int8_t pins_id;
 #ifdef DS18x20_USE_ID_ALIAS
-  char *alias = (char*)calloc(DS18X20_ALIAS_LEN, 1);
+  char alias[DS18X20_ALIAS_LEN];
 #endif  // DS18x20_USE_ID_ALIAS
 } ds18x20_sensor[DS18X20_MAX_SENSORS];
 
