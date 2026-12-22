@@ -59,14 +59,21 @@ int LoraSx127xReceive(char* data) {
 }
 
 bool LoraSx127xSend(uint8_t* data, uint32_t len, bool invert) {
-  if (invert) {
+  bool rx_invert = bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ);
+  if (invert && !rx_invert) {
     LoRa.enableInvertIQ();                 // active invert I and Q signals
+  }
+  else if (!invert && rx_invert) {
+    LoRa.disableInvertIQ();                // normal mode
   }
   LoRa.beginPacket(Lora->settings.implicit_header);  // start packet
   LoRa.write(data, len);                   // send message
   LoRa.endPacket();                        // finish packet and send it
-  if (invert) {
+  if (invert && !rx_invert) {
     LoRa.disableInvertIQ();                // normal mode
+  }
+  else if (!invert && rx_invert) {
+    LoRa.enableInvertIQ();                 // receive with inverted I and Q signals
   }
   LoRa.receive();                          // go back into receive mode
   return true;
@@ -98,7 +105,11 @@ bool LoraSx127xConfig(bool full) {
       LoRa.explicitHeaderMode();
     }
 */
-    LoRa.disableInvertIQ();                  // normal mode
+    if (bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ)) {
+      LoRa.enableInvertIQ();                 // receive with inverted I and Q signals
+    } else {
+      LoRa.disableInvertIQ();                // normal mode
+    }
   }
   return true;
 }

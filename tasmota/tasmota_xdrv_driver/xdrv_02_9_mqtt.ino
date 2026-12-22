@@ -1373,6 +1373,21 @@ bool MqttTLSEnabled(void) {
   return Mqtt.mqtt_tls;
 }
 
+#ifdef ESP8266
+// Called by TasmotaPubSub instead of stop() when CONNACK did not arrive in time.
+// A normal close keeps retransmitting a CONNECT still queued in TCP. If it reaches
+// the broker after the next connection, the broker hands the session over to this
+// dead connection and closes the new one (Discussion #25432). Reset it instead.
+void MqttClientAbort(Client *client) {
+  WiFiClient *transport = &EspClient;
+#ifdef USE_MQTT_TLS
+  if (Mqtt.mqtt_tls) { transport = tlsClient; }
+#endif
+  if (client == transport) { WiFiHelper::abortConnection(*transport); }
+  client->stop();
+}
+#endif  // ESP8266
+
 void MqttDisconnected(int state) {
   /*
   // Possible values for state - PubSubClient.h

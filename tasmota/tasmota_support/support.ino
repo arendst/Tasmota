@@ -338,17 +338,13 @@ char* subStr(char* dest, int dest_len, char* str, const char *delim, int index) 
   char* read = str;
   char ch = '.';
 
-  while (index && dest_len && (ch != '\0')) {
+  while (index && (ch != '\0')) {
     ch = *read++;
     if (strchr(delim, ch)) {
       index--;
-      if (index) { 
-        write = dest;
-        dest_len--;    // Prep for 0
-      }
-    } else {
+      if (index) { write = dest; }
+    } else if (write - dest < dest_len -1) {  // Keep room for 0
       *write++ = ch;
-      dest_len--;
     }
   }
   *write = '\0';
@@ -357,7 +353,7 @@ char* subStr(char* dest, int dest_len, char* str, const char *delim, int index) 
 }
 
 char* ArgV(char* dest, int index) {
-  return subStr(dest, XdrvMailbox.data_len, XdrvMailbox.data, ",", index);
+  return subStr(dest, XdrvMailbox.data_len +1, XdrvMailbox.data, ",", index);
 }
 
 uint32_t ArgVul(uint32_t *args, uint32_t count) {
@@ -671,9 +667,11 @@ String HexToString(uint8_t* data, uint32_t length) {
   if (!data || !length) { return ""; }
 
   uint32_t len = (length < 16) ? length : 16;
-  char hex_data[32];
+  char hex_data[33];                // 16 bytes as 32 hex chars + NUL
   ToHex_P((const unsigned char*)data, len, hex_data, sizeof(hex_data));
-  String result = hex_data;
+  String result;
+  result.reserve((len * 3) + 7);
+  result = hex_data;
   result += F(" [");
   for (uint32_t i = 0; i < len; i++) {
     result += (isprint(data[i])) ? (char)data[i] : ' ';
@@ -2798,7 +2796,9 @@ bool LogDataJsonPrettyPrint(const char *log_line, uint32_t log_data_len, std::fu
 
       char line[len_full];              // Known max value pair size is 152
       strlcpy(line, log_line, len_id);  // Repeat mxtime
-      sprintf(line, "%s%*s", line, len_indent, "");  // Add space indent
+      uint32_t pos = strlen(line);
+      memset(line + pos, ' ', len_indent);
+      line[pos + len_indent] = '\0';  // Add space indent
       strncat(line, log_line + pos_value_pair, len_value_pair);
       println(line, strlen(line));      // Callback for output
       pos_value_pair = i +1;

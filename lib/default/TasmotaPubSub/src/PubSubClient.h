@@ -37,4 +37,11 @@ static constexpr bool kMqtt5 = (MQTT_VERSION == MQTT_VERSION_5_0);
 #include "PubSubClient_5.h"
 #endif
 
+// Closes the transport when CONNACK did not arrive in time. The library provides a
+// weak default that calls client->stop(). An application can override it to also
+// drop a CONNECT still queued in TCP: a normal close keeps retransmitting it, and
+// if it reaches the broker after a newer connection with the same client ID, the
+// broker hands the session over to this dead connection.
+void MqttClientAbort(Client *client);
+
 #endif  // TASMOTA_PUBSUBCLIENT_H
