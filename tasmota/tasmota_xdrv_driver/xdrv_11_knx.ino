@@ -827,7 +827,7 @@ void KNX_CB_Action(message_t const &msg, void *arg)
 
     case KNX_CT_READ:
       if (chan->type < 9) // reply Relays status
-        KNX_Send_1bit(msg.received_on, chan->last_state, KNX_CT_ANSWER);
+        KNX_Send_1bit(msg.received_on, bitRead(TasmotaGlobal.power, chan->type - 1), KNX_CT_ANSWER);
       else if (chan->type == KNX_TEMPERATURE) // Reply Temperature
       {
         #ifdef KNX_USE_DPT9
