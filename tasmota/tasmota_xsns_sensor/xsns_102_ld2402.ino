@@ -774,7 +774,7 @@ void CmndLd2402AutoUpdate(void) {
     return;
   }
 
-  char strbuf[24];
+  char strbuf[XdrvMailbox.data_len +1];
   for (uint32_t i = 3; i; i--) {
     ArgV(strbuf, i);
     float param = CharToFloat(strbuf);
@@ -847,7 +847,7 @@ void Ld2402WriteThresholds(uint8_t *thresholds, uint32_t cmnd_param) {
     return;
   }
   if (!Ld2402AllocThresholds()) { return; }
-  char strbuf[24];
+  char strbuf[XdrvMailbox.data_len +1];
   float param;
   uint32_t i = 0, val;
   for (uint32_t j = 0; j < LD2402_NUM_GATES; j++) {

@@ -827,9 +827,9 @@ bool CmndTM1650Raw(void)
 \*********************************************************************************************/
 bool CmndTM1650Text(bool clear)
 {
-  char text[XdrvMailbox.data_len];
   char argument[XdrvMailbox.data_len +1];
   char sString[XdrvMailbox.data_len +1];
+  sString[0] = 0;                               // Stays empty if number of arguments is not 1 to 3
   uint8_t length = 0;
   uint8_t position = 0;
   uint8_t dots = 0;
@@ -849,6 +849,7 @@ bool CmndTM1650Text(bool clear)
     position = 0;
   
   strLen = strlen(sString);
+  char text[position + strLen +1];              // Leading spaces, text and 0
 
   if (!length)
     length = Settings->display_width;
