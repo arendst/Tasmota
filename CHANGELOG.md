@@ -32,6 +32,10 @@ All notable changes to this project will be documented in this file.
 - MCP23xxx GPIO validation, register updates and SPI device detection (#25461)
 - Missing command arguments read as the last one given (#25462)
 - Command `AdcGpio` storing wrong parameters on ESP8266 (#25460)
+- DS18x20 alias storage after sensor reconfiguration (#25465)
+- DS18x20 initialization with non-contiguous bus indices (#25467)
+- ESP32 DS18x20 read retry counter overflow (#25468)
+- DS18x20 handling of failed bus resets and invalid scratchpads (#25469)
 
 ### Removed
 
