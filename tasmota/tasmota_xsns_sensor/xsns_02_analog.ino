@@ -1031,8 +1031,8 @@ void CmndAdcGpio(void) {
 #endif
     if (XdrvMailbox.index == Adc[channel].pin) {
       XdrvMailbox.index = channel +1;
+      char data[64];                          // Used by CmndAdcParam through XdrvMailbox.data
       if (XdrvMailbox.data_len) {
-        char data[64];
         snprintf_P(data, sizeof(data), PSTR("1,%s"), XdrvMailbox.data);
         XdrvMailbox.data = data;
         XdrvMailbox.data_len = strlen(data);

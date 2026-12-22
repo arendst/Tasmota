@@ -985,7 +985,7 @@ String GetSwitchText(uint32_t i) {
   }
   if ('\0' == switch_text[0]) {
     switch_text = F(D_JSON_SWITCH);
-    switch_text += String(i+1);
+    switch_text += (i + 1);
   }
   return switch_text;
 }

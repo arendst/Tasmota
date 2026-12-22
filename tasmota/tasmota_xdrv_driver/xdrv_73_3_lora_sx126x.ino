@@ -102,16 +102,17 @@ int LoraSx126xReceive(char* data) {
 bool LoraSx126xSend(uint8_t* data, uint32_t len, bool invert) {
   int state1 = RADIOLIB_ERR_NONE;
   int state2 = RADIOLIB_ERR_NONE;
-  if (invert) {
+  bool rx_invert = bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ);
+  if (invert != rx_invert) {
     LoRaRadio.standby();
-    state1 = LoRaRadio.invertIQ(true);
+    state1 = LoRaRadio.invertIQ(invert);
     LoraSx126xBusy();
   }
   int state = LoRaRadio.transmit(data, len);
   Lora->send_flag = true;                  // Use this flag as LoRaRadio.transmit enable send interrupt
-  if (invert) {
+  if (invert != rx_invert) {
     LoraSx126xBusy();
-    state2 = LoRaRadio.invertIQ(false);
+    state2 = LoRaRadio.invertIQ(rx_invert);
     LoRaRadio.standby();
   }
   if (state != RADIOLIB_ERR_NONE || state1 != RADIOLIB_ERR_NONE || state2 != RADIOLIB_ERR_NONE) {
@@ -144,7 +145,7 @@ bool LoraSx126xConfig(bool full) {
     } else { 
       LoRaRadio.explicitHeader();
     }
-    LoRaRadio.invertIQ(false);
+    LoRaRadio.invertIQ(bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ));
   }
   return true;
 }

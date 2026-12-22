@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 
 ## [16.1.0.1]
 ### Added
+- LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32`
+- Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz
+- LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks)
 
 ### Breaking Changed
 
@@ -20,6 +23,8 @@ All notable changes to this project will be documented in this file.
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain (#25442)
 - Hue crash in `HueNotImplemented()` (#25445)
 - LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink)
+- ESP8266 MQTT late CONNECT after timeout taking over the newer session
+- LoRa RadioLib SX127x driver dropping LoRaWan downlinks (no payload CRC) when receiving with inverted IQ
 
 ### Removed
 

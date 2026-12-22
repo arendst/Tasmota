@@ -1,5 +1,5 @@
 /*
-  xdrv_73_8_lorawan_bridge.ino - LoRaWan EU868/AU915 support for Tasmota
+  xdrv_73_8_lorawan_bridge.ino - LoRaWan EU868/EU433/AU915 support for Tasmota
 
   SPDX-FileCopyrightText: 2024 Theo Arends, Rob Clark
 
@@ -9,7 +9,7 @@
 #ifdef USE_SPI_LORA
 #ifdef USE_LORAWAN_BRIDGE
 /*********************************************************************************************\
- * EU868 and AU915 LoRaWan bridge support
+ * EU868, EU433 and AU915 LoRaWan bridge support
  * 
  * The goal of the LoRaWan Bridge is to receive from joined LoRaWan End-Devices or Nodes and
  *  provide decrypted MQTT data.
@@ -35,6 +35,8 @@
  *      LoRaConfig {"SyncWord":52}
  *  - Tasmota Lora has to be configured for AU915 using command
  *     LoRaConfig 42[,<channel>]
+ *  - Tasmota Lora has to be configured for EU433 (433.175 MHz) using command
+ *     LoRaConfig 32
  *  - LoRaWan has to be enabled (#define USE_LORAWAN_BRIDGE) and configured for the End-Device
  *     32 character AppKey using command LoRaWanAppKey <vendor provided appkey>
  *  - The End-Device needs to start it's LoRaWan join process as documented by vendor.
@@ -202,6 +204,17 @@ uint32_t LoraWanFrequencyToChannel(void) {
         channel = 64 + ((0.01 + (fFrequencyDiff / 1.6)));
       }
       break;
+    case TAS_LORA_REGION_EU433: {
+      // EU433 JoinReq message frequencies are 433.175, 433.375 and 433.575
+      uint32_t frequency = (Lora->settings.frequency * 1000) + 0.5;
+      if ((433175 == frequency) || (433375 == frequency) || (433575 == frequency)) {
+        channel = (frequency - 433175) / 200;
+      } else {
+        Lora->settings.frequency = TAS_LORAWAN_EU433_FREQUENCY;
+        Lora->Config(false);
+      }
+      break;
+    }
     default:  // TAS_LORA_REGION_EU868
       // EU863-870 (EU868) JoinReq message frequencies are 868.1, 868.3 and 868.5
       uint32_t frequency = (Lora->settings.frequency * 10);
@@ -335,6 +348,30 @@ void LoraWanRadioInfo(uint8_t mode, void* pInfo, uint32_t uChannel = 0) {
         }
 //        default:
 //          not implemented
+      }
+      break;
+    }
+    case TAS_LORA_REGION_EU433: {
+      switch (mode) {
+        case TAS_LORAWAN_RADIO_UPLINK: {
+          (*pResult).frequency        = TAS_LORAWAN_EU433_FREQUENCY + (uChannel * 0.2);
+          (*pResult).bandwidth        = TAS_LORAWAN_BANDWIDTH;
+          (*pResult).spreading_factor = TAS_LORAWAN_SPREADING_FACTOR;
+          break;
+        }
+        case TAS_LORAWAN_RADIO_RX1: {
+          // RX1 uses the uplink channel
+          (*pResult).frequency        = TAS_LORAWAN_EU433_FREQUENCY + (uChannel * 0.2);
+          (*pResult).bandwidth        = TAS_LORAWAN_BANDWIDTH_RX1;
+          (*pResult).spreading_factor = TAS_LORAWAN_SPREADING_FACTOR_RX1;
+          break;
+        }
+        case TAS_LORAWAN_RADIO_RX2: {
+          (*pResult).frequency        = TAS_LORAWAN_EU433_FREQUENCY_DN;
+          (*pResult).bandwidth        = TAS_LORAWAN_BANDWIDTH_RX2;
+          (*pResult).spreading_factor = TAS_LORAWAN_SPREADING_FACTOR_RX2;
+          break;
+        }
       }
       break;
     }
