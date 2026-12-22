@@ -502,11 +502,27 @@ char     prev_x_str[24] = "\0"; // store previously set xy by Alexa app
 char     prev_y_str[24] = "\0";
 
 #ifdef USE_LIGHT
+// SetOption37 128 (ChannelRemap split): RGB and white are two independent lights,
+// Light.device is the RGB light and Light.device + 1 the white (CT) light
+bool HueSplitLight(void) {
+  return TasmotaGlobal.light_type && !Settings->flag3.pwm_multi_channels &&
+         !light_controller.isCTRGBLinked() && (Light.subtype >= LST_RGBW);
+}
+
+// For a split light, report the white light as CT (else RGB status leaks into it)
+bool HueGotCt(uint8_t device) {
+  return HueSplitLight() ? (device == Light.device + 1) : g_gotct;
+}
+
 uint8_t getLocalLightSubtype(uint8_t device) {
   if (TasmotaGlobal.light_type) {
     if (device >= Light.device) {
       if (Settings->flag3.pwm_multi_channels) {  // SetOption68 - Enable multi-channels PWM instead of Color PWM
         return LST_SINGLE;     // If SetOption68, each channel acts like a dimmer
+      } else if (HueSplitLight()) {
+        if (device == Light.device) { return LST_RGB; }
+        if (device == Light.device + 1) { return (LST_RGBCW == Light.subtype) ? LST_COLDWARM : LST_SINGLE; }
+        return LST_NONE;
       } else {
         return Light.subtype;  // the actual light
       }
@@ -566,7 +582,7 @@ void HueLightStatus1(uint8_t device, String *response)
     snprintf_P(buf, buf_size, PSTR("%s\"bri\":%d,"), buf, bri);
   }
   if (LST_COLDWARM <= local_light_subtype) {
-    snprintf_P(buf, buf_size, PSTR("%s\"colormode\":\"%s\","), buf, g_gotct ? PSTR("ct") : PSTR("hs"));
+    snprintf_P(buf, buf_size, PSTR("%s\"colormode\":\"%s\","), buf, HueGotCt(device) ? PSTR("ct") : PSTR("hs"));
   }
   if (LST_RGB <= local_light_subtype) {  // colors
     if (prev_x_str[0] && prev_y_str[0]) {
@@ -823,6 +839,9 @@ void HueLightsCommand(uint8_t device, uint32_t device_id, String &response) {
         if (LCM_RGB == color_mode) { g_gotct = false; }
         if (LCM_CT  == color_mode) { g_gotct = true; }
         // If LCM_BOTH == color_mode, leave g_gotct unchanged
+        if (HueSplitLight()) {
+          bri = LightGetBri(device);  // split: only the RGB or the white part
+        }
       } else {    // treat each channel as simple dimmer
         bri = LightGetBri(device);
       }
@@ -940,12 +959,16 @@ void HueLightsCommand(uint8_t device, uint32_t device_id, String &response) {
 #endif
       if (TasmotaGlobal.light_type && (local_light_subtype > LST_NONE)) {   // not relay
         if (!Settings->flag3.pwm_multi_channels) {  // SetOption68 - Enable multi-channels PWM instead of Color PWM
-          if (g_gotct) {
+          if (HueGotCt(device)) {
             light_controller.changeCTB(ct, bri);
           } else {
             light_controller.changeH16SB(hue16, sat, bri);
           }
-          LightPreparePower();
+          if (HueSplitLight()) {
+            LightPreparePower((device == Light.device) ? 1 : 2);  // only the RGB or the white part
+          } else {
+            LightPreparePower();
+          }
         } else {  // SetOption68 On, each channel is a dimmer
           LightSetBri(device, bri);
         }
