@@ -324,13 +324,10 @@ void Ds18x20Init(void) {
   DS18X20Data.gpios = 0;
   for (uint32_t pins = 0; pins < MAX_DSB; pins++) {
     if (PinUsed(GPIO_DSB, pins)) {
-      ds18x20_gpios[pins].pin = Pin(GPIO_DSB, pins);
-
-      if (PinUsed(GPIO_DSB_OUT, pins)) {
-        ds18x20_gpios[pins].dual_mode = true;
-        ds18x20_gpios[pins].pin_out = Pin(GPIO_DSB_OUT, pins);
-      }
-      DS18X20Data.gpios++;
+      uint32_t bus = DS18X20Data.gpios++;
+      ds18x20_gpios[bus].pin = Pin(GPIO_DSB, pins);
+      ds18x20_gpios[bus].dual_mode = PinUsed(GPIO_DSB_OUT, pins);
+      ds18x20_gpios[bus].pin_out = ds18x20_gpios[bus].dual_mode ? Pin(GPIO_DSB_OUT, pins) : 0;
     }
   }
 
