@@ -335,6 +335,10 @@ bool AdcGetSettings(uint32_t channel) {
       AdcSaveSettings(channel);                 // Add pin
     }
   }
+  if ((GPIO_ADC_JOY == Adc[channel].type) && (0 == Adc[channel].param[0])) {
+    Adc[channel].param[0] = ANALOG_JOYSTICK_THRESHOLD;  // Used as divisor so never 0
+    AdcSaveSettings(channel);                   // Replace stored 0
+  }
   return (Adc[channel].type == adc_type);
 }
 
