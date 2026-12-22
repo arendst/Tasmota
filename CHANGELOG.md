@@ -36,6 +36,9 @@ All notable changes to this project will be documented in this file.
 - DS18x20 initialization with non-contiguous bus indices (#25467)
 - ESP32 DS18x20 read retry counter overflow (#25468)
 - DS18x20 handling of failed bus resets and invalid scratchpads (#25469)
+- ADC joystick divide by zero (#25459)
+- Buffers for `ArgV()` one byte too small (#25466)
+- Too small command buffers in INA219, TM1650 and LD2402 (#25470)
 
 ### Removed
 
