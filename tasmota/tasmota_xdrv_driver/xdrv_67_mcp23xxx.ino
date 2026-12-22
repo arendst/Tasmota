@@ -227,25 +227,25 @@ void MCP23xDumpRegs(void) {
   }
 }
 
-uint32_t MCP23xRead16(uint8_t reg) {
+bool MCP23xValidRead16(uint8_t reg, uint16_t *data) {
   // Read 16-bit registers: (regb << 8) | rega
-  uint32_t value = 0;
 #ifdef USE_SPI
   if (MCP23X_SPI == Mcp23x.device[Mcp23x.chip].interface) {
     MCP23xEnable();
     SPI.transfer(Mcp23x.device[Mcp23x.chip].address | 1);
     SPI.transfer(reg);
-    value = SPI.transfer(0xFF);  // RegA
-    value |= (SPI.transfer(0xFF) << 8);   // RegB
+    *data = SPI.transfer(0xFF);                       // RegA
+    *data |= (SPI.transfer(0xFF) << 8);                // RegB
     MCP23xDisable();
+    return true;
   }
 #endif
 #ifdef USE_I2C
   if (MCP23X_I2C == Mcp23x.device[Mcp23x.chip].interface) {
-    value = I2cRead16LE(Mcp23x.device[Mcp23x.chip].address, reg, Mcp23x.device[Mcp23x.chip].bus);
+    return I2cValidRead16LE(data, Mcp23x.device[Mcp23x.chip].address, reg, Mcp23x.device[Mcp23x.chip].bus);
   }
 #endif
-  return value;
+  return false;
 }
 
 uint32_t MCP23xRead(uint8_t reg) {
@@ -420,7 +420,7 @@ void MCP23xSetPinModes(uint8_t pin, uint8_t flags) {
   }
 }
 
-bool MCP23xDigitalRead(uint8_t pin) {
+bool MCP23xValidDigitalRead(uint8_t pin, bool *state) {
   // pin 0 - 95
   pin = MCP23xSetChip(pin);
   uint8_t bit = pin % 8;
@@ -430,8 +430,10 @@ bool MCP23xDigitalRead(uint8_t pin) {
   } else {
     reg_addr = pin < 8 ? MCP23X17_GPIOA : MCP23X17_GPIOB;
   }
-  uint8_t value = MCP23xRead(reg_addr);
-  return value & (1 << bit);
+  uint8_t value;
+  if (!MCP23xValidRead(reg_addr, &value)) { return false; }
+  *state = (value & (1 << bit)) != 0;
+  return true;
 }
 
 void MCP23xDigitalWrite(uint8_t pin, bool value) {
@@ -749,30 +751,19 @@ void MCP23xServiceInput(void) {
   Mcp23x.interrupt = false;
   // This works with no interrupt
   uint32_t pin_offset = 0;
-  uint32_t gpio;
   for (Mcp23x.chip = 0; Mcp23x.chip < Mcp23x.max_devices; Mcp23x.chip++) {
-#ifdef USE_I2C
-    if (MCP23X_I2C == Mcp23x.device[Mcp23x.chip].interface) {
-      bool valid;
-      if (8 == Mcp23x.device[Mcp23x.chip].pins) {
-        uint8_t data;
-        valid = I2cValidRead8(&data, Mcp23x.device[Mcp23x.chip].address, MCP23X08_GPIO, Mcp23x.device[Mcp23x.chip].bus);
-        gpio = data;
-      } else {
-        uint16_t data;
-        valid = I2cValidRead16LE(&data, Mcp23x.device[Mcp23x.chip].address, MCP23X17_GPIOA, Mcp23x.device[Mcp23x.chip].bus);
-        gpio = data;
-      }
-      if (!valid) {
-        pin_offset += Mcp23x.device[Mcp23x.chip].pins;
-        continue;                                     // Keep last valid input states
-      }
-    } else
-#endif
+    uint16_t gpio = 0;
+    bool valid;
     if (8 == Mcp23x.device[Mcp23x.chip].pins) {
-      gpio = MCP23xRead(MCP23X08_GPIO);                // Read MCP23x08 gpio
+      uint8_t data = 0;
+      valid = MCP23xValidRead(MCP23X08_GPIO, &data);
+      gpio = data;
     } else {
-      gpio = MCP23xRead16(MCP23X17_GPIOA);             // Read MCP23x17 gpio
+      valid = MCP23xValidRead16(MCP23X17_GPIOA, &gpio);
+    }
+    if (!valid) {
+      pin_offset += Mcp23x.device[Mcp23x.chip].pins;
+      continue;                                       // Keep last valid input states
     }
 
 //    AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MCP: Chip %d, State %04X"), Mcp23x.chip, gpio);
@@ -808,7 +799,8 @@ void MCP23xInit(void) {
         if (8 == Mcp23x.device[Mcp23x.chip].pins) {
           MCP23xRead(MCP23X08_GPIO);                   // Clear MCP23x08 interrupt
         } else {
-          MCP23xRead16(MCP23X17_GPIOA);                // Clear MCP23x17 interrupt
+          uint16_t data;
+          MCP23xValidRead16(MCP23X17_GPIOA, &data);     // Clear MCP23x17 interrupt
         }
         if (Mcp23x.iocon.ODR && Mcp23x.chip) { continue; }
 //        pinMode(Mcp23x.device[Mcp23x.chip].pin_int, (Mcp23x.iocon.ODR) ? INPUT_PULLUP : INPUT);
@@ -851,9 +843,11 @@ bool MCP23xAddButton(void) {
     if (index >= Mcp23x.button_max) { return false; }
   }
   int32_t pin = MCP23xPin(GPIO_KEY1, index);
-  if (pin < 0) { return false; }
+  if ((pin < 0) || (pin >= Mcp23x.max_pins)) { return false; }
   if (Mcp23x.base) { Mcp23x.button_offset = 0; }
-  XdrvMailbox.index = (MCP23xDigitalRead(pin) != bitRead(Mcp23x.button_inverted, index));
+  bool state;
+  // A failed read must not set the core's virtual button inversion flag.
+  XdrvMailbox.index = MCP23xValidDigitalRead(pin, &state) ? (state != bitRead(Mcp23x.button_inverted, index)) : 1;
   return true;
 }
 
@@ -868,9 +862,10 @@ bool MCP23xAddSwitch(void) {
     if (index >= Mcp23x.switch_max) { return false; }
   }
   int32_t pin = MCP23xPin(GPIO_SWT1, index);
-  if (pin < 0) { return false; }
+  if ((pin < 0) || (pin >= Mcp23x.max_pins)) { return false; }
   if (Mcp23x.base) { Mcp23x.switch_offset = 0; }
-  XdrvMailbox.index = MCP23xDigitalRead(pin);
+  bool state;
+  XdrvMailbox.index = MCP23xValidDigitalRead(pin, &state) ? state : 1;  // Default to open on read failure
   return true;
 }
 
