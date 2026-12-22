@@ -873,7 +873,7 @@ constexpr uint32_t feature[] = {
 #if defined(USE_I2C) && defined(USE_TC74)
   0x00400000 |  // xsns_108_tc74.ino
 #endif
-#if defined(USE_I2C) && defined(USE_PCA9557)
+#if defined(USE_I2C) && (defined(USE_PCA9557) || defined(USE_TCA9554) || defined(USE_PCA9538))
   0x00800000 |  // xdrv_69_pca9557.ino
 #endif
 #if defined(USE_I2C) && defined(USE_SGP4X)
