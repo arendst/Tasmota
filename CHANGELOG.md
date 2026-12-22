@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 
 ## [16.1.0.1]
 ### Added
+- LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32`
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz
 - LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks)
 
