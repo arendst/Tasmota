@@ -338,17 +338,13 @@ char* subStr(char* dest, int dest_len, char* str, const char *delim, int index) 
   char* read = str;
   char ch = '.';
 
-  while (index && dest_len && (ch != '\0')) {
+  while (index && (ch != '\0')) {
     ch = *read++;
     if (strchr(delim, ch)) {
       index--;
-      if (index) { 
-        write = dest;
-        dest_len--;    // Prep for 0
-      }
-    } else {
+      if (index) { write = dest; }
+    } else if (write - dest < dest_len -1) {  // Keep room for 0
       *write++ = ch;
-      dest_len--;
     }
   }
   *write = '\0';
@@ -357,7 +353,7 @@ char* subStr(char* dest, int dest_len, char* str, const char *delim, int index) 
 }
 
 char* ArgV(char* dest, int index) {
-  return subStr(dest, XdrvMailbox.data_len, XdrvMailbox.data, ",", index);
+  return subStr(dest, XdrvMailbox.data_len +1, XdrvMailbox.data, ",", index);
 }
 
 uint32_t ArgVul(uint32_t *args, uint32_t count) {
