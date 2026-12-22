@@ -844,7 +844,7 @@ void CmndTimedPower(void) {
       uint32_t time = (XdrvMailbox.payload < 50) ? 50 : XdrvMailbox.payload;
       int start_state = POWER_ON;               // Default on
       if (ArgC() > 1) {
-        char state_text[XdrvMailbox.data_len];
+        char state_text[XdrvMailbox.data_len +1];
         ArgV(state_text, 2);
         start_state = GetStateNumber(Trim(state_text));
         if (start_state < 0) {

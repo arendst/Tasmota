@@ -198,7 +198,7 @@ void TCPInit(void) {
 void CmndTCPStart(void) {
   int32_t tcp_port = XdrvMailbox.payload;
   if (ArgC() == 2) {
-    char sub_string[XdrvMailbox.data_len];
+    char sub_string[XdrvMailbox.data_len +1];
     ip_filter.fromString(ArgV(sub_string, 2));
     ip_filter_enabled = true;
   } else {
@@ -264,7 +264,7 @@ void CmndTCPConnect(void) {
   int32_t tcp_port = XdrvMailbox.payload;
 
   if (ArgC() == 2) {
-    char sub_string[XdrvMailbox.data_len];
+    char sub_string[XdrvMailbox.data_len +1];
     WiFiClient new_client;
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_TCP "Connecting to %s on port %d"), ArgV(sub_string, 2),tcp_port);
     if (new_client.connect(ArgV(sub_string, 2),tcp_port)) {

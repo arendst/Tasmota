@@ -322,7 +322,7 @@ bool PCA9685_Command(void) {
     return serviced;
   }
 
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   for (uint32_t ca = 0; ca < XdrvMailbox.data_len; ca++) {
     if ((' ' == XdrvMailbox.data[ca]) || ('=' == XdrvMailbox.data[ca])) {
       XdrvMailbox.data[ca] = ',';
@@ -333,7 +333,7 @@ bool PCA9685_Command(void) {
   }
   UpperCase(XdrvMailbox.data, XdrvMailbox.data);
 
-  char command[XdrvMailbox.data_len] = {0};
+  char command[XdrvMailbox.data_len +1] = {0};
   uint8_t dev;
   PCA9685_getCmdSuffix(ArgV(command, 1), &dev);
   char name[16];

@@ -266,7 +266,7 @@ bool HxCommand(void) {
   }
   bool any_value = (ArgC() > 1);
   long value;
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   if (any_value) { 
     value = strtol(ArgV(argument, 2), nullptr, 10);
   }

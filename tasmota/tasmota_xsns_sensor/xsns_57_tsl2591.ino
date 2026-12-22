@@ -107,7 +107,7 @@ bool tsl2591CommandSensor() {
     return false;
   }
 
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   long value = 0;
 
   for (uint32_t ca = 0; ca < XdrvMailbox.data_len; ca++) {

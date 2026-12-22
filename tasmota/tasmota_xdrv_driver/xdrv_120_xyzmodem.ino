@@ -1017,7 +1017,7 @@ void CmndXReceive(void) {
     XYZFile.trim1a = XYZT_TRIM;                      // Trim CP/M SUB from end of file - Default
     size_t option = strchrspn(XdrvMailbox.data, ',');
     if (option) {
-      char option_crc[XdrvMailbox.data_len];
+      char option_crc[XdrvMailbox.data_len +1];
       ArgV(option_crc, 2);
       XYZFile.trim1a = atoi(option_crc) &0x03;
       XdrvMailbox.data[option] = '\0';               // Force input end of string

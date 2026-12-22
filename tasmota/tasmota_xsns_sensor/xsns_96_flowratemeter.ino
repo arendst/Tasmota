@@ -294,7 +294,7 @@ void FlowRateMeterShow(bool json)
 \*********************************************************************************************/
 bool FlowRateMeterCommand(void) {
   bool show_parms = true;
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
 
   long value = 0;
   for (uint32_t ca = 0; ca < XdrvMailbox.data_len; ca++) {

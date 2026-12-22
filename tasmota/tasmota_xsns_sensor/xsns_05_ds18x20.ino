@@ -632,8 +632,8 @@ void (* const DSCommand[])(void) PROGMEM = {
 void CmndDSAlias(void) {
   // Ds18Alias 430516707FA6FF28,SensorName - Use SensorName instead of DS18B20
   // Ds18Alias 430516707FA6FF28,0          - Disable alias (default)
-  char Argument1[XdrvMailbox.data_len];
-  char Argument2[XdrvMailbox.data_len];
+  char Argument1[XdrvMailbox.data_len +1];
+  char Argument2[XdrvMailbox.data_len +1];
   char address[17];
 
   if (ArgC()==2) {
