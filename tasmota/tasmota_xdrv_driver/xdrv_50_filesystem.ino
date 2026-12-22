@@ -2057,6 +2057,16 @@ static bool UfsZipCalcFileCrc(const char *fs_path, uint8_t *rbuf, uint32_t *crc_
   return true;
 }
 
+static bool UfsZipSkipFile(const char *fs_path) {
+  // Skip Tasmota rotating FileLog files (/log01 .. /log16) which can fill UFS and change mid-stream
+  if ((strlen(fs_path) == 6) && !strncmp_P(fs_path, PSTR("/log"), 4) &&
+      isdigit((unsigned char)fs_path[4]) && isdigit((unsigned char)fs_path[5])) {
+    int idx = (fs_path[4] - '0') * 10 + (fs_path[5] - '0');
+    if ((idx >= 1) && (idx <= FILE_LOG_COUNT)) { return true; }
+  }
+  return false;
+}
+
 static bool UfsZipWalk(const char *fs_dir, uint8_t mode, void *zsp) {
   UfsZipStreamState *zs = (UfsZipStreamState*)zsp;
   File dir = dfsp->open(fs_dir, UFS_FILE_READ);
@@ -2092,6 +2102,11 @@ static bool UfsZipWalk(const char *fs_dir, uint8_t mode, void *zsp) {
         dir.close();
         return false;
       }
+      continue;
+    }
+
+    if (UfsZipSkipFile(child_fs)) {
+      entry.close();
       continue;
     }
 
