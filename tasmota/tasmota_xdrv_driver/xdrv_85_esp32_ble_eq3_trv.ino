@@ -341,7 +341,9 @@ struct eq3_device_t {
     };
   };
   int8_t RSSI;               // 1 Byte
+#ifdef USE_HOME_ASSISTANT
   uint8_t nextDiscoveryData; // 1 Byte
+#endif //USE_HOME_ASSISTANT
   uint8_t ValvePos;          // 1 Byte
   uint8_t Firmware;          // 1 Byte
   uint8_t battPercent;       // 1 Byte
@@ -372,7 +374,10 @@ uint8_t EQ3Retries = 4;
 uint8_t EQ3OnlyAliased = 0;
 bool opInProgress = false;
 bool EQ3AliasAsTopic = true;
+#ifdef USE_HOME_ASSISTANT
 int EQ3CurrentSingleSlot = 0;
+#endif //USE_HOME_ASSISTANT
+
 
 uint8_t EQ3TopicStyle = 1;
 bool EQ3HideFailedPoll = true;
@@ -466,7 +471,6 @@ bool EQ3Operation(const uint8_t* MAC, const uint8_t* data, int datalen, int cmdt
   NimBLEAddress addr((uint8_t*)MAC, 0); //type 0 is public
   op->addr = addr;
 
-  bool havechar = false;
   op->serviceUUID = NimBLEUUID(EQ3_Svc);
   op->characteristicUUID = NimBLEUUID(EQ3_rw_Char);
   op->notificationCharacteristicUUID = NimBLEUUID(EQ3_notify_Char);
@@ -907,6 +911,7 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
       case 0x3A: // Button event
         pos += 2;
         if (pos > ServiceDataLength) break;
+        if (buttonIdx > 2) break;
         eq3->buttonEvent[buttonIdx++] = ServiceData[pos - 1];
         AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Button event: 0x%02X", addrStr(addr), eq3->buttonEvent[buttonIdx - 1]);
         break;
@@ -931,7 +936,6 @@ int TaskEQ3advertismentCallback(BLE_ESP32::ble_advertisment_t* pStruct)
 
   int8_t RSSI = pStruct->RSSI;
   const uint8_t* addr = pStruct->addr;
-  std::string sname = advertisedDevice->getName();
 
   // Filter devices by alias
   const char* alias = BLE_ESP32::getAlias(addr);
@@ -945,7 +949,8 @@ int TaskEQ3advertismentCallback(BLE_ESP32::ble_advertisment_t* pStruct)
   bool found = matchPrefix(addr);
 
   // Identify device by device name; active scan needed
-  if (!found) {
+  if (!found && advertisedDevice->haveName()) {
+    const std::string& sname = advertisedDevice->getName();
     for (const char* eq3Name : EQ3Names) {
       if (sname.starts_with(eq3Name)) {
         found = true;
@@ -1174,9 +1179,15 @@ void EQ3Show(void)
         }
         WSContentSend_P(HTTP_EQ3_STATUS2, modeTitle, web_mode_icons[device.Mode]);
       }
-      if (device.batteryValid) WSContentSend_P(HTTP_EQ3_STATUS2,
-          (device.battPercent && device.battVoltValid) ? (String(device.battPercent) + "%") : (device.Battery ? D_LOW : D_OK),
-          device.Battery ? "🪫" : "🔋");
+      if (device.batteryValid) {
+        char battStr[5];
+        const char* battTitle = device.Battery ? D_LOW : D_OK;
+        if (device.battVoltValid) {
+          snprintf(battStr, sizeof(battStr), "%u%%", device.battPercent);
+          battTitle = battStr;
+        }
+        WSContentSend_P(HTTP_EQ3_STATUS2, battTitle, device.Battery ? "🪫" : "🔋");
+      }
     }
 
     WSContentSend_P(" <span title='" D_RSSI " %s' class='si'>", rssi);
@@ -1715,7 +1726,6 @@ bool mqtt_direct() {
     //AddLog(LOG_LEVEL_INFO, PSTR("cnt %d:%s"), i, items[i]);
   }
 
-  int EQ3index = 0;
   int MACindex = 0;
   int CMDindex = 0;
   if (strcasecmp(items[cnt-3], EQ3_TOPIC)) {
@@ -1724,11 +1734,9 @@ bool mqtt_direct() {
       //AddLog(LOG_LEVEL_INFO, PSTR("cnt-2 not %s"), PSTR(EQ3_TOPIC));
       return false; // not for us
     } else {
-      EQ3index = cnt - 2;
       MACindex = cnt - 1;
     }
   } else {
-    EQ3index = cnt - 3;
     MACindex = cnt - 2;
     CMDindex = cnt - 1;
   }
@@ -1769,7 +1777,7 @@ bool mqtt_direct() {
   return true;
 }
 
-
+#ifdef USE_HOME_ASSISTANT
 ///////////////////////////////////////////////
 // starts a completely fresh MQTT message.
 // sends ONE sensor's worth of HA discovery msg
@@ -1798,7 +1806,6 @@ void EQ3DiscoveryOneEQ3() {
     return;
   }
 
-#ifdef USE_HOME_ASSISTANT
   if(Settings->flag.hass_discovery) {
     eq3_device_t* p;
     do {
@@ -1900,9 +1907,8 @@ void EQ3DiscoveryOneEQ3() {
     }
   } // end if hass discovery
   //AddLog_P(LOG_LEVEL_DEBUG, PSTR("M32: %s: show some %d %s"), D_CMND_MI32, MI32.mqttCurrentSlot, TasmotaGlobal.mqtt_data);
-#endif //USE_HOME_ASSISTANT
-
 }
+#endif //USE_HOME_ASSISTANT
 
 } // end namespace EQ3_ESP32
 
