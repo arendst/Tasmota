@@ -177,6 +177,7 @@
 
 #undef USE_ESP32_SENSORS
 #undef USE_UFILESYS
+#undef USE_UFILESYS_ZIP
 #undef GUI_TRASH_FILE
 #undef GUI_EDIT_FILE
 #undef USE_PING
