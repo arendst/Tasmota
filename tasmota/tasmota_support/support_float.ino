@@ -84,31 +84,29 @@ float fmodf(float x, float y)
 float FastPrecisePowf(const float x, const float y)
 {
   // https://martin.ankerl.com/2012/01/25/optimized-approximative-pow-in-c-and-cpp/
-  // calculate approximation with fraction of the exponent
+  if ((0 == x) && (y != 0)) { return (y > 0) ? 0.0f : INFINITY; }
+  const int32_t one = 0x3F800000;                            // 1.0f
   const int32_t offset = 1064866808;                         // Single precision equivalent of 1072632447 for the high word of a double
   int32_t e = abs((int32_t)y);
-  union {
-    float f;
-    int32_t i;
-  } u = { x };
+  union { float f; int32_t i; } u = { x };
   float scaled = (y - e) * (float)(u.i - offset);
-  if (scaled < -(float)offset) {
-    u.i = 0;                                                 // Underflow to zero
-  } else if (scaled > (float)(0x7F800000 - offset)) {
-    u.i = 0x7F800000;                                        // Overflow to infinity
-  } else {
-    u.i = (int32_t)scaled + offset;
-  }
+  if (scaled > 2.0e9f) { scaled = 2.0e9f; }
+  else if (scaled < -2.0e9f) { scaled = -2.0e9f; }
+  // Split in mantissa and exponent as the fractional part alone may not fit in a float
+  int32_t bits = (int32_t)scaled + (offset - one);
+  int32_t n = bits >> 23;
+  u.i = (bits & 0x7FFFFF) + one;
   // exponentiation by squaring with the exponent's integer part
   float a = x;
-  float r = 1.0f;
+  float r = u.f;
   while (e) {
-    if (e & 1) {
-      r *= a;
-    }
+    if (e & 1) { r *= a; }
     a *= a;
     e >>= 1;
   }
+  u.i = (127 + n / 2) << 23;                                 // Apply exponent in two steps
+  r *= u.f;
+  u.i = (127 + n - n / 2) << 23;
   return r * u.f;
 }
 

@@ -47,8 +47,7 @@ float JsonParserToken::json_strtof(const char* s) {
   const char*  p     = s;
   uint32_t     value = 0;
   int32_t      sign  = +1;
-  float        factor = 1.0f;
-  float        divisor = 1.0f;
+  int32_t      exponent = 0;
   uint32_t     base = 10;   // support hex mode if start with Ox or OX
   // unsigned int expo;
 
@@ -72,7 +71,7 @@ float JsonParserToken::json_strtof(const char* s) {
     if (value <= (UINT32_MAX - v) / base) {
       value = value * base + v;
     } else {
-      factor *= base;
+      exponent++;
     }
     p++;
   }
@@ -82,13 +81,24 @@ float JsonParserToken::json_strtof(const char* s) {
     while ((v = asc2byte(*p)) >= 0) {
       if (value <= (UINT32_MAX - v) / base) {
         value = value * base + v;
-        divisor *= base;
+        exponent--;
       }
       p++;
     }
   }
 
-  return value * factor / divisor * sign;
+  float result = value;
+  bool negative = (exponent < 0);
+  if (negative) { exponent = -exponent; }
+  while (exponent) {
+    float scale = 1.0f;              // Scale in steps as the full scale may not fit in a float
+    for (uint32_t i = 0; exponent && (i < 16); i++) {
+      scale *= base;
+      exponent--;
+    }
+    if (negative) { result /= scale; } else { result *= scale; }
+  }
+  return result * sign;
 }
 
 // Slower version with the accuracy of double. Used by Zigbee for integers with more than 24 bits
