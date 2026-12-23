@@ -52,8 +52,8 @@ bool ArmtronixSetChannels(void)
 void LightSerial2Duty(uint8_t duty1, uint8_t duty2)
 {
   if (ArmtronixSerial && !Armtronix.ignore_dim) {
-    duty1 = ((float)duty1)/2.575757; //max 99
-    duty2 = ((float)duty2)/2.575757; //max 99
+    duty1 = ((float)duty1)/2.575757f; //max 99
+    duty2 = ((float)duty2)/2.575757f; //max 99
     Armtronix.dim_state[0] = duty1;
     Armtronix.dim_state[1] = duty2;
     ArmtronixSerial->print("Dimmer1:");
@@ -122,7 +122,7 @@ void ArmtronixSerialInput(void)
       for (uint32_t i =0; i<2; i++) {
         newDimState[i] = answer.substring(commaIndex+1,answer.indexOf(',',commaIndex+1)).toInt();
         if (newDimState[i] != Armtronix.dim_state[i]) {
-          temp = ((float)newDimState[i])*1.01010101010101; //max 255
+          temp = ((float)newDimState[i])*1.01010101010101f; //max 255
           Armtronix.dim_state[i] = newDimState[i];
           Armtronix.ignore_dim = true;
           snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_CHANNEL "%d %d"),i+1, temp);

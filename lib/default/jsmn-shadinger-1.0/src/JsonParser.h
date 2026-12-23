@@ -112,7 +112,8 @@ public:
   JsonParserArray getArray(void) const;
 
   // general parser from string to int/hex/float
-  static double json_strtof(const char* s);
+  static float json_strtof(const char* s);
+  static double json_strtod(const char* s);
 
 public:
   // the following should be 'protected' but then it can't be accessed by iterators

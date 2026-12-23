@@ -40,10 +40,69 @@ static int32_t asc2byte(char chr) {
  * To remove code, exponents are not parsed
  * (commented out below, just in case we need them after all)
  * 
- * Moved to double to be able to parse 32 bits int as well without loss in accuracy
+ * json_strtof() collects the digits in a 32 bits integer to keep the accuracy without using double
 \*********************************************************************************************/
 // Inspired from https://searchcode.com/codesearch/view/22115068/
-double JsonParserToken::json_strtof(const char* s) {
+float JsonParserToken::json_strtof(const char* s) {
+  const char*  p     = s;
+  uint32_t     value = 0;
+  int32_t      sign  = +1;
+  int32_t      exponent = 0;
+  uint32_t     base = 10;   // support hex mode if start with Ox or OX
+  // unsigned int expo;
+
+  while (isspace(*p)){    // skip any leading white-spaces
+    p++;
+  }
+
+  switch (*p) {
+    case '-': sign = -1;    // no break on purpose
+    case '+': p++;
+    default : break;
+  }
+
+  if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {    // detect hex mode
+    base = 16;
+    p += 2;
+  }
+
+  int32_t v;    // temp nibble value
+  while ((v = asc2byte(*p)) >= 0) {
+    if (value <= (UINT32_MAX - v) / base) {
+      value = value * base + v;
+    } else {
+      exponent++;
+    }
+    p++;
+  }
+
+  if (*p == '.' ) {
+    p++;
+    while ((v = asc2byte(*p)) >= 0) {
+      if (value <= (UINT32_MAX - v) / base) {
+        value = value * base + v;
+        exponent--;
+      }
+      p++;
+    }
+  }
+
+  float result = value;
+  bool negative = (exponent < 0);
+  if (negative) { exponent = -exponent; }
+  while (exponent) {
+    float scale = 1.0f;              // Scale in steps as the full scale may not fit in a float
+    for (uint32_t i = 0; exponent && (i < 16); i++) {
+      scale *= base;
+      exponent--;
+    }
+    if (negative) { result /= scale; } else { result *= scale; }
+  }
+  return result * sign;
+}
+
+// Slower version with the accuracy of double. Used by Zigbee for integers with more than 24 bits
+double JsonParserToken::json_strtod(const char* s) {
   const char*  p     = s;
   double        value = 0.;
   int32_t      sign  = +1;
