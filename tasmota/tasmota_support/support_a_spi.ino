@@ -87,8 +87,8 @@ void SpiWaitPending(uint32_t bus) {
 // Bus 1 is the global `SPI` object; any other hardware SPI is HSPI, i.e. Tasmota bus 2.
 extern "C" void __real_spiTransaction(spi_t *spi, uint32_t clockDiv, uint8_t dataMode, uint8_t bitOrder);
 // Keep the linker-wrapped entry independent of neighboring LTO code (see __wrap_delay in support.ino)
-extern "C" __attribute__((noipa, used, section(".text.__wrap_spiTransaction")))
-void __wrap_spiTransaction(spi_t *spi, uint32_t clockDiv, uint8_t dataMode, uint8_t bitOrder) {
+// Signature must stay on one line starting with `extern "C"`, or the .ino prototype generator adds a C++ prototype
+extern "C" __attribute__((noipa, used, section(".text.__wrap_spiTransaction"))) void __wrap_spiTransaction(spi_t *spi, uint32_t clockDiv, uint8_t dataMode, uint8_t bitOrder) {
 #ifdef USE_SPI
   if (spi_pending_wait[0] || spi_pending_wait[1]) {     // fast path: nothing registered
     SpiWaitPending((spi == SPI.bus()) ? 1 : 2);          // block until the background transfer is done
