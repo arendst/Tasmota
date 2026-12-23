@@ -748,8 +748,8 @@ void AdcGetCurrentPower(uint32_t channel, uint32_t factor) {
     }
 //    AddLog(LOG_LEVEL_DEBUG, PSTR("min: %u, max:%u, dif:%u"), analog_min, analog_max, analog_max-analog_min);
     Adc[channel].current = (float)(analog_max-analog_min) * ((float)(Adc[channel].param[1]) / 100000);
-    if (Adc[channel].current < (((float)Adc[channel].param[3]) / 10000.0)) {
-      Adc[channel].current = 0.0;
+    if (Adc[channel].current < (((float)Adc[channel].param[3]) / 10000.0f)) {
+      Adc[channel].current = 0.0f;
     }
   } else {
     analog = AdcRead(Adc[channel].pin, 5);

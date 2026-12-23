@@ -444,13 +444,13 @@ float TuyaAdjustedTemperature(int16_t packetValue, uint8_t res)
     switch (res)
     {
     case 1:
-        return (float)packetValue / 10.0;
+        return (float)packetValue / 10.0f;
         break;
     case 2:
-        return (float)packetValue / 100.0;
+        return (float)packetValue / 100.0f;
         break;
     case 3:
-        return (float)packetValue / 1000.0;
+        return (float)packetValue / 1000.0f;
         break;
     default:
         return (float)packetValue;
@@ -1062,7 +1062,7 @@ void TuyaProcessStatePacket(void) {
 
           if (RtcTime.valid) {
             if (Tuya.lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
-              Energy->kWhtoday[0] += Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0;
+              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0f);
               EnergyUpdateToday();
             }
             Tuya.lastPowerCheckTime = Rtc.utc_time;
@@ -1202,7 +1202,7 @@ void TuyaProcessStatePacket(void) {
 
           if (RtcTime.valid) {
             if (Tuya.lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
-              Energy->kWhtoday[0] += Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0;
+              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0f);
               EnergyUpdateToday();
             }
             Tuya.lastPowerCheckTime = Rtc.utc_time;

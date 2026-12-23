@@ -436,7 +436,9 @@ int TextToInt(char *str)
 }
 
 char* dtostrfd(double number, unsigned char prec, char *s) {
-  if ((isnan(number)) || (isinf(number))) {  // Fix for JSON output (https://stackoverflow.com/questions/1423081/json-left-out-infinity-and-nan-json-status-in-ecmascript)
+  uint64_t bits;                                      // Check exponent bits as isnan() and isinf() need soft double compare functions
+  memcpy(&bits, &number, sizeof(bits));
+  if (0x7FF == ((uint32_t)(bits >> 52) & 0x7FF)) {    // NaN or Inf - Fix for JSON output (https://stackoverflow.com/questions/1423081/json-left-out-infinity-and-nan-json-status-in-ecmascript)
     strcpy_P(s, PSTR("null"));
     return s;
   }
@@ -1033,7 +1035,7 @@ float CalcTempHumToAbsHum(float t, float h) {
     t = (t - 32) / 1.8f;                                       // Celsius
   }
 
-  float temp = FastPrecisePow(2.718281828f, (17.67f * t) / (t + 243.5f));
+  float temp = FastPrecisePowf(2.718281828f, (17.67f * t) / (t + 243.5f));
 
   const float mw = 18.01534f;                                  // Molar mass of water g/mol
   const float r = 8.31447215f;                                 // Universal gas constant J/mol/K

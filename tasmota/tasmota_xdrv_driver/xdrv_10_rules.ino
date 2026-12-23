@@ -1679,8 +1679,8 @@ bool evaluateComparisonExpression(const char *expression, int len)
   String leftExpr, rightExpr;
   int8_t compareOp = parseCompareExpression(compare_expression, leftExpr, rightExpr);
 
-  double leftValue = evaluateExpression(leftExpr.c_str(), leftExpr.length());
-  double rightValue = evaluateExpression(rightExpr.c_str(), rightExpr.length());
+  float leftValue = evaluateExpression(leftExpr.c_str(), leftExpr.length());
+  float rightValue = evaluateExpression(rightExpr.c_str(), rightExpr.length());
   switch (compareOp) {
     case COMPARE_OPERATOR_EXACT_DIVISION:
       bResult = (rightValue != 0 && leftValue == int(leftValue)
