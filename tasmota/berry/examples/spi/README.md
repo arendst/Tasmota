@@ -40,9 +40,8 @@ The module initializes the configured SPI bus on demand, never ends it and
 never reinitializes a running bus.
 
 Shared peripherals must use SPI transactions on the Arduino `SPI` object.
-Transfers are not serialized with drivers that use the ESP-IDF `spi_master`
-driver on the same host, like uDisplay with DMA enabled: do not share bus 1
-with such a display.
+A uDisplay SPI display may share bus 1, with or without DMA: before each
+transaction, Tasmota waits for a pending async DMA transfer of the display.
 
 ### CC1101 packet transport
 

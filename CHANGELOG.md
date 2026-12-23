@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 - LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` (#25447)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz (#25449)
 - LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks) (#25448)
+- Berry `spi` module
 
 ### Breaking Changed
 
@@ -39,6 +40,7 @@ All notable changes to this project will be documented in this file.
 - ADC joystick divide by zero (#25459)
 - Buffers for `ArgV()` one byte too small (#25466)
 - Too small command buffers in INA219, TM1650 and LD2402 (#25470)
+- ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands)
 
 ### Removed
 

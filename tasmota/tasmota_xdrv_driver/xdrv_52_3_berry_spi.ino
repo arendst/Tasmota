@@ -21,8 +21,9 @@
  * `dev.transfer(tx:bytes) -> bytes`
  * `dev.close()`
  *
- * Uses the Arduino `SPI` object on the configured bus 1. Native drivers driving the same
- * host through the ESP-IDF spi_master driver (uDisplay with DMA) are not serialized.
+ * Uses the Arduino `SPI` object on the configured bus 1. SPI.beginTransaction() first waits
+ * for a background transfer of another driver on the same bus (uDisplay async DMA) to finish,
+ * through the spiTransaction() linker wrap in support_a_spi.ino.
  *
  * No radio protocol or interrupt handler belongs here. In particular, CC1101
  * GDO0 can be configured as Counter1_n and observed with gpio.counter_read(0).
