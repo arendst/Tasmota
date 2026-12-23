@@ -27,6 +27,20 @@
 bool udisp_init_done = false;
 uint8_t ctouch_counter;
 
+#if defined(ESP32) && defined(USE_SPI)
+// With async DMA, pushColors() returns while the pixels are still being sent in background.
+// The display registers UDispWaitPendingDma() with SpiSetPendingWait(): every Arduino SPI
+// transaction on its bus (SD card, Berry `spi`, and uDisplay's own commands) then blocks until
+// the DMA transfer is finished before reconfiguring the bus. See support_a_spi.ino.
+uDisplay *udisp_async_dma = nullptr;    // display using async DMA, or nullptr
+uint8_t udisp_async_dma_bus = 0;        // its SPI bus (1 or 2), 0 if none registered
+
+// Blocks until the pending DMA transfer of the display is complete
+void UDispWaitPendingDma(void) {
+  if (udisp_async_dma) { udisp_async_dma->dmaWait(); }
+}
+#endif  // ESP32 && USE_SPI
+
 #ifdef USE_UFILESYS
 extern FS *ffsp;
 #endif
@@ -337,6 +351,12 @@ Renderer *Init_uDisplay(const char *desc) {
 
     // init renderer
     if (renderer) {
+#if defined(ESP32) && defined(USE_SPI)
+      // unregister before deleting, the wait function must not reference a deleted display
+      if (udisp_async_dma_bus) { SpiSetPendingWait(udisp_async_dma_bus, nullptr); }
+      udisp_async_dma_bus = 0;
+      udisp_async_dma = nullptr;
+#endif  // ESP32 && USE_SPI
       delete renderer;
       AddLog(LOG_LEVEL_DEBUG, PSTR("DSP: reinit"));
     }
@@ -467,6 +487,14 @@ Renderer *Init_uDisplay(const char *desc) {
 
     renderer = udisp->Init();
     if (!renderer) return 0;
+#if defined(ESP32) && defined(USE_SPI)
+    // async DMA: let other drivers on the same SPI bus wait for our background transfers
+    udisp_async_dma_bus = udisp->asyncDmaBus();
+    if (udisp_async_dma_bus) {
+      udisp_async_dma = udisp;
+      SpiSetPendingWait(udisp_async_dma_bus, UDispWaitPendingDma);
+    }
+#endif  // ESP32 && USE_SPI
 
     fg_color = renderer->fgcol();
     bg_color = renderer->bgcol();
