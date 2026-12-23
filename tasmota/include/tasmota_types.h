@@ -782,8 +782,8 @@ typedef struct {
   uint8_t       user_template_base;        // 71F
   uint32_t      sensors2[2];               // 720  Disable individual (0) sensor drivers 129..160 / (1) GUI sensor 129..160 output
 
-  uint16_t      knx_GA_read;               // 728  Relay read flags for ten send addresses
-  uint8_t       free_72A[4];               // 72A
+  uint8_t       free_728[4];               // 728
+  uint16_t      knx_GA_read;               // 72C  Relay read flags for ten send addresses
 
   uint8_t       virtual_relays;            // 72E
 #ifdef ESP8266
