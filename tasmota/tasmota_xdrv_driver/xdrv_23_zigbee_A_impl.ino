@@ -2486,6 +2486,9 @@ bool Xdrv23(uint32_t function) {
         }
         break;
       case FUNC_LOOP:
+#ifdef USE_ZIGBEE_ZNP
+      case FUNC_SLEEP_LOOP:   // not for EZSP, it sends one packet per loop and shares the serial port with the MCU upload
+#endif  // USE_ZIGBEE_ZNP
         if (ZigbeeSerial) {
           ZigbeeInputLoop();
           ZigbeeOutputLoop();   // send any outstanding data
@@ -2493,12 +2496,6 @@ bool Xdrv23(uint32_t function) {
         }
         if (zigbee.state_machine) {
           ZigbeeStateMachine_Run();
-        }
-        break;
-      case FUNC_SLEEP_LOOP:
-        // Only one frame is handled per loop, so don't sleep while the next one is waiting
-        if (!TasmotaGlobal.skip_sleep && ZigbeeSerial && ZigbeeSerial->available()) {
-          TasmotaGlobal.skip_sleep = 1;
         }
         break;
 #ifdef USE_WEBSERVER
