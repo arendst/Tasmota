@@ -52,6 +52,7 @@ All notable changes to this project will be documented in this file.
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) (#25475)
 - Shutter relay stays on after a restart during a movement (#25487)
 - iFan03 relay 2 stays on after a change from speed 1 to 3 (#25488)
+- TuyaMCU out-of-bounds my_gp.io[18] causes boot loop and module reset (16.1.0 regression) (#25489)
 
 ### Removed
 

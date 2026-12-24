@@ -1922,17 +1922,20 @@ void TuyaNormalPowerModePacketProcess(void)
         uint8_t key1_gpio = pTuya->buffer[7];
         bool key1_set = false;
         bool led1_set = false;
-        for (uint32_t i = 0; i < nitems(Settings->my_gp.io); i++) {
-          if (Settings->my_gp.io[i] == AGPIO(GPIO_LED1)) led1_set = true;
-          else if (Settings->my_gp.io[i] == AGPIO(GPIO_KEY1)) key1_set = true;
-        }
-        if (!Settings->my_gp.io[led1_gpio] && !led1_set) {
-          Settings->my_gp.io[led1_gpio] = AGPIO(GPIO_LED1);
-          TasmotaGlobal.restart_flag = 2;
-        }
-        if (!Settings->my_gp.io[key1_gpio] && !key1_set) {
-          Settings->my_gp.io[key1_gpio] = AGPIO(GPIO_KEY1);
-          TasmotaGlobal.restart_flag = 2;
+        if ((led1_gpio < nitems(Settings->my_gp.io)) &&
+            (key1_gpio < nitems(Settings->my_gp.io))) {
+          for (uint32_t i = 0; i < nitems(Settings->my_gp.io); i++) {
+            if (Settings->my_gp.io[i] == AGPIO(GPIO_LED1)) led1_set = true;
+            else if (Settings->my_gp.io[i] == AGPIO(GPIO_KEY1)) key1_set = true;
+          }
+          if (!Settings->my_gp.io[led1_gpio] && !led1_set) {
+            Settings->my_gp.io[led1_gpio] = AGPIO(GPIO_LED1);
+            TasmotaGlobal.restart_flag = 2;
+          }
+          if (!Settings->my_gp.io[key1_gpio] && !key1_set) {
+            Settings->my_gp.io[key1_gpio] = AGPIO(GPIO_KEY1);
+            TasmotaGlobal.restart_flag = 2;
+          }
         }
       }
       // next send now done as part of startup state machine

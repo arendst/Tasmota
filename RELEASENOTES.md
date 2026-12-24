@@ -158,6 +158,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Hue emulation for split RGB/white lights (SetOption37 128) [#25471](https://github.com/arendst/Tasmota/issues/25471)
 - KNX relay readback after power restoration [#25472](https://github.com/arendst/Tasmota/issues/25472)
 - HRG15 stops reporting data some minutes after a restart [#25422](https://github.com/arendst/Tasmota/issues/25422)
+- TuyaMCU out-of-bounds my_gp.io[18] causes boot loop and module reset (16.1.0 regression) [#25489](https://github.com/arendst/Tasmota/issues/25489)
 - Shutter relay stays on after a restart during a movement [#25487](https://github.com/arendst/Tasmota/issues/25487)
 - iFan03 relay 2 stays on after a change from speed 1 to 3 [#25488](https://github.com/arendst/Tasmota/issues/25488)
 - LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink) [#25450](https://github.com/arendst/Tasmota/issues/25450)
