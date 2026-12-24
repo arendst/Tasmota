@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks) (#25448)
 - Berry `spi` module (#25359)
 - PCA9538 8-bit I/O expander support to xdrv_69 (#25426)
+- KNX an optional Read flag for relay status group addresses (#25481)
 
 ### Breaking Changed
 
