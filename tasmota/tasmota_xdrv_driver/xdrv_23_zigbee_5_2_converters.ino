@@ -158,8 +158,11 @@ public:
     }
     transact_seq = buf.get8(i++);
     cmd_id = buf.get8(i++);
+    // `len` is read from the frame, so keep the payload within the bytes really received
+    uint32_t end = offset + len;
+    if (end > buf.len()) { end = buf.len(); }
     ZCLFrame zcl_frame(frame_control.d8, manuf_code, transact_seq, cmd_id,
-                       (const char *)(buf.buf() + i), len + offset - i,
+                       (const char *)(buf.buf() + i), (i < end) ? end - i : 0,
                        clusterid, groupid,
                        srcaddr, srcendpoint, dstendpoint, wasbroadcast,
                        linkquality, securityuse, seqnumber);
@@ -508,7 +511,7 @@ uint32_t parseSingleAttribute(Z_attribute & attr, const SBuffer &buf,
         len = (attrtype <= Zstring) ? buf.get8(i) : buf.get16(i);    // len is 8 or 16 bits
         i += (attrtype <= Zstring) ? 1 : 2;                                   // increment pointer
         if (i + len > buf.len()) {        // make sure we don't get past the buffer
-          len = buf.len() - i;
+          len = (i < buf.len()) ? buf.len() - i : 0;    // the length byte itself may be missing
         }
 
         // check if we can safely use a string

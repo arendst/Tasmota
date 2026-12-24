@@ -430,6 +430,11 @@ void Z_attribute::setRaw(const void* buf, size_t len) {
 
 void Z_attribute::setBuf(const SBuffer &buf, size_t index, size_t len) {
   freeVal();
+  if (index >= buf.len()) {                     // make sure we don't get past the buffer
+    len = 0;
+  } else if (len > buf.len() - index) {
+    len = buf.len() - index;
+  }
   if (len) {
     val.bval = new SBuffer(len);
     val.bval->addBuffer(buf.buf(index), len);
