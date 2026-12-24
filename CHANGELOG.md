@@ -50,6 +50,7 @@ All notable changes to this project will be documented in this file.
 - Hue emulation for split RGB/white lights (SetOption37 128) (#25471)
 - KNX relay readback after power restoration (#25472)
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) (#25475)
+- Shutter relay stays on after a restart during a movement (#25487)
 
 ### Removed
 
