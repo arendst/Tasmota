@@ -159,6 +159,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - KNX relay readback after power restoration [#25472](https://github.com/arendst/Tasmota/issues/25472)
 - HRG15 stops reporting data some minutes after a restart [#25422](https://github.com/arendst/Tasmota/issues/25422)
 - Shutter relay stays on after a restart during a movement [#25487](https://github.com/arendst/Tasmota/issues/25487)
+- iFan03 relay 2 stays on after a change from speed 1 to 3 [#25488](https://github.com/arendst/Tasmota/issues/25488)
 - LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink) [#25450](https://github.com/arendst/Tasmota/issues/25450)
 - LoRa RadioLib SX127x driver dropping LoRaWan downlinks (no payload CRC) when receiving with inverted IQ [#25448](https://github.com/arendst/Tasmota/issues/25448)
 - ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
