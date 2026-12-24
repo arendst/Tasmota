@@ -2495,6 +2495,12 @@ bool Xdrv23(uint32_t function) {
           ZigbeeStateMachine_Run();
         }
         break;
+      case FUNC_SLEEP_LOOP:
+        // Only one frame is handled per loop, so don't sleep while the next one is waiting
+        if (!TasmotaGlobal.skip_sleep && ZigbeeSerial && ZigbeeSerial->available()) {
+          TasmotaGlobal.skip_sleep = 1;
+        }
+        break;
 #ifdef USE_WEBSERVER
       case FUNC_WEB_SENSOR:
         ZigbeeShow();
