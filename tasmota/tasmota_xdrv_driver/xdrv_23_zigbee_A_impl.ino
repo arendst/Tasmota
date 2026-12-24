@@ -2486,6 +2486,9 @@ bool Xdrv23(uint32_t function) {
         }
         break;
       case FUNC_LOOP:
+#ifdef USE_ZIGBEE_ZNP
+      case FUNC_SLEEP_LOOP:   // not for EZSP, it sends one packet per loop and shares the serial port with the MCU upload
+#endif  // USE_ZIGBEE_ZNP
         if (ZigbeeSerial) {
           ZigbeeInputLoop();
           ZigbeeOutputLoop();   // send any outstanding data
