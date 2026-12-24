@@ -1261,6 +1261,18 @@ bool ShutterStatus(void) {
   return false;
 }
 
+void ShutterStopAll(void)
+{
+  for (uint32_t i = 0; i < TasmotaGlobal.shutters_present; i++) {
+    if (Shutter[i].direction != 0) {
+      Shutter[i].target_position = Shutter[i].real_position;
+      Shutter[i].tilt_target_pos = Shutter[i].tilt_real_pos;
+      TasmotaGlobal.last_source = SRC_SHUTTER;
+    }
+  }
+  ShutterUpdatePosition();
+}
+
 void ShutterToggle(bool dir)
 {
   AddLog(LOG_LEVEL_DEBUG, PSTR("SHT: Toggle: %d, i %d, dir %d, lastdir %d"), XdrvMailbox.payload, XdrvMailbox.index, dir, Shutter[XdrvMailbox.index-1].lastdirection);
@@ -2404,6 +2416,12 @@ bool Xdrv27(uint32_t function)
       case FUNC_INIT:
         ShutterInit();
         break;
+      case FUNC_ABOUT_TO_RESTART:
+        ShutterStopAll();
+        break;
+      case FUNC_SAVE_BEFORE_RESTART:
+        Settings->power &= ~ShutterGlobal.RelayShutterMask;  // Do not restore shutter relays as a restart ends the movement
+        break;
       case FUNC_RESET_SETTINGS:
         ShutterSettingsLoad(1);
       break;
@@ -2449,7 +2467,7 @@ bool Xdrv27(uint32_t function)
         //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: FUNC_SET_POWER Relaymask %d SwitchedRelay:%d by %s, payload %d, powermask %d"), ShutterGlobal.RelayOldMask, ShutterGlobal.LastChangedRelay,GetTextIndexed(stemp1, sizeof(stemp1), TasmotaGlobal.last_source, kCommandSource),XdrvMailbox.payload, TasmotaGlobal.power);
         save_powermatrix = TasmotaGlobal.power; // can be changed in ShutterRelayChanged
         if (!ShutterGlobal.LastChangedRelay) {
-          ShutterGlobal.skip_relay_change = 1;
+          ShutterGlobal.skip_relay_change = (SRC_RESTART != TasmotaGlobal.last_source);  // Set all relays on restart as they may still be on
           //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("INVALID REQUEST"));
         } else {
           ShutterRelayChanged();
