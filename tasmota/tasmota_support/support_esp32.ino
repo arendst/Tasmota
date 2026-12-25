@@ -119,7 +119,7 @@ bool NvmLoad(const char *sNvsName, const char *sName, void *pSettings, unsigned 
   return true;
 }
 
-void NvmSave(const char *sNvsName, const char *sName, const void *pSettings, unsigned nSettingsLen) {
+bool NvmSave(const char *sNvsName, const char *sName, const void *pSettings, unsigned nSettingsLen) {
 #ifdef USE_WEBCAM
   WcInterrupt(0);  // Stop stream if active to fix TG1WDT_SYS_RESET
 #endif
@@ -128,13 +128,14 @@ void NvmSave(const char *sNvsName, const char *sName, const void *pSettings, uns
   if (result != ESP_OK) {
     AddLog(LOG_LEVEL_DEBUG, PSTR("NVS: Error %d"), result);
   } else {
-    nvs_set_blob(handle, sName, pSettings, nSettingsLen);
-    nvs_commit(handle);
+    result = nvs_set_blob(handle, sName, pSettings, nSettingsLen);
+    if (ESP_OK == result) { result = nvs_commit(handle); }
     nvs_close(handle);
   }
 #ifdef USE_WEBCAM
   WcInterrupt(1);
 #endif
+  return (ESP_OK == result);
 }
 
 int32_t NvmErase(const char *sNvsName) {
@@ -204,9 +205,15 @@ uint32_t SettingsRead(void *data, size_t size) {
 
 void SettingsWrite(const void *pSettings, unsigned nSettingsLen) {
 #ifdef USE_UFILESYS
-  TfsSaveFile(TASM_FILE_SETTINGS, (const uint8_t*)pSettings, nSettingsLen);
+  bool file_saved = TfsSaveFile(TASM_FILE_SETTINGS, (const uint8_t*)pSettings, nSettingsLen);
 #endif
-  NvmSave("main", "Settings", pSettings, nSettingsLen);
+  if (!NvmSave("main", "Settings", pSettings, nSettingsLen)) { return; }
+#ifdef USE_UFILESYS
+  if (!file_saved) {
+    // Only discard the stale file after NVS has committed the new settings.
+    TfsDeleteFile(TASM_FILE_SETTINGS);
+  }
+#endif
 }
 
 void QPCRead(void *pSettings, unsigned nSettingsLen) {
