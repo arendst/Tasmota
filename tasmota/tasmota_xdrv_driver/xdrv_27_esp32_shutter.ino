@@ -181,6 +181,7 @@ struct SHUTTER {
   uint16_t min_TiltChange = 0;         // minimum change of the tilt before the shutter operates. different for PWM and time based operations
   uint16_t last_reported_time = 0;     // get information on skipped 50ms loop() slots
   uint32_t last_stop_time = 0;         // record the last time the relay was switched off
+  bool     start_pending = false;      // start waits for the motor to stop. Cleared by any newer command
   uint8_t  button_simu_pressed = 0;    // record if both button where pressed simultanously
 } Shutter[MAX_SHUTTERS_ESP32];
 
@@ -352,7 +353,7 @@ bool ShutterButtonHandler(void)
   // handle on button release: start shutter on shortpress and stop running shutter after longpress.
   if (NOT_PRESSED == button
       && !ShutterSettings.shutter_button[button_index].position[3].mqtt_broadcast // do not stop on hold release if broadcast
-      && Shutter[shutter_index].direction != 0                                    // only act on shutters activly moving
+      && (Shutter[shutter_index].direction != 0 || Shutter[shutter_index].start_pending) // only act on shutters activly moving or about to
       && Button.hold_timer[button_index]   > 0                                    // kick in on first release of botton. do not check for multipress
       ) 
   {
@@ -879,8 +880,9 @@ uint8_t ShutterRealToPercentPosition(int32_t realpos, uint32_t index)
   return realpercent;
 }
 
-void ShutterRelayChanged(void)
+bool ShutterRelayChanged(void)
 {
+  // Return false if the relay change is replaced by a newer command
   // ShutterGlobal.RelayCurrentMask = binary relay that was recently changed and cause an Action
   // powerstate_local = binary powermatrix and relays from shutter: 0..3
   // relays_changed = bool if one of the relays that belong to the shutter changed not by shutter or pulsetimer
@@ -894,6 +896,7 @@ void ShutterRelayChanged(void)
     //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Shtr%d, Source %s, Powerstate %ld, RelayMask %d, ManualChange %d"),
     //  i+1, GetTextIndexed(stemp1, sizeof(stemp1), TasmotaGlobal.last_source, kCommandSource), powerstate_local,ShutterGlobal.RelayCurrentMask,manual_relays_changed);
     if (manual_relays_changed) {
+      Shutter[i].start_pending = false;
       ShutterLimitRealAndTargetPositions(i);
       switch (Shutter[i].switch_mode ) {
         case SHT_PULSE:
@@ -927,7 +930,7 @@ void ShutterRelayChanged(void)
             int32_t target   = (powerstate_local == 1) ? Shutter[i].open_max : 0;
 
             if (direction != 0) {
-              ShutterStartInit(i, direction, target);
+              if (!ShutterStartInit(i, direction, target)) { return false; }
             } else {
               Shutter[i].target_position = Shutter[i].real_position;
               Shutter[i].last_stop_time  = millis();
@@ -937,7 +940,7 @@ void ShutterRelayChanged(void)
           case SHT_TIME_GARAGE:
             switch (powerstate_local) {
               case 1:
-                ShutterStartInit(i, Shutter[i].lastdirection * -1, Shutter[i].lastdirection == 1 ? 0 : Shutter[i].open_max);
+                if (!ShutterStartInit(i, Shutter[i].lastdirection * -1, Shutter[i].lastdirection == 1 ? 0 : Shutter[i].open_max)) { return false; }
                 AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Shtr%d Garage. NewTarget %d"), i, Shutter[i].target_position);
                 break;
               default:
@@ -947,6 +950,7 @@ void ShutterRelayChanged(void)
         AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Shtr%d, Target %ld, Power: %d, tiltmv: %d"), i+1, Shutter[i].target_position, powerstate_local,Shutter[i].tiltmoving);
 		 } // if (manual_relays_changed)
   } // for (uint32_t i = 0; i < TasmotaGlobal.shutters_present; i++)
+  return true;
 }
 
 void ShutterReportPosition(bool always, uint32_t index)
@@ -1177,8 +1181,9 @@ void ShutterSettingsSave(void) {
   }
 }
 
-void ShutterStartInit(uint32_t i, int32_t direction, int32_t target_pos)
+bool ShutterStartInit(uint32_t i, int32_t direction, int32_t target_pos)
 {
+  // Return false if the start is replaced by a newer command
   //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: dir %d, delta1 %d, delta2 %d"),direction, (Shutter[i].open_max - Shutter[i].real_position) / Shutter[i].close_velocity, Shutter[i].real_position / Shutter[i].close_velocity);
   if ( ( ( (1 == direction) && ((Shutter[i].open_max - Shutter[i].real_position)  <= Shutter[i].min_realPositionChange))
       || ( (-1 == direction) &&  (Shutter[i].real_position <= Shutter[i].min_realPositionChange)) )
@@ -1187,7 +1192,13 @@ void ShutterStartInit(uint32_t i, int32_t direction, int32_t target_pos)
     //AddLog(LOG_LEVEL_INFO, "SHT: Setting skip relay to 1");
   } else {
     Shutter[i].pwm_velocity = 0;
-    ShutterWaitForMotorStart(i);
+    if (!ShutterWaitForMotorStart(i)) {
+      if (0 == Shutter[i].direction) {           // Stopped, so stay here
+        Shutter[i].target_position = Shutter[i].real_position;
+        Shutter[i].tilt_target_pos = Shutter[i].tilt_real_pos;
+      }
+      return false;
+    }
     switch (ShutterGlobal.position_mode) {
 #ifdef SHUTTER_STEPPER
       case SHT_COUNTER:
@@ -1226,6 +1237,7 @@ void ShutterStartInit(uint32_t i, int32_t direction, int32_t target_pos)
   //AddLog(LOG_LEVEL_DEBUG,  PSTR("SHT: Start shtr%d from %d to %d in dir: %d"), i, Shutter[i].start_position, Shutter[i].target_position, direction);
 
   Shutter[i].direction = direction; // Last action. This causes RTC to start.
+  return true;
 }
 
 bool ShutterState(uint32_t device)
@@ -1357,7 +1369,7 @@ void ShutterUpdatePosition(void)
 
         //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Pre: Tilt not match %d -> %d, moving: %d"),Shutter[i].tilt_real_pos,Shutter[i].tilt_target_pos,Shutter[i].tiltmoving);
         // Check if the tilt position doesn't match the target tilt position and the shutter is not currently tilting
-        if (abs(Shutter[i].tilt_real_pos - Shutter[i].tilt_target_pos) > Shutter[i].min_TiltChange && Shutter[i].tiltmoving == 0) {
+        if (abs(Shutter[i].tilt_real_pos - Shutter[i].tilt_target_pos) > Shutter[i].min_TiltChange && Shutter[i].tiltmoving == 0 && !Shutter[i].start_pending) {
           AddLog(LOG_LEVEL_INFO, PSTR("SHT: Tilt not match %d -> %d"),Shutter[i].tilt_real_pos,Shutter[i].tilt_target_pos);
           // Prepare the command to update the shutter position
           char databuf[1]       = "";
@@ -1404,18 +1416,23 @@ void ShutterUpdateVelocity(uint8_t i)
   }
 }
 
-void ShutterWaitForMotorStart(uint8_t i)
+bool ShutterWaitForMotorStart(uint8_t i)
 {
+  // loop() can execute a newer command for this shutter. Return false if it did as that command replaces the waiting one
+  Shutter[i].start_pending = true;
   while (millis() - Shutter[i].last_stop_time < ShutterSettings.shutter_motorstop) { // statement is overflow proof
     loop();
   }
   //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Stoptime done"));
+  bool result = Shutter[i].start_pending;
+  Shutter[i].start_pending = false;
+  return result;
 }
 
-void ShutterWaitForMotorStop(uint8_t i)
+bool ShutterWaitForMotorStop(uint8_t i)
 {
   Shutter[i].last_stop_time = millis();
-  ShutterWaitForMotorStart(i);
+  return ShutterWaitForMotorStart(i);
 }
 
 
@@ -1913,6 +1930,7 @@ void CmndShutterPosition(void)
       }
 
       if (XdrvMailbox.payload != -99) {
+        Shutter[index].start_pending = false;
         Shutter[index].target_position = ShutterPercentToRealPosition(target_pos_percent, index);
         //Shutter[i].accelerator[index] = ShutterGlobal.open_velocity_max / ((Shutter[i].motordelay[index] > 0) ? Shutter[i].motordelay[index] : 1);
         //Shutter[i].target_position[index] = XdrvMailbox.payload < 5 ?  ShutterSettings.shuttercoeff[2][index] * XdrvMailbox.payload : ShutterSettings.shuttercoeff[1][index] * XdrvMailbox.payload + ShutterSettings.shuttercoeff[0,index];
@@ -1940,8 +1958,7 @@ void CmndShutterPosition(void)
           //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: Stop shutter to reverse direction"));
           ShutterPowerOff(index);
         }
-        if (Shutter[index].direction != new_shutterdirection) {
-          ShutterStartInit(index, new_shutterdirection, Shutter[index].target_position);
+        if ((Shutter[index].direction != new_shutterdirection) && ShutterStartInit(index, new_shutterdirection, Shutter[index].target_position)) {
           uint8_t save_direction = Shutter[index].direction;
           Shutter[index].direction = 0; // set temporary direction = 0 to avoid RTC timer sarting. Some delay may happen before shutter starts moving
           switch (ShutterGlobal.position_mode) {
@@ -1971,11 +1988,22 @@ void CmndShutterPosition(void)
               if (!ShutterGlobal.skip_relay_change) {
                 if (new_shutterdirection == Shutter[index].lastdirection) {
                   AddLog(LOG_LEVEL_INFO, PSTR("SHT: Garage not move in this direction: %d"), Shutter[index].switch_mode == SHT_PULSE);
+                  bool replaced = false;
                   for (uint8_t k = 0 ; k <= (uint8_t)(Shutter[index].switch_mode == SHT_PULSE) ; k++) {
                     ExecuteCommandPowerShutter(ShutterSettings.shutter_startrelay[index], 1, SRC_SHUTTER);
-                    ShutterWaitForMotorStop(index);
+                    replaced |= !ShutterWaitForMotorStop(index);
+                    if (Shutter[index].direction) { break; }  // Started by a newer command
                     ExecuteCommandPowerShutter(ShutterSettings.shutter_startrelay[index], 0, SRC_SHUTTER);
-                    ShutterWaitForMotorStop(index);
+                    replaced |= !ShutterWaitForMotorStop(index);
+                    if (Shutter[index].direction) { break; }  // Started by a newer command
+                  }
+                  if (replaced) {
+                    if (0 == Shutter[index].direction) {      // Stopped, so stay here
+                      Shutter[index].lastdirection = -new_shutterdirection;
+                      Shutter[index].target_position = Shutter[index].real_position;
+                    }
+                    save_direction = Shutter[index].direction;
+                    break;
                   }
                   // reset shutter time to avoid 2 seconds above count as runtime
                   Shutter[index].time = 0;
@@ -2201,6 +2229,7 @@ void CmndShutterStop(void)
         XdrvMailbox.index = XdrvMailbox.payload;
       }
       uint32_t i = XdrvMailbox.index - 1;
+      if (i < TasmotaGlobal.shutters_present) { Shutter[i].start_pending = false; }
       if (Shutter[i].direction != 0) {
 
         AddLog(LOG_LEVEL_DEBUG, PSTR("SHT: Stop %d: dir: %d"), XdrvMailbox.index, Shutter[i].direction);
@@ -2469,9 +2498,20 @@ bool Xdrv27(uint32_t function)
         if (!ShutterGlobal.LastChangedRelay) {
           ShutterGlobal.skip_relay_change = (SRC_RESTART != TasmotaGlobal.last_source);  // Set all relays on restart as they may still be on
           //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("INVALID REQUEST"));
+          if (SRC_SHUTTER != TasmotaGlobal.last_source && SRC_PULSETIMER != TasmotaGlobal.last_source) {
+            // Relay is switched off while its start is pending
+            for (uint32_t i = 0; i < TasmotaGlobal.shutters_present; i++) {
+              if ((TasmotaGlobal.active_device == ShutterSettings.shutter_startrelay[i]) || (TasmotaGlobal.active_device == ShutterSettings.shutter_startrelay[i] +1)) {
+                Shutter[i].start_pending = false;
+              }
+            }
+          }
+        } else if (!ShutterRelayChanged()) {
+          TasmotaGlobal.power = ShutterGlobal.RelayOldMask;  // Keep relays as set by the newer command
+          ShutterGlobal.LastChangedRelay = 0;
+          ShutterGlobal.skip_relay_change = 1;
         } else {
-          ShutterRelayChanged();
-          ShutterGlobal.RelayOldMask = XdrvMailbox.index; // may be changed and now revert
+          ShutterGlobal.RelayOldMask = rescue_index; // may be changed and now revert
           TasmotaGlobal.power = save_powermatrix;
         }
         //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("SHT: FUNC_SET_POWER end. powermask %d"), TasmotaGlobal.power);
