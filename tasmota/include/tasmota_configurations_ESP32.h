@@ -496,6 +496,32 @@
 #endif  // FIRMWARE_TASMOTA_LVGL *******************************************************************
 
 /*********************************************************************************************\
+ * [tasmota32-donglemax]
+ * Provide an image for SONOFF Dongle Max (Dongle-M)
+\*********************************************************************************************/
+
+#ifdef FIRMWARE_DONGLEM
+
+#ifndef CODE_IMAGE_STR
+  #define CODE_IMAGE_STR "donglemax"
+#endif
+
+#undef MODULE
+#define MODULE                 WEMOS             // [Module] Select default module from tasmota_template.h
+#undef FALLBACK_MODULE
+#define FALLBACK_MODULE        WEMOS             // [Module2] Select default module on fast reboot where USER_MODULE is user template
+
+// Reuse the standard image. The application and pin mapping live in Autoconf.
+#define FIRMWARE_TASMOTA32
+#define USE_TCP_BRIDGE
+#define TCP_BRIDGE_CONNECTIONS 1
+#define TCP_BRIDGE_BUF_SIZE 1024
+#undef USE_TASMOTA_DISCOVERY                     // Berry publishes the Dongle-M HA entities
+#define USE_DISCOVERY
+
+#endif  // FIRMWARE_DONGLEM
+
+/*********************************************************************************************\
  * [tasmota32-zbbrdgpro]
  * Provide an image for Sonoff Zigbee Bridge Pro
 \*********************************************************************************************/
