@@ -119,6 +119,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 
 ## Changelog v16.1.0.1
 ### Added
+- Command `TCPStatus` to report TCP bridge listener and client state [#25492](https://github.com/arendst/Tasmota/issues/25492)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz [#25449](https://github.com/arendst/Tasmota/issues/25449)
 - PCA9538 8-bit I/O expander support to xdrv_69 [#25426](https://github.com/arendst/Tasmota/issues/25426)
 - KNX an optional Read flag for relay status group addresses [#25481](https://github.com/arendst/Tasmota/issues/25481)
@@ -148,8 +149,9 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ADC joystick divide by zero [#25459](https://github.com/arendst/Tasmota/issues/25459)
 - DS18x20 alias storage after sensor reconfiguration [#25465](https://github.com/arendst/Tasmota/issues/25465)
 - DS18x20 initialization with non-contiguous bus indices [#25467](https://github.com/arendst/Tasmota/issues/25467)
-- DS18x20 ESP32 read retry counter overflow [#25468](https://github.com/arendst/Tasmota/issues/25468)
 - DS18x20 handling of failed bus resets and invalid scratchpads [#25469](https://github.com/arendst/Tasmota/issues/25469)
+- DS18x20 ESP32 read retry counter overflow [#25468](https://github.com/arendst/Tasmota/issues/25468)
+- DS18x20 ESP32 ROM sorting and cached temperature lookup [#25495](https://github.com/arendst/Tasmota/issues/25495)
 - MCP23xxx array bounds and memory safety [#25453](https://github.com/arendst/Tasmota/issues/25453)
 - MCP23xxx device detection and input polarity initialization [#25454](https://github.com/arendst/Tasmota/issues/25454)
 - MCP23xxx prevent false input states on I2C read failure [#25456](https://github.com/arendst/Tasmota/issues/25456)
@@ -158,7 +160,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Hue emulation for split RGB/white lights (SetOption37 128) [#25471](https://github.com/arendst/Tasmota/issues/25471)
 - KNX relay readback after power restoration [#25472](https://github.com/arendst/Tasmota/issues/25472)
 - HRG15 stops reporting data some minutes after a restart [#25422](https://github.com/arendst/Tasmota/issues/25422)
-- TuyaMCU out-of-bounds my_gp.io[18] causes boot loop and module reset (16.1.0 regression) [#25489](https://github.com/arendst/Tasmota/issues/25489)
+- TuyaMCU out-of-bounds causes boot loop and module reset (16.1.0 regression) [#25489](https://github.com/arendst/Tasmota/issues/25489)
 - Shutter relay stays on after a restart during a movement [#25487](https://github.com/arendst/Tasmota/issues/25487)
 - iFan03 relay 2 stays on after a change from speed 1 to 3 [#25488](https://github.com/arendst/Tasmota/issues/25488)
 - LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink) [#25450](https://github.com/arendst/Tasmota/issues/25450)
