@@ -124,12 +124,17 @@ void Ds18x20Search(void) {
     }
   }
 
+  uint64_t ids[DS18X20_MAX_SENSORS];
   for (uint32_t i = 0; i < num_sensors; i++) {
     ds18x20_sensor[i].index = i;
+    ids[i] = ds18x20_sensor[i].address[0];  // Family code
+    for (uint32_t j = 6; j > 0; j--) {
+      ids[i] = (ids[i] << 8) | ds18x20_sensor[i].address[j];
+    }
   }
   for (uint32_t i = 0; i < num_sensors; i++) {
     for (uint32_t j = i + 1; j < num_sensors; j++) {
-      if (uint32_t(ds18x20_sensor[ds18x20_sensor[i].index].address) > uint32_t(ds18x20_sensor[ds18x20_sensor[j].index].address)) {
+      if (ids[ds18x20_sensor[i].index] > ids[ds18x20_sensor[j].index]) {
         std::swap(ds18x20_sensor[i].index, ds18x20_sensor[j].index);
       }
     }
@@ -302,8 +307,9 @@ void Ds18x20Show(bool json) {
   for (uint32_t i = 0; i < DS18X20Data.sensors; i++) {
 #ifdef W1_PARASITE_POWER
     // With parasite power read one sensor at a time
-    if (ds18x20_sensor[i].valid) {
-      t = ds18x20_sensor[i].temperature;
+    uint8_t index = ds18x20_sensor[i].index;
+    if (ds18x20_sensor[index].valid) {
+      t = ds18x20_sensor[index].temperature;
 #else
       bool result = false;
       uint16_t counter = 0;
