@@ -38,17 +38,29 @@ uint8_t     *tcp_buf = nullptr;     // data transfer buffer
 bool         ip_filter_enabled = false;
 IPAddress    ip_filter;
 bool         tcp_serial = false;
+uint16_t     tcp_server_port = 0;
 
 #include <TasmotaSerial.h>
 TasmotaSerial *TCPSerial = nullptr;
 
 const char kTCPCommands[] PROGMEM = "TCP" "|"    // prefix
-  "Start" "|" "Baudrate" "|" "Config" "|" "Connect"
+  "Start" "|" "Baudrate" "|" "Config" "|" "Connect" "|" "Status"
   ;
 
 void (* const TCPCommand[])(void) PROGMEM = {
-  &CmndTCPStart, &CmndTCPBaudrate, &CmndTCPConfig, &CmndTCPConnect
+  &CmndTCPStart, &CmndTCPBaudrate, &CmndTCPConfig, &CmndTCPConnect,
+  &CmndTCPStatus
   };
+
+uint32_t TCPBridgeClientCount(void) {
+  uint32_t connected = 0;
+  for (uint32_t i = 0; i < nitems(client_tcp); i++) {
+    if (client_tcp[i].connected()) {
+      connected++;
+    }
+  }
+  return connected;
+}
 
 //
 // Called at event loop, checks for incoming data from the CC2530
@@ -64,13 +76,7 @@ void TCPLoop(void)
     WiFiClient new_client = server_tcp->available();
 
     // count already connected ports
-    uint32_t connected = 0;
-    for (uint32_t i=0; i<nitems(client_tcp); i++) {
-      WiFiClient &client = client_tcp[i];
-      if (client.connected()) {
-        connected++;
-      }
-    }
+    uint32_t connected = TCPBridgeClientCount();
 
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_TCP "Got connection from %s (%i already connected)"), new_client.remoteIP().toString().c_str(), connected);
     // Check for IP filtering if it's enabled.
@@ -197,6 +203,10 @@ void TCPInit(void) {
 //
 void CmndTCPStart(void) {
   int32_t tcp_port = XdrvMailbox.payload;
+  if (tcp_port > UINT16_MAX) {
+    ResponseCmndFailed();
+    return;
+  }
   if (ArgC() == 2) {
     char sub_string[XdrvMailbox.data_len +1];
     ip_filter.fromString(ArgV(sub_string, 2));
@@ -211,6 +221,7 @@ void CmndTCPStart(void) {
     server_tcp->stop();
     delete server_tcp;
     server_tcp = nullptr;
+    tcp_server_port = 0;
 
     for (uint32_t i=0; i<nitems(client_tcp); i++) {
       WiFiClient &client = client_tcp[i];
@@ -223,7 +234,17 @@ void CmndTCPStart(void) {
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_TCP "Filtering %s"), ip_filter.toString().c_str());
     }
     server_tcp = new WiFiServer(tcp_port);
-    server_tcp->begin(); // start TCP server
+    server_tcp->begin();
+#ifdef ESP32
+    // NetworkServer::begin() returns void. Do not report a failed bind as listening.
+    if (!*server_tcp) {
+      delete server_tcp;
+      server_tcp = nullptr;
+      ResponseCmndFailed();
+      return;
+    }
+#endif
+    tcp_server_port = tcp_port;
     server_tcp->setNoDelay(true);
   }
 
@@ -293,6 +314,20 @@ void CmndTCPConnect(void) {
   }
 
   ResponseCmndDone();
+}
+
+void CmndTCPStatus(void) {
+  uint32_t clients = TCPBridgeClientCount();
+  Response_P(PSTR("{\"TCPStatus\":{"
+                  "\"Listening\":%s,"
+                  "\"Port\":%u,"
+                  "\"Connected\":%s,"
+                  "\"Clients\":%u,"
+                  "\"Baudrate\":%u,"
+                  "\"Config\":\"%s\"}}"),
+             server_tcp ? PSTR("true") : PSTR("false"), tcp_server_port,
+             clients ? PSTR("true") : PSTR("false"), clients, Settings->tcp_baudrate * 300U,
+             GetSerialConfig(0x7F & Settings->tcp_config).c_str());
 }
 
 /*********************************************************************************************\
