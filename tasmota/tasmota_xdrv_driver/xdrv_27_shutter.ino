@@ -119,7 +119,7 @@ struct SHUTTER {
   uint16_t last_reported_time = 0;     // get information on skipped 50ms loop() slots
   uint32_t last_stop_time = 0;         // record the last time the relay was switched off
   bool     start_pending = false;      // start waits for the motor to stop. Cleared by any newer command
-} Shutter[MAX_SHUTTERS];
+} *Shutter = nullptr;                   // Allocated for MAX_SHUTTERS only if shutter support is enabled
 
 struct SHUTTERGLOBAL {
   power_t  RelayShutterMask = 0;             // bit mask with 11 at the position of relays that belong to at least ONE shutter
@@ -133,6 +133,12 @@ struct SHUTTERGLOBAL {
 } ShutterGlobal;
 
 #define SHT_DIV_ROUND(__A, __B) (((__A) + (__B)/2) / (__B))
+
+bool ShutterAlloc(void) {
+  // Value-initialized so all members without default are zero
+  if (!Shutter) { Shutter = new (std::nothrow) SHUTTER[MAX_SHUTTERS](); }
+  return (Shutter);
+}
 
 uint8_t ShutterGetRelayNoFromBitfield(power_t number) {
     int position = 0;
@@ -184,7 +190,7 @@ uint8_t ShutterGetOptions(uint8_t index) {
 }
 
 int8_t ShutterGetTiltConfig(uint8_t config_idx,uint8_t index) {
-  return Shutter[index].tilt_config[config_idx];
+  return Shutter ? Shutter[index].tilt_config[config_idx] : 0;
 }
 
 void ExecuteCommandPowerShutter(uint32_t device, uint32_t state, uint32_t source)
@@ -321,6 +327,7 @@ uint8_t ShutterRealToPercentPosition(int32_t realpos, uint32_t index)
 void ShutterInit(void)
 {
   TasmotaGlobal.shutters_present = 0;
+  if (!ShutterAlloc()) { return; }
   ShutterGlobal.RelayShutterMask = 0;
   //Initialize to get relay that changed
   ShutterGlobal.RelayOldMask = TasmotaGlobal.power;
@@ -1993,7 +2000,7 @@ bool Xdrv27(uint32_t function)
 {
   bool result = false;
 
-  if (Settings->flag3.shutter_mode) {  // SetOption80 - Enable shutter support
+  if (Settings->flag3.shutter_mode && ShutterAlloc()) {  // SetOption80 - Enable shutter support
     uint8_t  counter = XdrvMailbox.index==0?1:XdrvMailbox.index;
     uint8_t  counterend = XdrvMailbox.index==0?TasmotaGlobal.shutters_present:XdrvMailbox.index;
     uint32_t rescue_index    = XdrvMailbox.index;
