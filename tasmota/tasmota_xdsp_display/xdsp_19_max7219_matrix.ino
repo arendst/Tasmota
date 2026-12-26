@@ -153,6 +153,33 @@ bool MAX7291Matrix_initDriver(void)
 // FUNC_DISPLAY_INIT
 bool MAX7291Matrix_init(void)
 {
+    if (DISPLAY_INIT_PARTIAL == dsp_init)
+    {
+        if (dsp_char_slot >= 1 && dsp_char_slot <= 8)
+        {
+            bool ok = dsp_char_read
+                ? max7219_Matrix->getCustomChar(dsp_char_slot, dsp_char_data)
+                : max7219_Matrix->setCustomChar(dsp_char_slot, dsp_char_data);
+            if (ok)
+            {
+                dsp_char_len = 8;  // Report 8x8 bitmap rows back to CmndDisplayChar()
+                if (!dsp_char_read)
+                {
+                    max7219_Matrix->redrawText();  // Live-update custom char if currently displayed
+                }
+            }
+            else
+            {
+                dsp_char_slot = 0; // Signal error back to CmndDisplayChar()
+            }
+        }
+        else
+        {
+            dsp_char_slot = 0;
+        }
+        return true;
+    }
+
     Settings->display_mode = 0; // text mode
     LedMatrix_settings.show_clock = 0; // no 
     LedMatrix_settings.blink_delay = 0; // no blinking
@@ -212,6 +239,31 @@ bool MAX7291Matrix_parseTextPos(char **text, int *x, int *y)
     return true;
 }
 
+/**
+ * @brief Decodes '~01'..'~08' hex escapes into raw control bytes 0x01..0x08 for custom characters.
+ * Any other '~XX' sequences remain unchanged to preserve existing text behavior.
+ *
+ * @param text null-terminated mutable text buffer
+ */
+void MAX7291Matrix_decodeCustomChars(char *text)
+{
+    if (nullptr == text) { return; }
+
+    char *src = text;
+    char *dst = text;
+    while (*src)
+    {
+        if ('~' == *src && '0' == *(src + 1) && *(src + 2) >= '1' && *(src + 2) <= '8')
+        {
+            *dst++ = (char)(*(src + 2) - '0');
+            src += 3;
+            continue;
+        }
+        *dst++ = *src++;
+    }
+    *dst = '\0';
+}
+
 bool MAX7291Matrix_setText(bool clearBefore=true)
 {
     if(Settings->display_mode != 0) MAX7291Matrix_init();
@@ -220,7 +272,10 @@ bool MAX7291Matrix_setText(bool clearBefore=true)
     char *text = XdrvMailbox.data;
     int posX = 0;
     int posY = 0;
-    if (MAX7291Matrix_parseTextPos(&text, &posX, &posY))
+    bool hasPos = MAX7291Matrix_parseTextPos(&text, &posX, &posY);
+    MAX7291Matrix_decodeCustomChars(text);
+
+    if (hasPos)
     {
         // positioned text, e.g. "[y8]second row" on a display with more than one module row
         if(clearBefore) max7219_Matrix->clearDisplay();
@@ -230,6 +285,7 @@ bool MAX7291Matrix_setText(bool clearBefore=true)
     }
     return max7219_Matrix->drawText(text, clearBefore); 
 }
+
 
 // FUNC_DISPLAY_SCROLLDELAY
 bool MAX7291Matrix_scrollDelay(void)
