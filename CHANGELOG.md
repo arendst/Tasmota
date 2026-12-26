@@ -13,6 +13,7 @@ All notable changes to this project will be documented in this file.
 - KNX an optional Read flag for relay status group addresses (#25481)
 - Command `TCPStatus` to report TCP bridge listener and client state (#25492)
 - Command `DisplayChar` for HD44780 LCD custom characters if enabled with `#define USE_DISPLAY_LCD_CHARS` (#25497)
+- Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf (#25493)
 
 ### Breaking Changed
 
