@@ -2469,7 +2469,7 @@ bool Xdrv27(uint32_t function)
           XdrvMailbox.data_len = rescue_data_len;
           if (!ShutterSettings->version) {
             ShutterSettingsLoad(0);
-            ShutterSettings->shutter_startrelay[0] = 1;
+            if (0 == ShutterSettings->shutter_startrelay[0]) { ShutterSettings->shutter_startrelay[0] = 1; }  // Default only if not configured
             ShutterInit();
           }
           result = DecodeCommand(kShutterCommands, ShutterCommand);
