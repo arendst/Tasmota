@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - PCA9538 8-bit I/O expander support to xdrv_69 (#25426)
 - KNX an optional Read flag for relay status group addresses (#25481)
 - Command `TCPStatus` to report TCP bridge listener and client state (#25492)
+- Command `DisplayChar` for HD44780 LCD custom characters if enabled with `#define USE_DISPLAY_LCD_CHARS` (#25497)
 
 ### Breaking Changed
 
@@ -53,8 +54,10 @@ All notable changes to this project will be documented in this file.
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) (#25475)
 - Shutter relay stays on after a restart during a movement (#25487)
 - iFan03 relay 2 stays on after a change from speed 1 to 3 (#25488)
-- TuyaMCU out-of-bounds causes boot loop and module reset (16.1.0 regression) (#25489)
+- TuyaMCU out-of-bounds causes boot loop and module reset, regression from v16.0.0.2 (#25489)
 - ESP32 DS18x20 ROM sorting and cached temperature lookup (#25495)
+- Shutter command lost while another one waits for the motor to stop (#25486)
+- TuyaMCU `TuyaEnumList 1,1` overwrites Relay1 mapping (fnId 11/dpId 1), regression from v16.0.0.2 (#25490)
 
 ### Removed
 

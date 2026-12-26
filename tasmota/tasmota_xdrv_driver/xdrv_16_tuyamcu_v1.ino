@@ -463,24 +463,25 @@ float TuyaAdjustedTemperature(int16_t packetValue, uint8_t res)
 \*********************************************************************************************/
 
 void TuyaAddMcuFunc(uint8_t fnId, uint8_t dpId) {
-  bool added = false;
-
   if (fnId == 0 || dpId == 0) { // Delete entry
     for (uint8_t i = 0; i < MAX_TUYA_FUNCTIONS; i++) {
-      if ((dpId > 0 && Settings->tuya_fnid_map[i].dpid == dpId) || (fnId > TUYA_MCU_FUNC_NONE && Settings->tuya_fnid_map[i].fnid == fnId)) {
+      if ((dpId > 0 && Settings->tuya_fnid_map[i].dpid == dpId) ||
+          (fnId > TUYA_MCU_FUNC_NONE && Settings->tuya_fnid_map[i].fnid == fnId)) {
         Settings->tuya_fnid_map[i].fnid = TUYA_MCU_FUNC_NONE;
         Settings->tuya_fnid_map[i].dpid = 0;
         break;
       }
     }
-  } else { // Add or update
+  } else {             // Add or update
+    bool added = false;
     for (uint8_t i = 0; i < MAX_TUYA_FUNCTIONS; i++) {
-      if (Settings->tuya_fnid_map[i].dpid == dpId || Settings->tuya_fnid_map[i].dpid == 0 || Settings->tuya_fnid_map[i].fnid == fnId || Settings->tuya_fnid_map[i].fnid == 0) {
-        if (!added) { // Update entry if exisiting entry or add
+      if (Settings->tuya_fnid_map[i].fnid == fnId || Settings->tuya_fnid_map[i].fnid == TUYA_MCU_FUNC_NONE) {
+        if (!added) {  // Update entry if exisiting entry or add
           Settings->tuya_fnid_map[i].fnid = fnId;
           Settings->tuya_fnid_map[i].dpid = dpId;
           added = true;
-        } else if (Settings->tuya_fnid_map[i].dpid == dpId || Settings->tuya_fnid_map[i].fnid == fnId) { // Remove existing entry if added to empty place
+        }
+        else {         // Remove existing entry if added to empty place
           Settings->tuya_fnid_map[i].fnid = TUYA_MCU_FUNC_NONE;
           Settings->tuya_fnid_map[i].dpid = 0;
         }
