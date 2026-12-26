@@ -188,7 +188,7 @@ const char kDisplayCommands[] PROGMEM = D_PRFX_DISPLAY "|"  // Prefix
   D_CMND_DISP_CLEAR "|" D_CMND_DISP_NUMBER "|" D_CMND_DISP_FLOAT "|" D_CMND_DISP_NUMBERNC "|" D_CMND_DISP_FLOATNC "|"
   D_CMND_DISP_RAW "|" D_CMND_DISP_LEVEL "|" D_CMND_DISP_SEVENSEG_TEXT "|" D_CMND_DISP_SEVENSEG_TEXTNC "|"
   D_CMND_DISP_SCROLLDELAY "|" D_CMND_DISP_CLOCK "|" D_CMND_DISP_TEXTNC "|" D_CMND_DISP_SCROLLTEXT "|" D_CMND_DISP_REINIT
-#ifdef USE_DISPLAY_LCD_CHARS
+#ifdef USE_DISPLAY_LCD
   "|" D_CMND_DISP_CHAR
 #endif
   ;
@@ -203,7 +203,7 @@ void (* const DisplayCommand[])(void) PROGMEM = {
   &CmndDisplayClear, &CmndDisplayNumber, &CmndDisplayFloat, &CmndDisplayNumberNC, &CmndDisplayFloatNC,
   &CmndDisplayRaw, &CmndDisplayLevel, &CmndDisplaySevensegText, &CmndDisplaySevensegTextNC,
   &CmndDisplayScrollDelay, &CmndDisplayClock, &CmndDisplayTextNC, &CmndDisplayScrollText,&DisplayReInitDriver
-#ifdef USE_DISPLAY_LCD_CHARS
+#ifdef USE_DISPLAY_LCD
   , &CmndDisplayChar
 #endif
 
@@ -273,11 +273,11 @@ uint8_t disp_device = 0;
 uint8_t disp_refresh = 1;
 uint8_t disp_autodraw = 1;
 uint8_t dsp_init;
-#ifdef USE_DISPLAY_LCD_CHARS
+#ifdef USE_DISPLAY_LCD
 uint8_t dsp_char_slot = 0;       // 1..N (validated by the active display driver)
 uint8_t dsp_char_data[7] = { 0 };
 bool dsp_char_read = false;      // false = write custom char, true = read slot
-#endif
+#endif  // USE_DISPLAY_LCD
 uint8_t dsp_font;
 uint8_t dsp_flag;
 uint8_t dsp_on;
@@ -2293,6 +2293,56 @@ void CmndDisplayText(void) {
   }
 }
 
+#ifdef USE_DISPLAY_LCD
+void CmndDisplayChar(void) {
+  char *p = XdrvMailbox.data;
+  while (*p == ' ') p++;
+  if (*p == '\0') { return; }
+
+  bool is_hex = (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'));
+  for (char *t = p; *t && *t != ' ' && *t != ',' && *t != ';'; t++) {
+    if ((*t >= 'a' && *t <= 'f') || (*t >= 'A' && *t <= 'F')) { is_hex = true; }
+  }
+  uint8_t sl = strtol(p, &p, is_hex ? 16 : 10);
+  if (0 == sl) { return; }
+
+  dsp_char_slot = sl;
+  memset(dsp_char_data, 0, sizeof(dsp_char_data));
+
+  while (*p == ' ' || *p == ',' || *p == ';') p++;
+  if (*p != '\0') {
+    dsp_char_read = false;
+    for (uint8_t r = 0; r < 7; r++) {
+      while (*p == ' ' || *p == ',' || *p == ';') p++;
+      if (*p == '\0') { break; }
+      dsp_char_data[r] = (uint8_t)strtol(p, &p, 16) & 0x1F;
+    }
+  } else {
+    dsp_char_read = true;
+  }
+
+  dsp_init = DISPLAY_INIT_PARTIAL;
+  XdspCall(FUNC_DISPLAY_INIT);
+
+  // Driver clears dsp_char_slot to 0 if rejected/unsupported, or keeps it > 0 if handled
+  if (0 == dsp_char_slot) {
+    dsp_char_read = false;
+    return;
+  }
+
+  char idx_str[4] = { 0 };
+  if (XdrvMailbox.index > 1) {
+    snprintf_P(idx_str, sizeof(idx_str), PSTR("%d"), XdrvMailbox.index);
+  }
+  Response_P(PSTR("{\"DisplayChar%s\":{\"Slot\":%d,\"Data\":\"%02X,%02X,%02X,%02X,%02X,%02X,%02X\"}}"),
+    idx_str, dsp_char_slot, dsp_char_data[0], dsp_char_data[1], dsp_char_data[2],
+    dsp_char_data[3], dsp_char_data[4], dsp_char_data[5], dsp_char_data[6]);
+
+  dsp_char_slot = 0;
+  dsp_char_read = false;
+}
+#endif  // USE_DISPLAY_LCD
+
 /*********************************************************************************************\
  * Currently 7-segement specific - should have been handled by (extended) DisplayText command
 \*********************************************************************************************/
@@ -3110,55 +3160,6 @@ void AddValue(uint8_t num,float fval) {
 /*********************************************************************************************\
  * Interface
 \*********************************************************************************************/
-#ifdef USE_DISPLAY_LCD_CHARS
-void CmndDisplayChar(void) {
-  char *p = XdrvMailbox.data;
-  while (*p == ' ') p++;
-  if (*p == '\0') { return; }
-
-  bool is_hex = (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'));
-  for (char *t = p; *t && *t != ' ' && *t != ',' && *t != ';'; t++) {
-    if ((*t >= 'a' && *t <= 'f') || (*t >= 'A' && *t <= 'F')) { is_hex = true; }
-  }
-  uint8_t sl = strtol(p, &p, is_hex ? 16 : 10);
-  if (0 == sl) { return; }
-
-  dsp_char_slot = sl;
-  memset(dsp_char_data, 0, sizeof(dsp_char_data));
-
-  while (*p == ' ' || *p == ',' || *p == ';') p++;
-  if (*p != '\0') {
-    dsp_char_read = false;
-    for (uint8_t r = 0; r < 7; r++) {
-      while (*p == ' ' || *p == ',' || *p == ';') p++;
-      if (*p == '\0') { break; }
-      dsp_char_data[r] = (uint8_t)strtol(p, &p, 16) & 0x1F;
-    }
-  } else {
-    dsp_char_read = true;
-  }
-
-  dsp_init = DISPLAY_INIT_PARTIAL;
-  XdspCall(FUNC_DISPLAY_INIT);
-
-  // Driver clears dsp_char_slot to 0 if rejected/unsupported, or keeps it > 0 if handled
-  if (0 == dsp_char_slot) {
-    dsp_char_read = false;
-    return;
-  }
-
-  char idx_str[4] = { 0 };
-  if (XdrvMailbox.index > 1) {
-    snprintf_P(idx_str, sizeof(idx_str), PSTR("%d"), XdrvMailbox.index);
-  }
-  Response_P(PSTR("{\"DisplayChar%s\":{\"Slot\":%d,\"Data\":\"%02X,%02X,%02X,%02X,%02X,%02X,%02X\"}}"),
-    idx_str, dsp_char_slot, dsp_char_data[0], dsp_char_data[1], dsp_char_data[2],
-    dsp_char_data[3], dsp_char_data[4], dsp_char_data[5], dsp_char_data[6]);
-
-  dsp_char_slot = 0;
-  dsp_char_read = false;
-}
-#endif  // USE_DISPLAY_LCD_CHARS
 
 bool Xdrv13(uint32_t function) {
   bool result = false;

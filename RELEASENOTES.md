@@ -121,7 +121,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 ### Added
 - Command `TCPStatus` to report TCP bridge listener and client state [#25492](https://github.com/arendst/Tasmota/issues/25492)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz [#25449](https://github.com/arendst/Tasmota/issues/25449)
-- Command `DisplayChar` for HD44780 LCD custom characters if enabled with `#define USE_DISPLAY_LCD_CHARS` [#25497](https://github.com/arendst/Tasmota/issues/25497)
+- Command `DisplayChar` for HD44780 LCD custom characters [#25497](https://github.com/arendst/Tasmota/issues/25497)
 - Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf [#25493](https://github.com/arendst/Tasmota/issues/25493)
 - Support for PCA9538 8-bit I/O expander to xdrv_69 [#25426](https://github.com/arendst/Tasmota/issues/25426)
 - KNX an optional Read flag for relay status group addresses [#25481](https://github.com/arendst/Tasmota/issues/25481)
