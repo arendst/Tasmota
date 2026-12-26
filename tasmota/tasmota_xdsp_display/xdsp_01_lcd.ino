@@ -40,6 +40,27 @@ void LcdInitMode(void)
   lcd->init();
   lcd->clear();
 }
+#ifdef USE_DISPLAY_LCD_CHARS
+extern uint8_t dsp_char_slot;
+extern uint8_t dsp_char_data[7];
+extern bool dsp_char_read;
+
+void LcdCustomChar(void) {
+  if (0 == dsp_char_slot) { return; }
+  // HD44780 CGRAM provides 8 custom slots:
+  // Slots 1..7 -> CGRAM 1..7 (accessible via ~01..~07)
+  // Slot 8     -> CGRAM 0    (accessible via ~08 alias to avoid NUL string termination)
+  if (!lcd || dsp_char_read || dsp_char_slot < 1 || dsp_char_slot > 8) {
+    dsp_char_slot = 0;
+    return;
+  }
+  uint8_t buf[8];
+  memcpy(buf, dsp_char_data, 7);
+  buf[7] = 0x00;  // Keep 8th cursor row blank on HD44780
+  lcd->createChar((8 == dsp_char_slot) ? 0 : dsp_char_slot, buf);
+  lcd->setCursor(0, 0);  // Switch HD44780 back from CGRAM to DDRAM mode
+}
+#endif  // USE_DISPLAY_LCD_CHARS
 
 void LcdInit(uint8_t mode)
 {
@@ -52,6 +73,9 @@ void LcdInit(uint8_t mode)
       break;
     case DISPLAY_INIT_PARTIAL:
     case DISPLAY_INIT_FULL:
+#ifdef USE_DISPLAY_LCD_CHARS
+      LcdCustomChar();
+#endif
       break;
   }
 }
