@@ -53,8 +53,13 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
       - name: Install clang-format
-        run: pip install "clang-format==$CLANG_FORMAT_VERSION"
+        run: uv pip install --system "clang-format==$CLANG_FORMAT_VERSION"
       - name: Check changed files
         run: |
           set -euo pipefail
@@ -117,8 +122,13 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
       - name: Install clang-format
-        run: pip install "clang-format==$CLANG_FORMAT_VERSION"
+        run: uv pip install --system "clang-format==$CLANG_FORMAT_VERSION"
       - name: Format and commit
         run: |
           set -euo pipefail
