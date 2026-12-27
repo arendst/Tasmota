@@ -185,12 +185,12 @@ const char kDisplayCommands[] PROGMEM = D_PRFX_DISPLAY "|"  // Prefix
 #ifdef USE_UFILESYS
   D_CMND_DISP_BATCH "|"
 #endif
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+  D_CMND_DISP_CHAR "|"
+#endif
   D_CMND_DISP_CLEAR "|" D_CMND_DISP_NUMBER "|" D_CMND_DISP_FLOAT "|" D_CMND_DISP_NUMBERNC "|" D_CMND_DISP_FLOATNC "|"
   D_CMND_DISP_RAW "|" D_CMND_DISP_LEVEL "|" D_CMND_DISP_SEVENSEG_TEXT "|" D_CMND_DISP_SEVENSEG_TEXTNC "|"
   D_CMND_DISP_SCROLLDELAY "|" D_CMND_DISP_CLOCK "|" D_CMND_DISP_TEXTNC "|" D_CMND_DISP_SCROLLTEXT "|" D_CMND_DISP_REINIT
-#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
-  "|" D_CMND_DISP_CHAR
-#endif
   ;
 
 void (* const DisplayCommand[])(void) PROGMEM = {
@@ -200,13 +200,12 @@ void (* const DisplayCommand[])(void) PROGMEM = {
 #ifdef USE_UFILESYS
   &CmndDisplayBatch,
 #endif
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+  &CmndDisplayChar,
+#endif
   &CmndDisplayClear, &CmndDisplayNumber, &CmndDisplayFloat, &CmndDisplayNumberNC, &CmndDisplayFloatNC,
   &CmndDisplayRaw, &CmndDisplayLevel, &CmndDisplaySevensegText, &CmndDisplaySevensegTextNC,
-  &CmndDisplayScrollDelay, &CmndDisplayClock, &CmndDisplayTextNC, &CmndDisplayScrollText,&DisplayReInitDriver
-#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
-  , &CmndDisplayChar
-#endif
-
+  &CmndDisplayScrollDelay, &CmndDisplayClock, &CmndDisplayTextNC, &CmndDisplayScrollText, &DisplayReInitDriver
 };
 
 #ifdef USE_GRAPH
@@ -2331,19 +2330,10 @@ void CmndDisplayChar(void) {
     return;
   }
 
-  char idx_str[4] = { 0 };
-  if (XdrvMailbox.index > 1) {
-    snprintf_P(idx_str, sizeof(idx_str), PSTR("%d"), XdrvMailbox.index);
-  }
-  if (8 == dsp_char_len) {
-    Response_P(PSTR("{\"DisplayChar%s\":{\"Slot\":%d,\"Data\":\"%02X,%02X,%02X,%02X,%02X,%02X,%02X,%02X\"}}"),
-      idx_str, dsp_char_slot, dsp_char_data[0], dsp_char_data[1], dsp_char_data[2],
-      dsp_char_data[3], dsp_char_data[4], dsp_char_data[5], dsp_char_data[6], dsp_char_data[7]);
-  } else {
-    Response_P(PSTR("{\"DisplayChar%s\":{\"Slot\":%d,\"Data\":\"%02X,%02X,%02X,%02X,%02X,%02X,%02X\"}}"),
-      idx_str, dsp_char_slot, dsp_char_data[0], dsp_char_data[1], dsp_char_data[2],
-      dsp_char_data[3], dsp_char_data[4], dsp_char_data[5], dsp_char_data[6]);
-  }
+  char chr_str[24];
+  Response_P(PSTR("{\"DisplayChar\":{\"Slot\":%d,\"Data\":\"%s\"}}"),
+    dsp_char_slot, ToHex_P(dsp_char_data, dsp_char_len, chr_str, sizeof(chr_str), ','));
+
   dsp_char_slot = 0;
   dsp_char_read = false;
 }
