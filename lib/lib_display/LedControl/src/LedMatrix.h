@@ -144,6 +144,28 @@ class LedMatrix
          */
         bool setScrollAppendText(const char* append );
 
+                /**
+         * @brief Defines a custom 8x8 bitmap for control codes 0x01..0x08 (slots 1..8)
+         * 
+         * @param slot 1-based character slot (1..8)
+         * @param data 8-byte row bitmap (MSB = left, bit 0 = right)
+         */
+        bool setCustomChar(uint8_t slot, const uint8_t data[8]);
+
+        /**
+         * @brief Reads a previously defined custom 8x8 bitmap for slot 1..8
+         * 
+         * @param slot 1-based character slot (1..8)
+         * @param data 8-byte output buffer
+         */
+        bool getCustomChar(uint8_t slot, uint8_t data[8]) const;
+
+        /**
+         * @brief Redraws the current text buffer immediately (e.g. after updating a custom char)
+         */
+        void redrawText();
+
+
         bool setPixel( const int x, const int y, bool on=true);
         /**
          * @brief sends the changed content of the buffer to the display
@@ -154,6 +176,8 @@ class LedMatrix
     private:
 
         bool drawCharAt( const char* fontChar, int x, int y ); // Draws a character to a defined position
+        bool drawCharAt( const char* fontChar, int x, int y, uint8_t width ); // Draws a character with explicit pixel width
+        int calcTextWidth( const char* utfText); // Calculates total pixel width including 8px custom chars
         int countChars( const char* utfText); // count the characters of an UTF8 string. To be uesd instead of strlen().
         byte revereBitorder(byte b); // returnes the byte in the reverse bit order.
         void addSpace(); // adds characters in front of the text to get a distance to the repeating scroll text
@@ -205,6 +229,8 @@ class LedMatrix
         int textPosY; // vertical pixelposition of scrolling text;
         byte spidata[SPI_BUFFER_SIZE]; // The array for shifting the data to the devices
         bool powerIsOn;
+        uint8_t customChars[8][8] = { { 0 } }; // 8x8 bitmaps for custom slots 1..8 (control codes 0x01..0x08)
+
 
 };
 

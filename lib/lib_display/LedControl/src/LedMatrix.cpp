@@ -105,10 +105,11 @@ bool LedMatrix::drawText( const char *str, bool clearBefore)
 {
     if(clearBefore) clearDisplay();
     strncpy(textBuf, str, TEXT_BUFFER_SIZE -1);
+    textBuf[TEXT_BUFFER_SIZE - 1] = 0;
     textPosX = 0;
     textPosY = 0;
-    textLen = countChars(str);
-    textWidth = textLen * charWidth;
+    textLen = countChars(textBuf);
+    textWidth = calcTextWidth(textBuf);
     if(textWidth <= displayWidth)
     {
         // text fits into the display, place it into the center
@@ -132,12 +133,18 @@ bool LedMatrix::drawTextAt( const char *str, const int x, const int y )
     const char* fontChar = nullptr;
     for (unsigned int i = 0; (i<TEXT_BUFFER_SIZE && str[i]!=0); i++)
     {
-        char c = str[i];
+        uint8_t c = (uint8_t)str[i];
+        if (c >= 0x01 && c <= 0x08) // custom 8x8 character (slots 1..8)
+        {
+            drawCharAt((const char*)customChars[c - 1], xPos, y, 8);
+            xPos += 8;
+            continue;
+        }
         fontChar = font_20_7F[char('_') - 0x20]; // default character in case of non printable or undefined
+
         if( c >= 0x20 && c < 0x80) // basic font
         {
-            fontChar = font_20_7F[c-0x20];
-        }
+            fontChar = font_20_7F[c-0x20];    }
 
 #ifdef font_6x8_UTF8_C2_h
         else if(c == 0xC2) // UTF special characters
@@ -176,7 +183,7 @@ bool LedMatrix::drawTextAt( const char *str, const int x, const int y )
             i += 3; // 4 byte UTF sequence
         }
 
-        drawCharAt(fontChar, xPos, y);
+        drawCharAt(fontChar, xPos, y, charWidth);
         xPos += charWidth;
     }
     return true;
@@ -207,6 +214,67 @@ int LedMatrix::countChars( const char* utfText)
         len++;
     }
     return len;
+}
+
+int LedMatrix::calcTextWidth( const char* utfText)
+{
+    int width = 0;
+    for( int i = 0; (i<TEXT_BUFFER_SIZE && utfText[i]!=0); i++)
+    {
+        uint8_t c = (uint8_t)utfText[i];
+        if (c >= 0x01 && c <= 0x08)
+        {
+            width += 8; // Custom characters use full 8x8 width
+            continue;
+        }
+        if( c < 0xC0)
+        {
+            // 1 byte UTF sequence
+        }
+        else if(c <= 0xDF)
+        {
+            i += 1;  // 2 byte UTF sequence
+        }
+        else if(c <= 0xEF)
+        {
+            i += 2; // 3 byte UTF sequence
+        }
+        else if(c <= 0xF7)
+        {
+            i += 3; // 4 byte UTF sequence
+        }
+        width += charWidth;
+    }
+    return width;
+}
+
+bool LedMatrix::setCustomChar(uint8_t slot, const uint8_t data[8])
+{
+    if (slot < 1 || slot > 8)
+    {
+        return false;
+    }
+    memcpy(customChars[slot - 1], data, 8);
+    return true;
+}
+
+bool LedMatrix::getCustomChar(uint8_t slot, uint8_t data[8]) const
+{
+    if (slot < 1 || slot > 8)
+    {
+        return false;
+    }
+    memcpy(data, customChars[slot - 1], 8);
+    return true;
+}
+
+void LedMatrix::redrawText()
+{
+    if (textBuf[0] != 0)
+    {
+        drawTextAt(textBuf, textPosX, textPosY);
+        refresh();
+    }
 }
 
 bool LedMatrix::scrollText()
@@ -362,20 +430,25 @@ void LedMatrix::refresh()
  */
 bool LedMatrix::drawCharAt( const char* fontChar, const int x, const int y)
 {
+    return drawCharAt(fontChar, x, y, charWidth);
+}
+
+bool LedMatrix::drawCharAt( const char* fontChar, const int x, const int y, uint8_t width)
+{
     // ignore when the character position is not visible on the display
     bool visible = (
-        x > 0 - (int)charWidth  && x < (int)displayWidth &&
+        x > 0 - (int)width      && x < (int)displayWidth &&
         y > 0 - (int)charHeight && y < (int)displayHeight
     );
     if (!visible) return false;
 
-    // ignore the leading bits above charWidth of the font definition
-    static const byte charOffset = 8 - charWidth;
+    // ignore the leading bits above width of the font definition
+    const byte charOffset = 8 - width;
 
     for (byte charY = 0; charY < charHeight; charY++)
     {
-        char pixelRow = (fontChar[charY]) << charOffset; // skip the first bits when the character width is smaller than 8 pixel
-        for (byte charX = 0; charX < charWidth; charX++)
+        byte pixelRow = ((byte)fontChar[charY]) << charOffset; // skip the first bits when the character width is smaller than 8 pixel
+        for (byte charX = 0; charX < width; charX++)
         {
             bool pixel = (pixelRow & 0x80); // pixel=true when upper bit is set
             setPixel(x + charX, y + charY, pixel);
@@ -399,7 +472,7 @@ void LedMatrix::addSpace()
     strncat(textBuf, appendTextBuf, TEXT_BUFFER_SIZE -1);
     textPosX = strlen(appendTextBuf) * charWidth; // start scrolling with space
     textLen = countChars(textBuf);
-    textWidth = countChars(textBuf) * charWidth;
+    textWidth = calcTextWidth(textBuf);
 }
 
 void LedMatrix::setRow_allDevices(int row, byte *data)
