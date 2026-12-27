@@ -1,0 +1,78 @@
+# clang-format configuration matching the prevailing code style in tasmota/
+#
+# Requires clang-format 22 or newer (IndentPPDirectives: Leave), e.g. the one used by "pio run -t clangformat".
+# Applies to this folder and its subfolders only, not to lib/.
+#
+# The existing code is not fully consistent, so format only the lines you
+# change (e.g. "git clang-format" or "Format Selection"), not whole files.
+# Use "// clang-format off" / "// clang-format on" around hand-aligned tables.
+---
+Language: Cpp
+BasedOnStyle: Google
+
+# Indentation
+IndentWidth: 2
+ContinuationIndentWidth: 2
+ConstructorInitializerIndentWidth: 2
+BracedInitializerIndentWidth: 2
+AccessModifierOffset: -2
+IndentCaseLabels: true
+IndentExternBlock: Indent        # Berry drivers indent inside extern "C"
+# Must stay Leave: PlatformIO converts .ino files with "gcc -fpreprocessed", which ignores #if and only skips
+# indented directives. Moving "  #define" to column 0 causes "redefined" warnings
+IndentPPDirectives: Leave
+UseTab: Never
+
+# Never wrap or re-join on line length
+ColumnLimit: 0
+BreakStringLiterals: false
+BreakAdjacentStringLiterals: false
+AlwaysBreakBeforeMultilineStrings: false
+
+# Braces: "void Func(void) {" and "} else {"
+BreakBeforeBraces: Attach
+
+# Allow "if (x) { return; }" and similar one-liners
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+
+# Alignment
+AlignAfterOpenBracket: DontAlign
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignEscapedNewlines: DontAlign
+
+# Spacing
+Cpp11BracedListStyle: false      # { 1, 2, 3 }
+# Must stay Left: PlatformIO generates prototypes for "char* f()" in .ino files but not for "char *f()"
+DerivePointerAlignment: false
+PointerAlignment: Left
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+
+# Comments: keep text and position
+AlignTrailingComments:
+  Kind: Leave
+ReflowComments: false
+SpacesBeforeTrailingComments: 2
+FixNamespaceComments: false
+
+# Leave hand-aligned #define values alone
+SkipMacroDefinitionBody: true
+
+# Blank lines
+MaxEmptyLinesToKeep: 3
+KeepEmptyLinesAtTheStartOfBlocks: true
+EmptyLineBeforeAccessModifier: Leave
+EmptyLineAfterAccessModifier: Leave
+
+# Include order matters in Tasmota: never touch it
+SortIncludes: Never
+IncludeBlocks: Preserve
+
+# Do not reformat the contents of raw strings
+RawStringFormats: []
+...

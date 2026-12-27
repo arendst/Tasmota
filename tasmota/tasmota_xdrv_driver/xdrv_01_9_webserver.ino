@@ -3745,8 +3745,7 @@ void HandleUploadLoop(void) {
 #ifdef USE_ZIGBEE_EZSP
 #ifdef ESP8266
       else if ((SONOFF_ZB_BRIDGE == TasmotaGlobal.module_type) && (0xEB == upload.buf[0])) {  // Check if this is a Zigbee bridge FW file
-#endif  // ESP8266
-#ifdef ESP32
+#else   // ESP32
       else if (PinUsed(GPIO_ZIGBEE_RX) && PinUsed(GPIO_ZIGBEE_TX) && (0xEB == upload.buf[0])) {  // Check if this is a Zigbee bridge FW file
 #endif  // ESP32
         // Read complete file into ESP8266 flash

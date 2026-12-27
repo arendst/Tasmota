@@ -978,6 +978,7 @@ int TaskEQ3advertismentCallback(BLE_ESP32::ble_advertisment_t* pStruct)
  * Helper functions
 \*********************************************************************************************/
 
+const char *EQ3DeviceName(char *name, size_t name_size, const eq3_device_t *device);  // Prevent generated prototype
 const char *EQ3DeviceName(char *name, size_t name_size, const eq3_device_t *device) {
   if (!device) return "";
   const char *label = BLE_ESP32::getAlias(device->addr);

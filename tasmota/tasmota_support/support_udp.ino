@@ -94,8 +94,7 @@ bool UdpConnect(void)
         AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP D_MULTICAST_REJOINED));
         udp_connected = true;
       }
-#endif  // ESP8266
-#ifdef ESP32
+#else   // ESP32
     if (PortUdp.beginMulticast(IPAddress(239,255,255,250), 1900)) {
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP D_MULTICAST_REJOINED));
       udp_connected = true;
