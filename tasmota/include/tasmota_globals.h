@@ -70,6 +70,24 @@ String EthernetMacAddress(void);
 
 #include "include/tasmota_configurations.h"            // Preconfigured configurations
 
+struct FriendlyNameSettings;                         // Arduino generates prototypes on all targets
+
+#if defined(ESP32) && defined(USE_UFILESYS)
+#define USE_EXTENDED_FRIENDLYNAMES
+constexpr uint8_t MAX_FRIENDLYNAME_COUNT = MAX_RELAYS_SET;
+constexpr uint8_t FRIENDLYNAME_SIZE = 64;
+constexpr uint8_t FRIENDLYNAME_SETTINGS_ID = 123;
+
+struct FriendlyNameSettings {
+  uint32_t crc32;
+  uint32_t version;
+  uint32_t present;
+  char names[MAX_FRIENDLYNAME_COUNT][FRIENDLYNAME_SIZE + 1];
+};
+#else
+constexpr uint8_t MAX_FRIENDLYNAME_COUNT = MAX_FRIENDLYNAMES;
+#endif
+
 /*********************************************************************************************\
  * Final overrides
 \*********************************************************************************************/

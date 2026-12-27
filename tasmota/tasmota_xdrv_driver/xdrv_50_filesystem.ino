@@ -448,7 +448,7 @@ bool TfsSaveFile(const char *fname, const uint8_t *buf, uint32_t len) {
   } else {
     // This will timeout on ESP32-webcam
     // But now solved with WcInterrupt(0) in support_esp.ino
-    file.write(buf, len);
+    result = (file.write(buf, len) == len);
   /*
     // This will still timeout on ESP32-webcam when wcresolution 10
     uint32_t count = len / 512;
@@ -466,7 +466,6 @@ bool TfsSaveFile(const char *fname, const uint8_t *buf, uint32_t len) {
     }
   */
     file.close();
-    result = true;
   }
 #ifdef USE_WEBCAM
   WcInterrupt(1);
@@ -534,6 +533,12 @@ bool TfsRenameFile(const char *fname1, const char *fname2) {
   }
   return true;
 }
+
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+bool TfsIsFat(void) {
+  return ffs_type == UFS_TFAT;
+}
+#endif
 
 /*********************************************************************************************\
  * Log file

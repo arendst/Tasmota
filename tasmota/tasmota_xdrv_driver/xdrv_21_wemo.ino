@@ -335,7 +335,11 @@ void HandleUpnpSetupWemo(void)
 #else
   String setup_xml = FPSTR(WEMO_SETUP_XML);
 #endif
-  setup_xml.replace("{x1", SettingsText(SET_FRIENDLYNAME1));
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  setup_xml.replace("{x1", HtmlEscape(GetFriendlyName(0)));
+#else
+  setup_xml.replace("{x1", GetFriendlyName(0));
+#endif
   setup_xml.replace("{x2", WemoUuid());
   setup_xml.replace("{x3", WemoSerialnumber());
 

@@ -1410,11 +1410,10 @@ int ResponseAppend_P(const char* format, ...)  // Content send snprintf_P char d
   va_start(arg, format);
   char* mqtt_data = ext_vsnprintf_malloc_P(format, arg);
   va_end(arg);
-  if (mqtt_data != nullptr) {
-    TasmotaGlobal.mqtt_data += mqtt_data;
-    free(mqtt_data);
-  }
-  return TasmotaGlobal.mqtt_data.length();
+  if (!mqtt_data) { return 0; }
+  bool appended = TasmotaGlobal.mqtt_data.concat(mqtt_data);
+  free(mqtt_data);
+  return appended ? TasmotaGlobal.mqtt_data.length() : 0;
 }
 
 int ResponseAppendTimeFormat(uint32_t format)

@@ -421,7 +421,17 @@ void CommandHandler(char* topicBuf, char* dataBuf, uint32_t data_len) {
       }
     }
     if (i < nLen) {
-      index = atoi(type + i);
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+      const char* command = (type[0] == '_') ? type + 1 : type;
+      size_t command_length = type + i - command;
+      if ((command_length == sizeof(D_CMND_FN) - 1 && !strncasecmp(command, D_CMND_FN, command_length)) ||
+          (command_length == sizeof(D_CMND_FRIENDLYNAME) - 1 && !strncasecmp(command, D_CMND_FRIENDLYNAME, command_length))) {
+        index = strtoul(type + i, nullptr, 10);
+      } else
+#endif
+      {
+        index = atoi(type + i);
+      }
       user_index = true;
     }
     type[i] = '\0';
@@ -926,28 +936,39 @@ void CmndStatus(void)
 
   // Status
   if ((0 == payload) || (-99 == payload)) {
-    uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : (!TasmotaGlobal.devices_present) ? 1 : TasmotaGlobal.devices_present;
+    uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAME_COUNT) ? MAX_FRIENDLYNAME_COUNT : (!TasmotaGlobal.devices_present) ? 1 : TasmotaGlobal.devices_present;
 #ifdef USE_SONOFF_IFAN
     if (IsModuleIfan()) { maxfn = 1; }
 #endif  // USE_SONOFF_IFAN
     uint32_t pos = 0;
+#ifndef USE_EXTENDED_FRIENDLYNAMES
     stemp[0] = '\0';
     for (uint32_t i = 0; (i < maxfn) && (pos < sizeof(stemp)); i++) {
       pos += snprintf_P(stemp + pos, sizeof(stemp) - pos, PSTR("%s\"%s\""), (i > 0 ? "," : ""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
     }
     pos = 0;
+#endif
     stemp2[0] = '\0';
     for (uint32_t i = 0; (i < MAX_SWITCHES_SET) && (pos < sizeof(stemp2)); i++) {
       pos += snprintf_P(stemp2 + pos, sizeof(stemp2) - pos, PSTR("%s%d"), (i > 0 ? "," : ""), Settings->switchmode[i]);
     }
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+    bool complete = Response_P(PSTR("{\"" D_CMND_STATUS "\":{\"" D_CMND_MODULE "\":%d,\"" D_CMND_DEVICENAME "\":\"%s\",\"" D_CMND_FRIENDLYNAME "\":["),
+                               ModuleNr(), EscapeJSONString(SettingsText(SET_DEVICENAME)).c_str()) > 0;
+    complete = complete && FriendlyNamesAppendArray(maxfn, maxfn, false);
+    complete = complete && ResponseAppend_P(PSTR("],\""
+#else
     Response_P(PSTR("{\"" D_CMND_STATUS "\":{\"" D_CMND_MODULE "\":%d,\"" D_CMND_DEVICENAME "\":\"%s\",\"" D_CMND_FRIENDLYNAME "\":[%s],\""
+#endif
                           D_CMND_TOPIC "\":\"%s\",\"" D_CMND_BUTTONTOPIC "\":\"%s\",\""
                           D_CMND_POWER "\":\"%*_b\",\"" D_CMND_POWERLOCK "\":\"%*_b\",\""
                           D_CMND_POWERONSTATE "\":%d,\"" D_CMND_LEDSTATE "\":%d,\""
                           D_CMND_LEDMASK "\":\"%04X\",\"" D_CMND_SAVEDATA "\":%d,\"" D_JSON_SAVESTATE "\":%d,\"" D_CMND_SWITCHTOPIC "\":\"%s\",\""
                           D_CMND_SWITCHMODE "\":[%s],\"" D_CMND_BUTTONRETAIN "\":%d,\"" D_CMND_SWITCHRETAIN "\":%d,\"" D_CMND_SENSORRETAIN "\":%d,\"" D_CMND_POWERRETAIN "\":%d,\""
                           D_CMND_INFORETAIN "\":%d,\"" D_CMND_STATERETAIN "\":%d,\"" D_CMND_STATUSRETAIN "\":%d}}"),
+#ifndef USE_EXTENDED_FRIENDLYNAMES
                           ModuleNr(), EscapeJSONString(SettingsText(SET_DEVICENAME)).c_str(), stemp,
+#endif
                           TasmotaGlobal.mqtt_topic, SettingsText(SET_MQTT_BUTTON_TOPIC),
                           TasmotaGlobal.devices_present, TasmotaGlobal.power,
                           TasmotaGlobal.devices_present, Settings->power_lock,
@@ -963,7 +984,14 @@ void CmndStatus(void)
                           Settings->flag5.mqtt_info_retain,    // CMND_INFORETAIN
                           Settings->flag5.mqtt_state_retain,   // CMND_STATERETAIN
                           Settings->flag5.mqtt_status_retain   // CMND_STATUSRETAIN
-                          );
+                          )
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+                          > 0
+#endif
+                          ;
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+    if (!complete) { ResponseCmndFailed(); }
+#endif
     CmndStatusResponse(0);
   }
 
@@ -2622,7 +2650,7 @@ void CmndWifiConfig(void)
 void CmndDevicename(void)
 {
   if (!XdrvMailbox.grpflg && (XdrvMailbox.data_len > 0)) {
-    SettingsUpdateText(SET_DEVICENAME, ('"' == XdrvMailbox.data[0]) ? "" : (SC_DEFAULT == Shortcut()) ? SettingsText(SET_FRIENDLYNAME1) : XdrvMailbox.data);
+    SettingsUpdateText(SET_DEVICENAME, ('"' == XdrvMailbox.data[0]) ? "" : (SC_DEFAULT == Shortcut()) ? GetFriendlyName(0) : XdrvMailbox.data);
   }
   ResponseCmndChar(SettingsText(SET_DEVICENAME));
 }
@@ -2630,6 +2658,57 @@ void CmndDevicename(void)
 void CmndFriendlyname(void)
 {
   snprintf_P(XdrvMailbox.command, CMDSZ, PSTR(D_CMND_FRIENDLYNAME));  // Rename result shortcut command FN to FriendlyName
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  if (XdrvMailbox.index == 0 || XdrvMailbox.index > MAX_FRIENDLYNAME_COUNT) {
+    ResponseCmndError();
+    return;
+  }
+  if (!XdrvMailbox.usridx && !XdrvMailbox.data_len) {
+    ResponseClear();
+    bool complete = true;
+    for (uint32_t i = 0; complete && i < MAX_FRIENDLYNAME_COUNT; i++) {
+      complete = ResponseAppend_P(PSTR("%c\"" D_CMND_FRIENDLYNAME "%d\":"), i ? ',' : '{', i + 1) &&
+                 FriendlyNameAppendJson(TasmotaGlobal.mqtt_data, GetFriendlyName(i));
+    }
+    if (!complete || !ResponseJsonEnd()) { ResponseCmndFailed(); }
+    return;
+  }
+  uint32_t index = XdrvMailbox.index - 1;
+  if (XdrvMailbox.data_len) {
+    const char* text = XdrvMailbox.data;
+    size_t length = XdrvMailbox.data_len;
+    char name[FRIENDLYNAME_SIZE + 1];
+    if ((length == 1 && text[0] == '"') || (length == 2 && !strcmp(text, "\"\""))) {
+      text = "";
+      length = 0;
+    } else if (length == 1 && SC_DEFAULT == Shortcut()) {
+      int written = index ? snprintf_P(name, sizeof(name), PSTR(FRIENDLY_NAME "%u"), index + 1)
+                          : snprintf_P(name, sizeof(name), PSTR("%s"), FRIENDLY_NAME);
+      text = name;
+      length = written;
+    }
+    if (!FriendlyNameValid(text, length)) {
+      ResponseCmndError();
+      return;
+    }
+    auto* names = FriendlyNamesEdit();
+    if (!names) {
+      ResponseCmndFailed();
+      return;
+    }
+    FriendlyNamesSet(*names, index, text);
+    bool saved = FriendlyNamesCommit(*names);
+    free(names);
+    if (!saved) {
+      ResponseCmndFailed();
+      return;
+    }
+  }
+  if (!Response_P(PSTR("{\"" D_CMND_FRIENDLYNAME "%u\":"), XdrvMailbox.index) ||
+      !FriendlyNameAppendJson(TasmotaGlobal.mqtt_data, GetFriendlyName(index)) || !ResponseJsonEnd()) {
+    ResponseCmndFailed();
+  }
+#else
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= MAX_FRIENDLYNAMES)) {
     if (!XdrvMailbox.usridx && !XdrvMailbox.data_len) {
       ResponseCmndAll(SET_FRIENDLYNAME1, MAX_FRIENDLYNAMES);
@@ -2646,6 +2725,7 @@ void CmndFriendlyname(void)
       ResponseCmndIdxChar(SettingsText(SET_FRIENDLYNAME1 + XdrvMailbox.index -1));
     }
   }
+#endif
 }
 
 void CmndSwitchText(void) {

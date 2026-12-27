@@ -353,7 +353,7 @@ uint16_t GetSettingsCrc(void) {
   return GetCfgCrc16((uint8_t*)Settings, size);
 }
 
-uint32_t GetCfgCrc32(uint8_t *bytes, uint32_t size) {
+uint32_t GetCfgCrc32(const uint8_t *bytes, uint32_t size) {
   // https://create.stephan-brumme.com/crc32/#bitwise
   uint32_t crc = 0;
 
@@ -565,6 +565,17 @@ bool SettingsConfigRestore(void) {
 #endif  // ESP32
   }
 
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  if (valid_settings) {
+    valid_settings = FriendlyNamesRestore(settings_buffer + sizeof(TSettings),
+                                          settings_size - sizeof(TSettings));
+  }
+  if (!valid_settings) {
+    SettingsBufferFree();
+    return false;
+  }
+#endif
+
   if (valid_settings) {
     SettingsDefaultSet2();
     memcpy((char*)Settings +16, settings_buffer +16, sizeof(TSettings) -16);
@@ -579,6 +590,12 @@ bool SettingsConfigRestore(void) {
       uint32_t fsize = filebuf_ptr[15] << 8 | filebuf_ptr[14];  // Tar header settings size
       filebuf_ptr += 16;                           // Start of file settings
       bool valid_buffer = true;
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+      if (driver == FRIENDLYNAME_SETTINGS_ID) {
+        filebuf_ptr += ((fsize / 16) * 16) + 16;
+        continue;  // Already validated and restored
+      }
+#endif
       if (driver) {
         uint32_t buffer_crc32 = filebuf_ptr[3] << 24 | filebuf_ptr[2] << 16 | filebuf_ptr[1] << 8 | filebuf_ptr[0];
         valid_buffer = (GetCfgCrc32(filebuf_ptr +4, fsize -4) == buffer_crc32);

@@ -1552,6 +1552,9 @@ void HandleRoot(void) {
   WSContentSend_P(HTTP_SCRIPT_ROOT_PART2);
   WSContentSendStyle();
 
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  WSContentSend_P(PSTR("<style>button[id^=o]{overflow-wrap:anywhere}</style>"));
+#endif
   WSContentSend_P(PSTR("<div style='padding:0;' id='l1' name='l1'></div><div></div>"));
 
 #ifndef FIRMWARE_MINIMAL
@@ -1587,6 +1590,9 @@ void HandleRoot(void) {
         for (uint32_t button_idx = 1; button_idx <= TasmotaGlobal.devices_present; button_idx++) {
           if (bitRead(Web.light_shutter_button_mask, button_idx -1)) { continue; }  // Skip non-sequential light and/or shutter button
           const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? GetWebButton(button_idx -1) : "";
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+          if (!web_button[0]) { web_button = GetFriendlyName(button_idx - 1); }
+#endif
           bool has_web_button = (web_button[0] != '\0');
           snprintf_P(stemp, sizeof(stemp), PSTR(" %d"), button_idx);
           WSContentSend_P(HTTP_DEVICE_CONTROL, 100 / cols, button_idx, button_idx,
@@ -2944,13 +2950,12 @@ void HandleOtherConfiguration(void) {
 
   AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_HTTP D_CONFIGURE_OTHER));
 
-  bool tmpl_error = false;
+  const char* error = nullptr;
   if (Webserver->hasArg(F("save"))) {
-    if (OtherSaveSettings()) {
+    error = OtherSaveSettings();
+    if (!error) {
       WebRestart(1);
       return;
-    } else {
-      tmpl_error = true;
     }
   }
 
@@ -2960,36 +2965,46 @@ void HandleOtherConfiguration(void) {
   TemplateJson();
 
   WSContentSend_P(HTTP_FIELDSET_LEGEND, PSTR(D_OTHER_PARAMETERS));
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  WSContentSend_P(PSTR("<form method='post' action='co'>"));
+#else
   WSContentSend_P(HTTP_FORM_GET_ACTION, PSTR("co"));
+#endif
   WSContentSend_P(PSTR("<p></p>"));
   String arch_template = ArchName();
   arch_template += " ";
   arch_template += F(D_TEMPLATE);
   WSContentSend_P(HTTP_FIELDSET_LEGEND, arch_template.c_str());
-  if (tmpl_error) {
-    WSContentSend_P(PSTR("<p>" D_TEMPLATE_WRONG_ARCH "</p>"));
+  if (error) {
+    WSContentSend_P(PSTR("<p>%s</p>"), error);
   }
   WSContentSend_P(HTTP_FORM_OTHER, 
     HtmlEscape(ResponseData()).c_str(),
     (USER_MODULE == Settings->module) ? PSTR(" checked disabled") : "",
     (Settings->flag5.disable_referer_chk) ? PSTR(" checked") : "",   // SetOption128 - Enable HTTP API
     (Settings->flag.mqtt_enabled) ? PSTR(" checked") : "",   // SetOption3 - Enable MQTT
-    SettingsTextEscaped(SET_FRIENDLYNAME1).c_str(),
+    HtmlEscape(GetFriendlyName(0)).c_str(),
     SettingsTextEscaped(SET_DEVICENAME).c_str());
 
   char stemp[32];
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  uint32_t maxfn = MAX_FRIENDLYNAME_COUNT;
+  const char* name_limit = PSTR("maxlength='64' oninput=\"this.setCustomValidity(new TextEncoder().encode(this.value).length>64?'Maximum 64 UTF-8 bytes':'')\"");
+#else
+  const char* name_limit = "";
   uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : (!TasmotaGlobal.devices_present) ? 1 : TasmotaGlobal.devices_present;
 #ifdef USE_SONOFF_IFAN
   if (IsModuleIfan()) { maxfn = 1; }
 #endif  // USE_SONOFF_IFAN
+#endif
   for (uint32_t i = 0; i < maxfn; i++) {
     snprintf_P(stemp, sizeof(stemp), PSTR("%d"), i +1);
-    WSContentSend_P(PSTR("<b>" D_FRIENDLY_NAME " %d</b> (" FRIENDLY_NAME "%s)<br><input id='a%d' placeholder=\"" FRIENDLY_NAME "%s\" value=\"%s\"><p></p>"),
+    WSContentSend_P(PSTR("<b>" D_FRIENDLY_NAME " %d</b> (" FRIENDLY_NAME "%s)<br><input id='a%d' placeholder=\"" FRIENDLY_NAME "%s\" value=\"%s\" %s><p></p>"),
       i +1,
       (i) ? stemp : "",
       i,
       (i) ? stemp : "",
-      SettingsTextEscaped(SET_FRIENDLYNAME1 + i).c_str());
+      HtmlEscape(GetFriendlyName(i)).c_str(), name_limit);
   }
 
 #ifdef USE_EMULATION
@@ -3026,15 +3041,35 @@ void HandleOtherConfiguration(void) {
 
 /*-------------------------------------------------------------------------------------------*/
 
-bool OtherSaveSettings(void) {
+const char* OtherSaveSettings(void) {
   String tmpl = Webserver->arg(F("t1"));    // {"NAME":"12345678901234","ARCH":"ESP8266","GPIO":[255,255,255,255,255,255,255,255,255,255,255,255,255],"FLAG":255,"BASE":255,"CMND":"SO123 1;SO99 0"}
   if (tmpl.length() && (tmpl.length() < MQTT_MAX_PACKET_SIZE)) {
     if (tmpl.indexOf("\"ARCH\":") > -1) {
       if (tmpl.indexOf("\"ARCH\":\"" + ArchName()) == -1) {
-        return false;                         // Back to Other parameters screen
+        return PSTR(D_TEMPLATE_WRONG_ARCH);
       }
     }
   }
+
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  auto* names = FriendlyNamesEdit();
+  if (!names) { return PSTR(D_FRIENDLY_NAME ": " D_JSON_FAILED); }
+  bool valid = true;
+  char field[5];
+  for (uint32_t i = 0; valid && i < MAX_FRIENDLYNAME_COUNT; i++) {
+    snprintf_P(field, sizeof(field), PSTR("a%u"), i);
+    if (!Webserver->hasArg(field)) { continue; }
+    String name = Webserver->arg(field);
+    const char* current = GetFriendlyName(i);
+    if (name.length() == strlen(current) && name == current) { continue; }
+    valid = FriendlyNameValid(name.c_str(), name.length());
+    if (valid) { FriendlyNamesSet(*names, i, name.c_str()); }
+  }
+  bool saved = valid && FriendlyNamesCommit(*names);
+  free(names);
+  if (!valid) { return PSTR(D_FRIENDLY_NAME ": invalid text or more than 64 UTF-8 bytes"); }
+  if (!saved) { return PSTR(D_FRIENDLY_NAME ": " D_JSON_FAILED); }
+#endif
 
   String cmnd = F(D_CMND_BACKLOG "0 ");
   cmnd += AddWebCommand(PSTR(D_CMND_WEBPASSWORD "2"), PSTR("wp"), PSTR("\""));
@@ -3043,13 +3078,15 @@ bool OtherSaveSettings(void) {
   cmnd += F(";" D_CMND_SO "128 ");
   cmnd += Webserver->hasArg(F("b3"));
   cmnd += AddWebCommand(PSTR(D_CMND_DEVICENAME), PSTR("dn"), PSTR("\""));
-  char webindex[5];
   char cmnd2[24];                             // ";Module 0;Template "
+#ifndef USE_EXTENDED_FRIENDLYNAMES
+  char webindex[5];
   for (uint32_t i = 0; i < MAX_FRIENDLYNAMES; i++) {
     snprintf_P(webindex, sizeof(webindex), PSTR("a%d"), i);
     snprintf_P(cmnd2, sizeof(cmnd2), PSTR(D_CMND_FN "%d"), i +1);
     cmnd += AddWebCommand(cmnd2, webindex, PSTR("\""));
   }
+#endif
 
 #ifdef USE_EMULATION
 #if defined(USE_EMULATION_WEMO) || defined(USE_EMULATION_HUE) || defined(USE_EMULATION_SHELLY)
@@ -3062,7 +3099,7 @@ bool OtherSaveSettings(void) {
     cmnd += cmnd2 + tmpl;
   }
   ExecuteWebCommand((char*)cmnd.c_str());
-  return true;
+  return nullptr;
 }
 
 /*********************************************************************************************\
@@ -3196,14 +3233,14 @@ void HandleInformation(void) {
 #endif  // ESP32
   WSContentSend_P(PSTR("}1" D_BOOT_COUNT "}2%d"), Settings->bootcount);
   WSContentSend_P(PSTR("}1" D_RESTART_REASON "}2%s"), GetResetReason().c_str());
-  uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : TasmotaGlobal.devices_present;
+  uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAME_COUNT) ? MAX_FRIENDLYNAME_COUNT : TasmotaGlobal.devices_present;
 #ifdef USE_SONOFF_IFAN
   if (IsModuleIfan()) { maxfn = 1; }
 #endif  // USE_SONOFF_IFAN
   for (uint32_t i = 0; i < maxfn; i++) {
     WSContentSend_P(PSTR("}1" D_FRIENDLY_NAME " %d}2%s"),
       i +1,
-      SettingsTextEscaped(SET_FRIENDLYNAME1 +i).c_str());
+      HtmlEscape(GetFriendlyName(i)).c_str());
   }
   WSContentSeparatorIFat();
 #if defined(CONFIG_ESP_WIFI_REMOTE_ENABLED) && !defined(SOC_WIFI_SUPPORTED)

@@ -218,9 +218,7 @@ uint16_t SendMail(char *buffer) {
                 message.enable.chunking = true;
 #endif
 
-                char sname[32];
-                strlcpy(sname, SettingsText(SET_FRIENDLYNAME1), sizeof(sname));
-                message.sender.name = sname;
+                message.sender.name = GetFriendlyName(0);
                 message.sender.email = from;
                 message.subject = subject;
                 message.addRecipient("user1", to);

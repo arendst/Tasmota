@@ -245,7 +245,7 @@ void HassDiscoverMessage(void) {
   uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : (!TasmotaGlobal.devices_present) ? 1 : TasmotaGlobal.devices_present;
   for (uint32_t i = 0; i < MAX_FRIENDLYNAMES; i++) {
     char fname[TOPSZ];
-    snprintf_P(fname, sizeof(fname), PSTR("\"%s\""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
+    snprintf_P(fname, sizeof(fname), PSTR("\"%s\""), EscapeJSONString(GetFriendlyName(i)).c_str());
     ResponseAppend_P(PSTR("%s%s"), (i > 0 ? "," : ""), (i < maxfn) ? fname : PSTR("null"));
   }
 
@@ -566,16 +566,20 @@ void HAssAnnounceRelayLight(void)
           ShowTopic = 0;
 
           if (i > MAX_FRIENDLYNAMES) {
-            snprintf_P(name, sizeof(name), PSTR("%s %d"), SettingsText(SET_FRIENDLYNAME1), i-1);
+            snprintf_P(name, sizeof(name), PSTR("%s %d"), GetFriendlyName(0), i-1);
           } else {
-            snprintf_P(name, sizeof(name), PSTR ("%s"), SettingsText(SET_FRIENDLYNAME1 + i-1));
+            snprintf_P(name, sizeof(name), PSTR ("%s"), GetFriendlyName(i - 1));
           }
 
           GetPowerDevice(value_template, i, sizeof(value_template), Settings->flag.device_index_enable); // SetOption26 - Switch between POWER or POWER1
           GetTopic_P(command_topic, CMND, TasmotaGlobal.mqtt_topic, value_template);
           GetTopic_P(state_topic, TELE, TasmotaGlobal.mqtt_topic, D_RSLT_STATE);
           GetTopic_P(availability_topic, TELE, TasmotaGlobal.mqtt_topic, S_LWT);
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+          Response_P(HASS_DISCOVER_BASE, EscapeJSONString(name).c_str(), state_topic);
+#else
           Response_P(HASS_DISCOVER_BASE, name, state_topic);
+#endif
           TryResponseAppend_P(HASS_DISCOVER_SENSOR_LWT, availability_topic);
           TryResponseAppend_P(HASS_DISCOVER_RELAY, command_topic, SettingsText(SET_STATE_TXT1), SettingsText(SET_STATE_TXT2));
           if (is_topic_light) {
@@ -1050,9 +1054,13 @@ void HAssAnnounceShutters(void)
       if (i > MAX_FRIENDLYNAMES) {
         snprintf_P(stemp1, sizeof(stemp1), PSTR("%s Shutter %d"), SettingsText(SET_DEVICENAME), i + 1);
       } else {
-        snprintf_P(stemp1, sizeof(stemp1), PSTR("%s"), SettingsText(SET_FRIENDLYNAME1 + i));
+        snprintf_P(stemp1, sizeof(stemp1), PSTR("%s"), GetFriendlyName(i));
       }
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+      Response_P(PSTR("{\"name\":\"%s\""), EscapeJSONString(stemp1).c_str());
+#else
       Response_P(PSTR("{\"name\":\"%s\""), stemp1);
+#endif
 
       GetTopic_P(stemp1, TELE, TasmotaGlobal.mqtt_topic, S_LWT);
       TryResponseAppend_P(HASS_DISCOVER_SENSOR_LWT, stemp1);

@@ -3399,13 +3399,11 @@ void CmndSequenceOffset(void)
   // 2=MQTT topic ending digits + offset [-1]
   int32_t offset = XdrvMailbox.payload;
   if (XdrvMailbox.usridx && XdrvMailbox.index > 0) {
-    uint32_t index = SET_FRIENDLYNAME1;
-    if (XdrvMailbox.index == 2) index = SET_MQTT_TOPIC;
-    char * name = SettingsText(index);
-    char * ptr = name + strlen(name);
-    while (--ptr >= name && isdigit(*ptr));
+    const char* name = (XdrvMailbox.index == 2) ? SettingsText(SET_MQTT_TOPIC) : GetFriendlyName(0);
+    const char* ptr = name + strlen(name);
+    while (ptr > name && isdigit(static_cast<unsigned char>(ptr[-1]))) { ptr--; }
     if (!XdrvMailbox.data_len) offset = -1;
-    offset += atoi(ptr + 1);
+    offset += atoi(ptr);
   }
   if (offset >= 0 && offset <= 255) {
     if (offset != Light.sequence_offset) {

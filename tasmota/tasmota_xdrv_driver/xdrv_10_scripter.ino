@@ -4647,7 +4647,7 @@ _Pragma("GCC warning \"'EXT 1 wakeup' not supported using gpio mode\"")
           goto exit;
         }
         if (!strncmp_XP(lp, XPSTR("frnm"), 4)) {
-          if (sp) strlcpy(sp, SettingsText(SET_FRIENDLYNAME1), glob_script_mem.max_ssize);
+          if (sp) strlcpy(sp, GetFriendlyName(0), glob_script_mem.max_ssize);
           goto strexit;
         }
 #ifdef USE_ANGLE_FUNC
@@ -8007,7 +8007,7 @@ extern "C" {
   }
 
   char *GetFName(void) {
-    return SettingsText(SET_FRIENDLYNAME1);
+    return GetFriendlyName(0);
   }
 }
 

@@ -1620,6 +1620,11 @@ void Every250mSeconds(void)
             (216 == TasmotaGlobal.restart_flag)) {        // Reset 6
           SettingsErase(2);  // Erase all flash from program end to end of physical excluding optional filesystem
         }
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+        if (!FriendlyNamesClear()) {
+          AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_CONFIG "Cannot reset FriendlyNames"));
+        }
+#endif
         SettingsDefault();
         // Restore current SSIDs and Passwords
         SettingsUpdateText(SET_STASSID1, storage_ssid1);
@@ -1649,6 +1654,11 @@ void Every250mSeconds(void)
       }
 
       if (211 == TasmotaGlobal.restart_flag) {            // Reset 1
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+        if (!FriendlyNamesClear()) {
+          AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_CONFIG "Cannot reset FriendlyNames"));
+        }
+#endif
         SettingsDefault();
         TasmotaGlobal.restart_flag = 3;                   // Finish backlog then Restart 1
       }

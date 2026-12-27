@@ -599,6 +599,9 @@ void setup(void) {
 
   SettingsLoad();
   SettingsDelta();
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  FriendlyNamesLoad();
+#endif
   SettingsMinimum();                           // Set life-saving parameters if out-of-range due to reconfig Settings Area
   HEAP_MAP(PSTR("settings"))
 

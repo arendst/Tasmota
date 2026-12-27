@@ -32,7 +32,7 @@
 
 #define XDRV_12     12
 
-void TasDiscoverMessage(void) {
+bool TasDiscoverMessage(void) {
   uint32_t ip_address = (uint32_t)WiFi.localIP();
   char* hostname = TasmotaGlobal.hostname;
 //#if defined(ESP32) && CONFIG_IDF_TARGET_ESP32 && defined(USE_ETHERNET)
@@ -42,18 +42,23 @@ void TasDiscoverMessage(void) {
     hostname = EthernetHostname();
   }
 #endif
-  Response_P(PSTR("{\"ip\":\"%_I\","                           // IP Address
+  bool complete = Response_P(PSTR("{\"ip\":\"%_I\","                           // IP Address
                    "\"dn\":\"%s\","                            // Device Name
                    "\"fn\":["),                                // Friendly Names (start)
                    ip_address,
-                   EscapeJSONString(SettingsText(SET_DEVICENAME)).c_str());
+                   EscapeJSONString(SettingsText(SET_DEVICENAME)).c_str()) > 0;
 
+#ifdef USE_EXTENDED_FRIENDLYNAMES
+  uint32_t active = TasmotaGlobal.devices_present ? TasmotaGlobal.devices_present : 1;
+  if (!complete || !FriendlyNamesAppendArray(MAX_FRIENDLYNAME_COUNT, active, true)) { return false; }
+#else
   uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : (!TasmotaGlobal.devices_present) ? 1 : TasmotaGlobal.devices_present;
   for (uint32_t i = 0; i < MAX_FRIENDLYNAMES; i++) {
     char fname[TOPSZ];
     snprintf_P(fname, sizeof(fname), PSTR("\"%s\""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
     ResponseAppend_P(PSTR("%s%s"), (i > 0 ? "," : ""), (i < maxfn) ? fname : PSTR("null"));
   }
+#endif
 
   bool TuyaMod = false;
 #ifdef USE_TUYA_MCU
@@ -64,7 +69,7 @@ void TasDiscoverMessage(void) {
   iFanMod = ((SONOFF_IFAN02 == TasmotaGlobal.module_type) || (SONOFF_IFAN03 == TasmotaGlobal.module_type));
 #endif  // ESP8266
 
-  ResponseAppend_P(PSTR("],"                                   // Friendly Names (end)
+  complete &= ResponseAppend_P(PSTR("],"                                   // Friendly Names (end)
                    "\"hn\":\"%s\","                            // Host Name
                    "\"mac\":\"%s\","                           // Full MAC as Device id
                    "\"md\":\"%s\","                            // Module or Template Name
@@ -93,7 +98,7 @@ void TasDiscoverMessage(void) {
                    SettingsText(SET_MQTT_FULLTOPIC),
                    SettingsText(SET_MQTTPREFIX1),
                    SettingsText(SET_MQTTPREFIX2),
-                   SettingsText(SET_MQTTPREFIX3));
+                   SettingsText(SET_MQTTPREFIX3)) > 0;
 
   uint32_t light_subtype = 0;                                  // Any light available
   bool light_controller_isCTRGBLinked = false;
@@ -140,29 +145,29 @@ void TasDiscoverMessage(void) {
         }
       }
     }
-    ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), Relay[i]); // Vector for the Official Integration
+    complete &= ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), Relay[i]) > 0; // Vector for the Official Integration
   }
 
-  ResponseAppend_P(PSTR("],"                                   // Relays (end)
-                        "\"swc\":["));                         // Switch modes (start)
+  complete &= ResponseAppend_P(PSTR("],"                                   // Relays (end)
+                        "\"swc\":[")) > 0;                         // Switch modes (start)
 
   // Enable Discovery for Switches only if SetOption114 is enabled
   for (uint32_t i = 0; i < MAX_SWITCHES_SET; i++) {
-    ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), (SwitchUsed(i) && Settings->flag5.mqtt_switches) ? Settings->switchmode[i] : -1);
+    complete &= ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), (SwitchUsed(i) && Settings->flag5.mqtt_switches) ? Settings->switchmode[i] : -1) > 0;
   }
 
-  ResponseAppend_P(PSTR("],"                                   // Switch modes (end)
-                        "\"swn\":["));                         // Switch names (start)
+  complete &= ResponseAppend_P(PSTR("],"                                   // Switch modes (end)
+                        "\"swn\":[")) > 0;                         // Switch names (start)
 
   // Enable Discovery for Switches only if SetOption114 is enabled
   for (uint32_t i = 0; i < MAX_SWITCHES_SET; i++) {
     char sname[TOPSZ];
     snprintf_P(sname, sizeof(sname), PSTR("\"%s\""), GetSwitchText(i).c_str());
-    ResponseAppend_P(PSTR("%s%s"), (i > 0 ? "," : ""), (SwitchUsed(i) && Settings->flag5.mqtt_switches) ? sname : PSTR("null"));
+    complete &= ResponseAppend_P(PSTR("%s%s"), (i > 0 ? "," : ""), (SwitchUsed(i) && Settings->flag5.mqtt_switches) ? sname : PSTR("null")) > 0;
   }
 
-  ResponseAppend_P(PSTR("],"                                   // Switch names (end)
-                        "\"btn\":["));                         // Button flag (start)
+  complete &= ResponseAppend_P(PSTR("],"                                   // Switch names (end)
+                        "\"btn\":[")) > 0;                         // Button flag (start)
 
   bool SerialButton = false;
   // Enable Discovery for Buttons only if SetOption73 is enabled
@@ -170,10 +175,10 @@ void TasDiscoverMessage(void) {
 #ifdef ESP8266
     SerialButton = ((0 == i) && (SONOFF_DUAL == TasmotaGlobal.module_type ));
 #endif  // ESP8266
-    ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), (SerialButton ? 1 : (ButtonUsed(i)) && Settings->flag3.mqtt_buttons));
+    complete &= ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), (SerialButton ? 1 : (ButtonUsed(i)) && Settings->flag3.mqtt_buttons)) > 0;
   }
 
-  ResponseAppend_P(PSTR("],"                                   // Button flag (end)
+  complete &= ResponseAppend_P(PSTR("],"                                   // Button flag (end)
                         "\"so\":{\"4\":%d,"                    // SetOptions
                                 "\"11\":%d,"
                                 "\"13\":%d,"
@@ -205,42 +210,44 @@ void TasDiscoverMessage(void) {
                         light_subtype,
                         (Settings->battery_level_percent == 101) ? 0 : 1,
                         (Settings->deepsleep == 0) ? 0 : 1
-                        );
+                        ) > 0;
 
   for (uint32_t i = 0; i < TasmotaGlobal.shutters_present; i++) {
 #ifdef USE_SHUTTER
-    ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), ShutterGetOptions(i));
+    complete &= ResponseAppend_P(PSTR("%s%d"), (i > 0 ? "," : ""), ShutterGetOptions(i)) > 0;
 #else
-    ResponseAppend_P(PSTR("%s0"), (i > 0 ? "," : ""));
+    complete &= ResponseAppend_P(PSTR("%s0"), (i > 0 ? "," : "")) > 0;
 #endif  // USE_SHUTTER
   }
 
-  ResponseAppend_P(PSTR("],"                                   // Shutter Options (end)
-                        "\"sht\":["));                         // Shutter Tilt (start)
+  complete &= ResponseAppend_P(PSTR("],"                                   // Shutter Options (end)
+                        "\"sht\":[")) > 0;                         // Shutter Tilt (start)
   for (uint32_t i = 0; i < TasmotaGlobal.shutters_present; i++) {
 #ifdef USE_SHUTTER
-    ResponseAppend_P(PSTR("%s[%d,%d,%d]"), (i > 0 ? "," : ""),
+    complete &= ResponseAppend_P(PSTR("%s[%d,%d,%d]"), (i > 0 ? "," : ""),
                           ShutterGetTiltConfig(0,i),
                           ShutterGetTiltConfig(1,i),
-                          ShutterGetTiltConfig(2,i));
+                          ShutterGetTiltConfig(2,i)) > 0;
 #else
-    ResponseAppend_P(PSTR("%s[0,0,0]"), (i > 0 ? "," : ""));
+    complete &= ResponseAppend_P(PSTR("%s[0,0,0]"), (i > 0 ? "," : "")) > 0;
 #endif  // USE_SHUTTER
   }
-  ResponseAppend_P(PSTR("],"                                   // Shutter Tilt (end)
-                        "\"ver\":1}"));                        // Discovery version
+  complete &= ResponseAppend_P(PSTR("],"                                   // Shutter Tilt (end)
+                        "\"ver\":1}")) > 0;                        // Discovery version
+  return complete;
 }
 
 void TasDiscovery(void) {
   TasmotaGlobal.masterlog_level = LOG_LEVEL_DEBUG_MORE;        // Hide topic on clean and remove use weblog 4 to show it
 
   ResponseClear();                                             // Clear retained message
-  if (!Settings->flag.hass_discovery) {                        // SetOption19 - Clear retained message
-    TasDiscoverMessage();                                      // Build discovery message
-  }
   char stopic[TOPSZ];
-  snprintf_P(stopic, sizeof(stopic), PSTR("tasmota/discovery/%s/config"), NetworkUniqueId().c_str());
-  MqttPublish(stopic, true);
+  if (Settings->flag.hass_discovery || TasDiscoverMessage()) {
+    snprintf_P(stopic, sizeof(stopic), PSTR("tasmota/discovery/%s/config"), NetworkUniqueId().c_str());
+    MqttPublish(stopic, true);
+  } else {
+    AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_MQTT "Cannot build Tasmota discovery config"));
+  }
 
   if (!Settings->flag.hass_discovery) {                        // SetOption19 - Clear retained message
     Response_P(PSTR("{\"sn\":"));
