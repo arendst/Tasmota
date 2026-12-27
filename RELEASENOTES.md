@@ -121,13 +121,14 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 ### Added
 - Command `TCPStatus` to report TCP bridge listener and client state [#25492](https://github.com/arendst/Tasmota/issues/25492)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz [#25449](https://github.com/arendst/Tasmota/issues/25449)
-- Command `DisplayChar` for HD44780 LCD custom characters [#25497](https://github.com/arendst/Tasmota/issues/25497)
+- Command `DisplayChar` for HD44780 LCD and MAX7219 8x8 matrix custom characters [#25497](https://github.com/arendst/Tasmota/issues/25497) and [#25502](https://github.com/arendst/Tasmota/issues/25502)
 - Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf [#25493](https://github.com/arendst/Tasmota/issues/25493)
 - Support for PCA9538 8-bit I/O expander to xdrv_69 [#25426](https://github.com/arendst/Tasmota/issues/25426)
 - KNX an optional Read flag for relay status group addresses [#25481](https://github.com/arendst/Tasmota/issues/25481)
 - LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks) [#25448](https://github.com/arendst/Tasmota/issues/25448)
 - LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` [#25447](https://github.com/arendst/Tasmota/issues/25447)
 - Berry `spi` module [#25359](https://github.com/arendst/Tasmota/issues/25359)
+- Berry `light.scheme()` to get or set the light scheme [#25503](https://github.com/arendst/Tasmota/issues/25503)
 
 ### Breaking Changed
 
@@ -135,9 +136,11 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT [#25436](https://github.com/arendst/Tasmota/issues/25436)
 - LVGL library from v9.6.0 to v9.6.1 [#25444](https://github.com/arendst/Tasmota/issues/25444)
 - JsonParser safely handle malformed and deeply nested JSON [#25473](https://github.com/arendst/Tasmota/issues/25473)
+- Allocate shutter data only if enabled and fix saved relay of shutter 1 [#25500](https://github.com/arendst/Tasmota/issues/25500)
 - ESP8266 reduce flash and IRAM usage [#25474](https://github.com/arendst/Tasmota/issues/25474)
 - ESP8266 double to float math [#25478](https://github.com/arendst/Tasmota/issues/25478)
 - ESP32 use integer math for the WS2812 gradient range [#25479](https://github.com/arendst/Tasmota/issues/25479)
+- ESP32 reduce flash and IRAM usage [#25501](https://github.com/arendst/Tasmota/issues/25501)
 - EQ3-TRV reduce RAM/heap usage and improve bounds safety [#25477](https://github.com/arendst/Tasmota/issues/25477)
 
 ### Fixed
