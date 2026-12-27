@@ -1,0 +1,11 @@
+# @desc Fairy lights: a string of warm bulbs, each one glowing at its own pace
+# @category Sparkles
+
+# @param spacing 2px..10px
+# @param period 300ms..10s
+anim fairy_lights(color = 0xFFB450, spacing = 3px, period = 2s) {
+  let bulb = tile(spacing) < scale(1px, 0, spacing, 0%, 100%)       # the first LED of every `spacing`
+  draw color * bulb * (noise(tile(spacing), period) * 80% + 20%)    # one random level per bulb
+}
+
+run fairy_lights

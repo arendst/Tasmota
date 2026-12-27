@@ -1,0 +1,46 @@
+# @desc Fireworks: rockets climb, burst into a shower of colored sparks and fade
+# @category Party and seasons
+# @featured 6
+
+# @param count 1..4
+anim fireworks(count = 2) {
+  field smoke                                    # the trail of the rockets
+  var stage[count] = 0                           # 0 waiting, 1 climbing, 2 burst
+  var pos[count] = 0px, vel[count] = 0px, rad[count] = 0px, heat[count] = 0%, hue[count] = 0%
+  every 20ms {
+    smoke = smoke * 80%
+    for i in count {
+      if stage[i] == 1 {                         # climbing, slower and slower
+        pos[i] += vel[i]
+        vel[i] -= len / 1000
+        smoke = max(smoke, blob(pos[i], 1px, 0.5px))
+        if vel[i] <= 0 {                         # at the top: burst
+          stage[i] = 2
+          rad[i] = 0
+          heat[i] = 100%
+          vel[i] = rand(len * 1.5%, len * 3%)
+        }
+      } else if stage[i] == 2 {                  # the sparks spread, slow down and cool
+        rad[i] += vel[i]
+        vel[i] = vel[i] * 93%
+        heat[i] = heat[i] * 97%
+        if heat[i] < 4% { stage[i] = 0 }
+      } else if rand(100%) < 3% {                # launch the next rocket
+        stage[i] = 1
+        pos[i] = 0
+        hue[i] = rand(100%)
+        vel[i] = rand(len * 3%, len * 4.4%)      # enough to reach from half of the strip to its end
+      }
+    }
+  }
+  draw 0xFFC080 * smoke * 60%
+  for i in count {
+    if stage[i] == 2 {
+      # the shower: a zone that grows around the burst, flickering LED by LED
+      draw rainbow[hue[i]] * blob(pos[i], rad[i] * 2, 2px) * randx(50%, 100%) * heat[i] add
+      draw 0xFFFFFF * blob(pos[i], 1px, 2px) * max(heat[i] - 60%, 0%) add      # the flash of the burst
+    }
+  }
+}
+
+run fireworks

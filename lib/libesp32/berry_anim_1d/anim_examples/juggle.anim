@@ -1,0 +1,23 @@
+# @desc Juggle: dots of different colors swing at different speeds and weave in and out of step (after FastLED)
+# @category Comets and chases
+# @featured 5
+
+# @param count 2..8
+anim juggle(count = 6) {
+  field hue, glow                        # the color and the brightness of each LED
+  var was[count] = 0px                   # where each dot was at the frame before
+  every 20ms { glow = glow * 88% }
+  for i in count {
+    # dot number i swings i + 7 times per minute
+    let pos = sin(saw(60s / (i + 7)), 0.5px, len - 0.5px)
+    # everything between its last place and this one: no gap in the trail on a long strip
+    let dot = bar(min(was[i], pos) - 0.5px, max(was[i], pos) + 0.5px, 1px)
+    let here = dot > glow                            # the brightest wins:
+    hue = hue * (100% - here) + here * (i * 13%)     # where the dot is brighter than the trails, its color replaces theirs
+    glow = max(glow, dot)
+    was[i] = pos
+  }
+  draw rainbow[hue] * glow
+}
+
+run juggle

@@ -1,0 +1,12 @@
+# @desc Forest: leaves moving in the breeze, with spots of sunlight coming through
+# @category Water, sky and nature
+
+palette leaves = [0x042004, 0x0A5010, 0x208020, 0x60A020, 0x0A5010, 0x042004]
+
+# @param breeze 30%..400%
+anim forest(breeze = 100%) {
+  draw leaves[noise(tile(9px), 7s / breeze, 50s / breeze)]
+  draw 0xFFE890 * ((noise(tile(6px), 5s / breeze) - 72%) * 300%) add
+}
+
+run forest

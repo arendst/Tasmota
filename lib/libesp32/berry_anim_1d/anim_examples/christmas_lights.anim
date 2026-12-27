@@ -1,0 +1,14 @@
+# @desc Christmas lights: a string of red, green, blue and amber bulbs, each glowing at its own pace
+# @category Party and seasons
+
+# four flat colors: indexed by a ramp that turns every 8 LEDs, each color holds 2 LEDs
+palette bulbs = [0xFF0000 @ 0%, 0xFF0000 @ 20%, 0x00C000 @ 22%, 0x00C000 @ 45%,
+                 0x0040FF @ 47%, 0x0040FF @ 70%, 0xFFA000 @ 72%, 0xFFA000 @ 100%]
+
+# @param period 300ms..10s
+anim christmas_lights(period = 1500ms) {
+  # one bulb every 2 LEDs, with one random level per bulb
+  draw bulbs[tile(8px)] * (tile(2px) < 50%) * (noise(tile(2px), period) * 70% + 30%)
+}
+
+run christmas_lights

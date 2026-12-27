@@ -1,0 +1,13 @@
+# @desc Doorbell: two chimes, each one a wave that runs from the middle to both ends
+# @category Home and status
+
+# @param period 1s..15s
+anim doorbell(color1 = 0xFFC040, color2 = 0x40A0FF, period = 4s) {
+  let p = saw(period)
+  let a = scale(p, 0%, 25%, 0%, 100%)          # the first chime
+  let b = scale(p, 20%, 50%, 0%, 100%)         # the second one
+  draw color1 * (blob(len / 2 - len / 2 * a, 2px, 3px) + blob(len / 2 + len / 2 * a, 2px, 3px)) * sin(a) add
+  draw color2 * (blob(len / 2 - len / 2 * b, 2px, 3px) + blob(len / 2 + len / 2 * b, 2px, 3px)) * sin(b) add
+}
+
+run doorbell

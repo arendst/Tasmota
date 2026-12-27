@@ -1,0 +1,12 @@
+# @desc Gold shimmer: gold that catches the light
+# @category Sparkles
+
+palette gold = [0x402000, 0xA06000, 0xFFB000, 0xFFE080, 0xFFFFE0]
+
+# @param speed 30%..400%
+anim gold_shimmer(speed = 100%) {
+  # a fast fine shimmer, times slow wide zones that slide along the strip
+  draw gold[noise(tile(4px), 700ms / speed) * (noise(tile(11px), 3s / speed, 9s / speed) * 60% + 40%)]
+}
+
+run gold_shimmer

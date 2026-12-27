@@ -1,0 +1,17 @@
+# @desc Two Cylon eyes from one reusable animation
+
+# An animation with parameters is reusable: each copy of it gets its own values.
+# 0x00000000 is a transparent color (the first two digits are the opacity): it paints nothing.
+# @param period 500ms..10s
+anim cylon_eye(eye_color = 0xFF0000, back_color = 0x00000000, period = 5s) {
+  draw back_color
+  let pos = sin(saw(period), 0.5px, len - 0.5px)
+  draw eye_color * blob(pos, 3px, 2px)
+}
+
+# `anim NAME = OTHER(...)` makes a copy with its own parameters.
+# Parameters that are not given keep their default: the first eye is red and takes 5 seconds.
+anim red_eye = cylon_eye()
+anim green_eye = cylon_eye(eye_color = 0x00FF00, period = 3s)
+# The background is transparent, so both eyes show. The last one is painted on top.
+run red_eye, green_eye

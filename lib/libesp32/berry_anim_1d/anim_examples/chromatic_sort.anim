@@ -1,0 +1,61 @@
+# @desc Chromatic sort: neighboring beads trade places one pair at a time until their colors form a gradient
+# @category Colors and gradients
+
+# @palette Spectrum = [0xFF2632, 0xFFAC18, 0xB6E82C, 0x12CDA0, 0x148FE4, 0x6640E0, 0xDC38C0]
+# @palette Sea glass = [0x143878, 0x007EB0, 0x0EBF98, 0xA4E79E, 0xFFF1BB]
+palette glass = [0xFF2632, 0xFFAC18, 0xB6E82C, 0x12CDA0, 0x148FE4, 0x6640E0, 0xDC38C0]
+let beads = 9
+
+# @param step 120ms..800ms
+anim chromatic_sort(step = 360ms) {
+  var order[beads] = 0
+  var started = 0, pair = -1, began = 0ms, deadline = 0ms, pos = 0px
+  if t >= deadline {
+    if started == 0 {
+      for i in beads { order[i] = i }
+      for i in beads - 1 {                                   # shuffle every bead away from its starting slot
+        let j = rand(i + 1, beads)
+        let hold = order[j]
+        order[j] = order[i]
+        order[i] = hold
+      }
+      started = 1
+    } else if pair >= 0 {                                    # the moving pair has landed
+      let hold = order[pair]
+      order[pair] = order[pair + 1]
+      order[pair + 1] = hold
+    } else {                                                 # after the sorted pause, mix up just four beads
+      let first = rand(beads - 3)
+      for i in 2 {
+        let hold = order[first + i]
+        order[first + i] = order[first + 3 - i]
+        order[first + 3 - i] = hold
+      }
+    }
+    let first_pair = pair + 1
+    pair = -1
+    for i in beads - 1 {
+      let j = (first_pair + i) % (beads - 1)
+      if pair < 0 && order[j] > order[j + 1] { pair = j }     # only swap a pair that's out of order
+    }
+    began = t
+    deadline = t + step
+    if pair < 0 { deadline = t + 1.5s }                      # hold the finished gradient
+  }
+  let pitch = len / beads
+  let phase = scale(t, began, deadline, 0%, 100%)
+  let slide = pitch * ease(phase)
+  for i in beads {
+    pos = i * pitch + pitch / 2
+    if pair >= 0 {
+      if i == pair { pos += slide }
+      if i == pair + 1 { pos -= slide }
+    }
+    draw glass[scale(order[i], 0, beads - 1, 0%, 100%)] * blob(pos, pitch * 58%, pitch / 5) add
+  }
+  if pair >= 0 {
+    draw 0xFFEDD0 * blob((pair + 1) * pitch, pitch / 6, pitch / 5) * sin(phase) * 55% add
+  }
+}
+
+run chromatic_sort

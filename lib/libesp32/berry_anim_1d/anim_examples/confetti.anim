@@ -1,0 +1,15 @@
+# @desc Confetti: specks of random colors that light up and fade (after FastLED)
+# @category Sparkles
+
+# @param density 0.5%..20%
+anim confetti(density = 4%) {
+  field hue, glow                                       # a color and a brightness for each LED
+  every 40ms {
+    let fresh = spark(density)                          # the LEDs that light up at this step
+    hue = hue * (100% - fresh) + randx(100%) * fresh    # they get a new random color, the others keep theirs
+    glow = max(glow * 92%, fresh)                       # they are at full brightness, the others fade
+  }
+  draw rainbow[hue] * glow
+}
+
+run confetti

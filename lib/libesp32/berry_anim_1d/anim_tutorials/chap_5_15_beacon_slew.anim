@@ -1,0 +1,9 @@
+# @desc Static beacon with slew
+
+# The third argument of `bar` fades the color over that length on each side
+anim back {
+  draw 0x0000FF
+  draw 0xFF0000 * bar(5px, 12px, 3px)
+}
+
+run back

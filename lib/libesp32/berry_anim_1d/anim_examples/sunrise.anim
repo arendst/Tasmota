@@ -1,0 +1,11 @@
+# @desc Sunrise: the whole strip goes from black to warm white in 20 seconds
+# @category Water, sky and nature
+
+palette dawn = [0x000000, 0x400000, 0xFF4000, 0xFFB060, 0xFFF0E0]
+
+# @param duration 5s..30m
+anim sunrise(duration = 20s) {
+  draw dawn[scale(t, 0, duration, 0%, 100%)]
+}
+
+run sunrise

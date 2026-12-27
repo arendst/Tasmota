@@ -1,0 +1,24 @@
+# @desc Thunderstorm: dark drifting clouds, and lightning that strikes somewhere and flickers
+# @category Water, sky and nature
+# @featured 10
+
+palette clouds = [0x02030A, 0x0A1024, 0x1C2448, 0x0A1024, 0x02030A]
+
+# @param rate 0.5%..10%
+anim thunderstorm(rate = 2%) {
+  var pos = 0px, width = 4px, flash = 0%
+  every 20ms {
+    flash = flash * 75%
+    if flash > 20% && rand(100%) < 12% { flash = 100% }       # the same strike flickers a few times
+    if flash < 3% && rand(100%) < rate {                      # a new strike, somewhere else
+      pos = rand(len)
+      width = rand(3px, len / 3)
+      flash = 100%
+    }
+  }
+  draw clouds[noise(x * 2, 6s, 30s)]
+  draw 0x5060A0 * flash * 30% add                             # the whole sky lights up a little
+  draw 0xF0F4FF * blob(pos, width, 5px) * flash add           # the strike
+}
+
+run thunderstorm

@@ -1,0 +1,41 @@
+# @desc Dinner warm glow: a lava lamp for a dinner with friends, golden and red blobs wandering over red and amber
+# @category Fire and warm light
+# @featured 7
+
+# Designed for a 66-LED strip under the top of a sideboard (oak + grey doors).
+# Movement is slow, irregular and low contrast so it stays discreet.
+#
+# Every moving value is a `drift`: a smooth random value that eases to a new random
+# target every period. Blobs drift, slow down, change direction and fade in and out
+# at irregular times, like wax in a lava lamp.
+#
+# Positions have a finer step than one LED and the blobs have soft edges, so slow
+# movements glide smoothly instead of jumping one LED at a time.
+
+# Base palette, looped (first color = last color) so the background has no seam
+palette dinner_lava = [
+  0xD03C1A @ 0      # Red
+  0xF57A2C @ 60     # Orange red
+  0xFF9030 @ 110    # Amber
+  0xEC6432 @ 150    # Coral red
+  0xB02E14 @ 205    # Deep red
+  0xD03C1A @ 255    # Red (loop back)
+]
+
+# `speed` is the global speed: 100% is the reference, 150% is 50% faster.
+# Dividing a time by it shortens every period.
+# @param speed 50%..300%
+anim lava(speed = 150%) {
+  # 1. Background: the palette spread over the strip, sloshing randomly along it,
+  # 2. with an irregular, gentle breathing between 80% and 100%
+  draw dinner_lava[x + drift(20s / speed)] * drift(10s / speed, 80%, 100%)
+
+  # 3. Lava blobs, the last one on top. For each: color,
+  #    blob(wandering center, width of the core, soft edge), wandering opacity
+  draw 0xD84422 * blob(drift(18s / speed, 3px, len - 7px), 6px, 12px) * drift(14s / speed, 24%, 59%)       # wide red
+  draw 0xA82A12 * blob(drift(12s / speed, 6.5px, len - 7.5px), 5px, 9px) * drift(11s / speed, 31%, 71%)    # deep red "wax"
+  draw 0xFFE4BC * blob(drift(11s / speed, 5px, len - 3px), 2px, 8px) * drift(12s / speed, 43%, 88%)        # pale cream
+  draw 0xFFDA9C * blob(drift(14s / speed, 2px, len - 6px), 4px, 10px) * drift(10s / speed, 55%, 94%)       # light gold
+}
+
+run lava

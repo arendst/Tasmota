@@ -1,0 +1,11 @@
+# @desc Lighthouse: a narrow beam that turns around the strip
+# @category Comets and chases
+
+# @param period 2s..30s
+anim lighthouse(color = 0xFFF0C0, period = 6s) {
+  let beam = sin(x - saw(period))
+  draw color * 6%                                # the lamp is always faintly visible
+  draw color * (beam * beam * beam * beam)       # a sine multiplied by itself is a narrower bump
+}
+
+run lighthouse

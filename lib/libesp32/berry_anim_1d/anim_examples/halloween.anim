@@ -1,0 +1,29 @@
+# @desc Halloween: in a dim purple fog, pairs of eyes open, stare, blink and vanish
+# @category Party and seasons
+
+palette fog = [0x100018, 0x300040, 0x401000, 0x100018]
+
+# @param count 1..4
+anim halloween(color = 0xFF2000, count = 2) {
+  var pos[count] = 0px
+  var age[count] = 201                         # in steps of 20 ms; negative while waiting, 201 when gone
+  every 20ms {
+    for i in count {
+      age[i] += 1
+      if age[i] > 200 {                        # gone: wait, then open somewhere else
+        age[i] = -rand(10, 120)
+        pos[i] = rand(2px, len - 5px)
+      }
+    }
+  }
+  draw fog[noise(x * 2, 8s, 30s)] * 70%
+  for i in count {
+    # open in half a second, a blink after two seconds, closed again after four
+    if age[i] >= 0 && (age[i] < 100 || age[i] >= 108) {
+      let open = scale(age[i], 0, 25, 0%, 100%) - scale(age[i], 175, 200, 0%, 100%)
+      draw color * (blob(pos[i], 1px, 0.5px) + blob(pos[i] + 3px, 1px, 0.5px)) * open
+    }
+  }
+}
+
+run halloween

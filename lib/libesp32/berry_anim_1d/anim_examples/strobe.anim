@@ -1,0 +1,9 @@
+# @desc Strobe: short flashes
+# @category Classics
+
+# @param period 200ms..2s
+anim strobe(color = 0xFFFFFF, period = 500ms) {
+  if t % period < 40ms { draw color }
+}
+
+run strobe

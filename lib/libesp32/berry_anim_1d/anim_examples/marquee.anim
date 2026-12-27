@@ -1,0 +1,11 @@
+# @desc Marquee: the bulbs of a theater sign, stepping one LED at a time
+# @category Comets and chases
+
+# @param step 60ms..1s
+anim marquee(color = 0xFFB040, step = 150ms) {
+  draw color * 12%
+  # 2 LEDs on out of 4; the pattern jumps by one LED (a quarter of a turn) at each step
+  draw color * ((tile(4px) - (t / step % 4) * 25%) < 50%)
+}
+
+run marquee

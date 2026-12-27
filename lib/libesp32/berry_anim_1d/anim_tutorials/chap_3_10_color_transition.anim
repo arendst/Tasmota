@@ -1,0 +1,10 @@
+# @desc Smooth cycling through rainbow colors
+
+# `rainbow` is the built-in palette. A palette followed by a level in brackets gives the
+# color at that position in the palette, blended between its two nearest colors.
+# `saw(5s)` is a level that rises from 0% to 100% in 5 seconds, then starts again.
+anim back {
+  draw rainbow[saw(5s)]
+}
+
+run back

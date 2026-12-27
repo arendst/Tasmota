@@ -1,0 +1,15 @@
+# @desc Pastel: soft candy colors that melt slowly into each other
+# @category Colors and gradients
+
+# other colors for the palette below, which the simulator offers in a list
+# @palette Candy = [0xFFB0C8, 0xFFD8A0, 0xFFF4B0, 0xB0F0C8, 0xA8D8FF, 0xD0B0FF, 0xFFB0C8]
+# @palette Sorbet = [0xFFC0A0, 0xFFE0A0, 0xFFF0C0, 0xFFB0B0, 0xFFC8D8, 0xFFC0A0]
+# @palette Sea glass = [0xA0F0E0, 0xA8D8FF, 0xC0C8FF, 0xB0F0C8, 0xA0F0E0]
+palette candy = [0xFFB0C8, 0xFFD8A0, 0xFFF4B0, 0xB0F0C8, 0xA8D8FF, 0xD0B0FF, 0xFFB0C8]
+
+# @param speed 30%..400%
+anim pastel(speed = 100%) {
+  draw candy[noise(x * 2, 14s / speed, 45s / speed)]
+}
+
+run pastel

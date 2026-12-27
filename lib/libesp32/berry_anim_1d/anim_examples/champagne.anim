@@ -1,0 +1,12 @@
+# @desc Champagne: golden, with fine bubbles rising
+# @category Party and seasons
+
+# @param density 1%..30%
+anim champagne(density = 2.5%) {
+  field bubbles
+  every 60ms { bubbles = max(shift(bubbles, 1) * 85%, spark(density)) }    # each bubble rises and fades
+  draw 0xE09818 * (noise(x * 2, 6s) * 20% + 45%)
+  draw 0xFFF8D0 * bubbles add
+}
+
+run champagne

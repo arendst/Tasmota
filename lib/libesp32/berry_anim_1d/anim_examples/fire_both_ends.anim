@@ -1,0 +1,31 @@
+# @desc Fire from both ends: two Fire2012 flames that burn toward the middle, for a strip around a frame
+# @category Fire and warm light
+# @featured 1
+
+# other colors for the palette below, which the simulator offers in a list
+# @palette Fire = [0x000000, 0xFF0000, 0xFFFF00, 0xFFFFFF]
+# @palette Embers = [0x000000, 0x800000, 0xFF4500, 0xFFD000]
+# @palette Gas flame = [0x000000, 0x0000B0, 0x0070FF, 0x90E8FF, 0xFFFFFF]
+# @palette Emerald = [0x000000, 0x006010, 0x20E040, 0xD0FFB0]
+# @palette Violet = [0x000000, 0x500090, 0xD030FF, 0xFFC0FF]
+palette heat_colors = [0x000000, 0xFF0000, 0xFFFF00, 0xFFFFFF]
+
+# @param cooling 20..100
+# @param sparking 50..200
+anim fire_both_ends(cooling = 75, sparking = 120) {
+  field up, down                            # the heat of the flame from the start, and from the end
+  every 16ms {
+    let cool = cooling * 20 / (len / 1px) + 2     # each flame has half of the strip: it cools twice as fast
+    let base = bar(0, 2px)                  # embers: the two LEDs at each end never go black
+    let top = bar(len - 2px, len)
+    up = up - randx(cool)
+    down = down - randx(cool)
+    up = (shift(up, 1) * 33.5% + shift(up, 2) * 67%) * (100% - base) + max(up, 20%) * base
+    down = (shift(down, -1) * 33.5% + shift(down, -2) * 67%) * (100% - top) + max(down, 20%) * top
+    if rand(255) < sparking { up[rand(4)] += rand(160, 255) }
+    if rand(255) < sparking { down[len / 1px - 1 - rand(4)] += rand(160, 255) }
+  }
+  draw heat_colors[max(up, down)]
+}
+
+run fire_both_ends

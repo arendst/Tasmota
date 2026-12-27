@@ -1,0 +1,12 @@
+# @desc Twinkle: random stars that light up and fade on a dark blue sky
+# @category Sparkles
+
+# @param density 0.5%..15%
+anim twinkle(color = 0xFFFFFF, density = 2%) {
+  field stars
+  every 50ms { stars = max(stars * 90%, spark(density)) }
+  draw 0x000020
+  draw color * stars
+}
+
+run twinkle

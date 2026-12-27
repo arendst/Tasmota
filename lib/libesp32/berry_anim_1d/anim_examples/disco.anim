@@ -1,0 +1,21 @@
+# @desc Disco: colored spots that jump to another place on every beat
+# @category Party and seasons
+
+# @param beat 200ms..2s
+# @param count 1..8
+anim disco(beat = 500ms, count = 4) {
+  var pos[count] = 0px, hue[count] = 0%
+  var last = -1
+  if t / beat != last {                        # a new beat: other places, other colors
+    last = t / beat
+    for i in count {
+      pos[i] = rand(len)
+      hue[i] = rand(100%)
+    }
+  }
+  for i in count {
+    draw rainbow[hue[i]] * blob(pos[i], len / 10, 2px) * (100% - saw(beat) * 70%) add     # each spot dims until the next beat
+  }
+}
+
+run disco

@@ -1,0 +1,10 @@
+# @desc Static beacon with oscillating slew
+
+# Any argument can change with time.
+# `sin(saw(2s), 4px)` moves from 0 to 4 LEDs and back to 0 in 2 seconds.
+anim back {
+  draw 0x0000FF
+  draw 0xFF0000 * bar(5px, 12px, sin(saw(2s), 4px))
+}
+
+run back

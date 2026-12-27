@@ -1,0 +1,26 @@
+# @desc Pacifica: gentle blue-green ocean waves (after the FastLED effect by Mark Kriegsman and Mary Corey March)
+# @category Water, sky and nature
+# @featured 4
+
+palette pacific_a = [0x000507, 0x000409, 0x00030B, 0x00030D, 0x000210, 0x000212, 0x000114, 0x000117,
+                     0x000019, 0x00001C, 0x000026, 0x000031, 0x00003B, 0x000046, 0x14554B, 0x28AA50]
+palette pacific_b = [0x000507, 0x000409, 0x00030B, 0x00030D, 0x000210, 0x000212, 0x000114, 0x000117,
+                     0x000019, 0x00001C, 0x000026, 0x000031, 0x00003B, 0x000046, 0x0C5F52, 0x19BE5F]
+palette pacific_c = [0x000208, 0x00030E, 0x000514, 0x00061A, 0x000820, 0x000927, 0x000B2D, 0x000C33,
+                     0x000E39, 0x001040, 0x001450, 0x001860, 0x001C70, 0x002080, 0x1040BF, 0x2060FF]
+
+# @param speed 30%..400%
+anim pacifica(speed = 100%) {
+  draw 0x02060A
+  # Four layers of waves of different lengths and speeds, added together. Each palette is dark
+  # blue with a bright crest at its far end, reached at the top of a wave. A slow noise makes
+  # each layer swell and sink, so that the crests come and go
+  draw pacific_a[sin(tile(22px) + saw(7s / speed)) * (noise(x * 2, 9s / speed) * 40% + 60%)] add
+  draw pacific_b[sin(tile(15px) - saw(9s / speed)) * (noise(x * 3, 7s / speed) * 40% + 60%)] add
+  draw pacific_c[sin(tile(31px) - saw(13s / speed))] add
+  draw pacific_c[sin(tile(18px) + saw(17s / speed)) * (noise(x * 2, 11s / speed) * 50% + 50%)] * 80% add
+  # whitecaps where two crests meet
+  draw 0x90FFE8 * (sin(tile(22px) + saw(7s / speed)) * sin(tile(15px) - saw(9s / speed)) - 75%) add
+}
+
+run pacifica

@@ -97,6 +97,13 @@ be_extern_native_module(animation);
 be_extern_native_module(animation_dsl);
 #endif // USE_BERRY_ANIMATION_DSL
 #endif // USE_BERRY_ANIMATION
+#ifdef USE_BERRY_ANIM_1D
+be_extern_native_module(anim_1d);
+#ifdef USE_BERRY_ANIM_1D_DSL
+be_extern_native_module(anim_1d_dsl);
+be_extern_native_module(anim_1d_webui);
+#endif // USE_BERRY_ANIM_1D_DSL
+#endif // USE_BERRY_ANIM_1D
 #endif // USE_WS2812
 
 /* user-defined modules declare start */
@@ -241,6 +248,13 @@ BERRY_LOCAL const bntvmodule_t* const be_module_table[] = {
     &be_native_module(animation_dsl),
 #endif // USE_BERRY_ANIMATION_DSL
 #endif // USE_BERRY_ANIMATION
+#ifdef USE_BERRY_ANIM_1D
+    &be_native_module(anim_1d),
+#ifdef USE_BERRY_ANIM_1D_DSL
+    &be_native_module(anim_1d_dsl),
+    &be_native_module(anim_1d_webui),
+#endif // USE_BERRY_ANIM_1D_DSL
+#endif // USE_BERRY_ANIM_1D
 #endif // USE_WS2812
 #endif // TASMOTA
     CUSTOM_NATIVE_MODULES
@@ -268,6 +282,9 @@ be_extern_native_class(OneWire);
 be_extern_native_class(Leds_ntv);
 be_extern_native_class(Leds);
 be_extern_native_class(pixmat);
+#ifdef USE_BERRY_ANIM_1D
+be_extern_native_class(anim_1d_ntv);
+#endif // USE_BERRY_ANIM_1D
 be_extern_native_class(AudioGenerator);
 be_extern_native_class(AudioFileSource);
 be_extern_native_class(AudioOutputI2S);
@@ -351,6 +368,9 @@ BERRY_LOCAL bclass_array be_class_table = {
     &be_native_class(Leds_ntv),
     &be_native_class(Leds),
     &be_native_class(pixmat),
+#ifdef USE_BERRY_ANIM_1D
+    &be_native_class(anim_1d_ntv),
+#endif // USE_BERRY_ANIM_1D
 #endif // USE_WS2812
 #ifdef USE_ENERGY_SENSOR
     &be_native_class(energy_struct),

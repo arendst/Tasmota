@@ -1,0 +1,32 @@
+# @desc Meteor shower: meteors of different speeds cross the strip, leaving a trail that crumbles
+# @category Comets and chases
+# @featured 9
+
+# other colors for the palette below, which the simulator offers in a list
+# @palette Ice = [0x000000, 0x000830, 0x1050C0, 0x80C0FF, 0xFFFFFF]
+# @palette Fire = [0x000000, 0x300000, 0xC02000, 0xFFA000, 0xFFFFFF]
+# @palette Emerald = [0x000000, 0x002008, 0x00A040, 0x80FFB0, 0xFFFFFF]
+# @palette Violet = [0x000000, 0x180030, 0x8020C0, 0xE0A0FF, 0xFFFFFF]
+palette meteor_trail = [0x000000, 0x000830, 0x1050C0, 0x80C0FF, 0xFFFFFF]
+
+# @param count 1..6
+anim meteor_shower(count = 3) {
+  field trail
+  var pos[count] = 0px, vel[count] = 0px
+  every 20ms {
+    trail = trail - randx(10%)                          # uneven decay: the trail breaks up
+    for i in count {
+      if vel[i] > 0 {                                   # flying
+        pos[i] += vel[i]
+        trail = max(trail, blob(pos[i], 1px, 1px))
+        if pos[i] > len + 2px { vel[i] = 0 }
+      } else if rand(1000) < 6 {                        # the next one, at its own speed
+        pos[i] = -2px
+        vel[i] = rand(0.4px, 1.6px)
+      }
+    }
+  }
+  draw meteor_trail[trail]
+}
+
+run meteor_shower

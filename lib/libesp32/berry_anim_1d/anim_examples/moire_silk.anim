@@ -1,0 +1,21 @@
+# @desc Moiré silk: two combs of colored light slide past each other and a bright fold travels through the weave
+# @category Colors and gradients
+
+# @palette Peacock = [0x12C8D0, 0x9E38E0, 0xB6FFF0]
+# @palette Copper = [0xFF9028, 0xB52038, 0xFFF2C0]
+# @palette Glacier = [0x2B64E0, 0x29C0A0, 0xDEFBFF]
+palette silk = [0x12C8D0, 0x9E38E0, 0xB6FFF0]
+
+# @param period 2s..20s
+# @param threads 3..9
+anim moire_silk(period = 8s, threads = 5) {
+  # Like WLED Phased, both combs are sine waves. The extra thread makes their alignment travel.
+  let warp = sin(x * threads - saw(period))
+  let weft = sin(x * (threads + 1) + saw(period * 3))
+  let cross = warp * weft
+  draw pick(silk, 0) * warp * warp * 55%
+  draw pick(silk, 1) * weft * weft * 55% add
+  draw pick(silk, 2) * cross * cross add                      # a glint where the threads line up
+}
+
+run moire_silk

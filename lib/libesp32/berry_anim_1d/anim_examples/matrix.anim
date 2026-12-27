@@ -1,0 +1,17 @@
+# @desc Matrix: green digital rain running down the strip
+# @category Sparkles
+
+# @param density 2%..50%
+# @param step 20ms..300ms
+anim matrix(color = 0x00FF40, density = 12%, step = 60ms) {
+  field drops, trace
+  every step {
+    drops = shift(drops, 1)                      # every drop goes one LED further
+    if rand(100%) < density { drops[0] = 100% }
+    trace = max(trace * 80%, drops)              # and leaves a fading trace
+  }
+  draw color * trace
+  draw 0xD0FFD0 * drops                          # the head of a drop is almost white
+}
+
+run matrix

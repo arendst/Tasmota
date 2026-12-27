@@ -1,0 +1,23 @@
+# @desc Dissolve: a color takes the strip one random LED at a time, then leaves it the same way
+# @category Sparkles
+
+# @param period 1s..20s
+# @param rate 1%..30%
+anim dissolve(period = 4s, rate = 4%) {
+  field lit
+  var tint = 0xFF0000, stage = -1
+  if t / period != stage {
+    stage = t / period
+    if stage % 2 == 0 { tint = hsv(rand(100%), 100%, 100%) }      # a new color before each filling
+  }
+  every 40ms {
+    if stage % 2 == 0 {
+      lit = max(lit, spark(rate))                # fill
+    } else {
+      lit = lit * (100% - spark(rate))           # empty
+    }
+  }
+  draw tint * lit
+}
+
+run dissolve
