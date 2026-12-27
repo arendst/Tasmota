@@ -1,0 +1,16 @@
+# @desc VU meter: a level with a peak marker that falls slowly. Random here; on a device, feed it with input("volume")
+# @category Party and seasons
+
+palette meter = [0x00FF00 @ 0%, 0xFFFF00 @ 65%, 0xFF0000 @ 100%]
+
+anim vu_meter {
+  var peak = 0px
+  # the level; with a sound sensor, write: scale(input("volume"), 0, 255, 0, len)
+  let level = drift(140ms, 0, len) * drift(2s, 50%, 100%)
+  every 20ms { peak -= len / 200 }              # the marker falls: the whole strip in 4 seconds
+  if level > peak { peak = level }             # and is pushed up by the level
+  draw meter[x] * bar(0, level)
+  draw 0xFFFFFF * blob(peak, 1px, 0)
+}
+
+run vu_meter

@@ -1,0 +1,9 @@
+# @desc Solid: one color of your choice
+# @category Classics
+
+# @param level 5%..100%
+anim solid(color = 0xFF6000, level = 100%) {
+  draw color * level
+}
+
+run solid

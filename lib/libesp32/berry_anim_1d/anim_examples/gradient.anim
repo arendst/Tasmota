@@ -1,0 +1,9 @@
+# @desc Gradient: one color at the start of the strip, another at the end
+# @category Colors and gradients
+
+anim gradient(color1 = 0xFF6000, color2 = 0x8000FF) {
+  draw color1
+  draw color2 * x
+}
+
+run gradient

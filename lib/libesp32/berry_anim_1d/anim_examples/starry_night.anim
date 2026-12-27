@@ -1,0 +1,25 @@
+# @desc Starry night: twinkling stars, and a shooting star from time to time
+# @category Water, sky and nature
+
+# @param density 0.1%..4%
+anim starry_night(density = 0.5%) {
+  field stars, trail
+  var pos = 0px, left = 0px                             # the shooting star: where it is, how far it still goes
+  every 40ms { stars = max(stars * 96%, spark(density)) }
+  every 20ms {
+    trail = trail * 80%
+    if left > 0 {
+      pos += 1.2px
+      left -= 1.2px
+      trail = max(trail, blob(pos, 1px, 1px))
+    } else if rand(1000) < 8 {                          # about every 2.5 seconds
+      pos = rand(len * 60%)
+      left = rand(len * 20%, len * 50%)
+    }
+  }
+  draw 0x00000C
+  draw 0xFFFFFF * stars * 70%
+  draw 0xC0E0FF * trail
+}
+
+run starry_night

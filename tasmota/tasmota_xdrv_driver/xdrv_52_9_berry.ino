@@ -35,6 +35,9 @@ extern "C" {
   #ifdef USE_BERRY_ANIMATION
     #include "berry_animation.h"
   #endif // USE_BERRY_ANIMATION
+  #ifdef USE_BERRY_ANIM_1D
+    #include "berry_anim_1d.h"
+  #endif // USE_BERRY_ANIM_1D
 #endif
 #include "be_vm.h"
 #include "ZipReadFS.h"
@@ -849,6 +852,11 @@ bool Xdrv52(uint32_t function)
         callBerryEventDispatcher(PSTR("autoexec"), nullptr, 0, nullptr);
 
         BrLoad("autoexec.be");   // run autoexec.be at first tick, so we know all modules are initialized
+#if defined(USE_WS2812) && defined(USE_BERRY_ANIM_1D)
+        if (!TasmotaGlobal.no_autoexec && !Settings->flag6.berry_no_autoexec) {   // as autoexec.be: not in a bootloop, nor with SetOption153
+          callBerryString(berry.vm, be_anim_1d_boot_code);
+        }
+#endif
         callBerryString(berry.vm, be_post_autoxec_code);
         berry.autoexec_done = true;
         HEAP_MAP(PSTR("autoexec"))

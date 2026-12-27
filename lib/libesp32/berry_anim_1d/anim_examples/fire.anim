@@ -1,0 +1,17 @@
+# @desc Fire: heat rises from the start of the strip, spreads and cools (less cooling = taller flames)
+# @category Fire and warm light
+
+palette heat_pal = [0x000000, 0x800000, 0xFF4500, 0xFFFF00]
+
+# @param cooling 2%..20%
+# @param sparking 5%..100%
+anim fire(cooling = 6%, sparking = 50%) {
+  field heat
+  every 40ms {
+    heat = max(blur(shift(heat, 1), 15%), heat * 92%) - randx(cooling)  # rise and spread, keep embers, cool
+    if rand(100%) < sparking { heat[rand(3)] += rand(60%, 100%) }       # new spark at the base
+  }
+  draw heat_pal[heat]
+}
+
+run fire

@@ -1,0 +1,17 @@
+# @desc Sinelon: a dot swings from end to end and its trail slowly changes color (after FastLED)
+# @category Comets and chases
+
+# @param period 1s..15s
+# @param colors 5s..2m
+anim sinelon(period = 4s, colors = 20s) {
+  field trail
+  var was = 0px                                    # where the dot was at the frame before
+  let pos = sin(saw(period), 0.5px, len - 0.5px)
+  every 20ms { trail = trail * 92% }
+  # light everything between the last place and this one: no gap in the trail on a long strip
+  trail = max(trail, bar(min(was, pos) - 0.5px, max(was, pos) + 0.5px, 1px))
+  was = pos
+  draw hsv(saw(colors), 100%, 100%) * trail
+}
+
+run sinelon

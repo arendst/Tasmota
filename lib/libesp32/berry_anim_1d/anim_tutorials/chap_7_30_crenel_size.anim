@@ -1,0 +1,14 @@
+# @desc Crenel static with variable size
+
+anim back {
+  # size of the red part: from 0 to 4 LEDs and back in 2 seconds.
+  # Dividing a length by 1px gives a plain number of LEDs: this rounds the size to whole LEDs.
+  let pulse = (tri(saw(2s), 4px) + 0.5px) / 1px * 1px
+  # the blue part stays 2 LEDs, so the pattern repeats every `pulse + 2px`
+  # and the red part is the share `pulse / (pulse + 2px)` of it, which `scale` computes as a level
+  let share = scale(pulse, 0, pulse + 2px, 0%, 100%)
+  draw 0x0000FF
+  draw 0xFF0000 * (tile(pulse + 2px) < share)
+}
+
+run back

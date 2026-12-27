@@ -1,0 +1,12 @@
+# @desc Pride: a rainbow that drifts while waves of brightness run through it (after FastLED Pride2015)
+# @category Colors and gradients
+# @featured 11
+
+# @param speed 30%..400%
+anim pride(speed = 100%) {
+  # two waves of different lengths going opposite ways: where they meet the strip is brightest
+  let waves = sin(tile(23px) - saw(3s / speed)) * 50% + sin(tile(13px) + saw(4700ms / speed)) * 50%
+  draw rainbow[x * 2 - saw(40s / speed)] * (waves * 70% + 30%)
+}
+
+run pride

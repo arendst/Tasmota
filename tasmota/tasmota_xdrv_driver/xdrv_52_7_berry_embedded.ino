@@ -68,6 +68,10 @@ const char be_berry_init_code[] =
     "import animation_dsl "
   #endif // USE_BERRY_ANIMATION_DSL
 #endif // USE_BERRY_ANIMATION
+#if defined(USE_WS2812) && defined(USE_BERRY_ANIM_1D) && defined(USE_BERRY_ANIM_1D_DSL) && defined(USE_WEBSERVER)
+  // web page "LED Anim-1D Editor"; the transpiler and the engine are only loaded when they are used
+  "do import anim_1d_webui end "
+#endif
 
 #ifdef USE_LVGL
   "import lv "
@@ -116,6 +120,23 @@ const char be_berry_init_code[] =
 /*********************************************************************************************\
  * This is called after `autoexec.be` is executed
 \*********************************************************************************************/
+#if defined(USE_WS2812) && defined(USE_BERRY_ANIM_1D)
+// Start the LED animation kept on the file system: `anim_1d.be` (WS2812-1 strip) or
+// `anim_1d_ch<N>_<LEDS>.be` (WS2812-N strip). The engine is loaded only when such a file exists,
+// and `anim_1d.boot()` checks that the strip is ready for it. Run under the same conditions as `autoexec.be`.
+const char be_anim_1d_boot_code[] =
+  "do "
+    "import path "
+    "for f : path.listdir('/') "
+      "if f[0..6] == 'anim_1d' && f[-3..] == '.be' "
+        "import anim_1d "
+        "anim_1d.boot() "
+        "break "
+      "end "
+    "end "
+  "end ";
+#endif // USE_WS2812 && USE_BERRY_ANIM_1D
+
 const char be_post_autoxec_code[] =
   ""                                    // fallback to empty string
 #if defined(USE_LVGL) && defined(USE_LVGL_HASPMOTA)

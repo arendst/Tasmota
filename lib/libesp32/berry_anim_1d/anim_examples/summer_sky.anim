@@ -1,0 +1,10 @@
+# @desc Summer sky: white clouds drift across the blue
+# @category Water, sky and nature
+
+# @param wind 30%..400%
+anim summer_sky(wind = 100%) {
+  draw 0x1050D0
+  draw 0xFFFFFF * ((noise(tile(9px), 40s, 12s / wind) - 55%) * 300%)    # the tops of slow bumps
+}
+
+run summer_sky

@@ -1,0 +1,13 @@
+# @desc Candles: a row of small flames, each one flickering on its own
+# @category Fire and warm light
+
+# @param spacing 3px..15px
+# @param calm 60ms..600ms
+anim candles(color = 0xFF8A1E, spacing = 6px, calm = 160ms) {
+  let flame = sin(tile(spacing))                                  # one soft flame every `spacing`
+  let flicker = noise(tile(spacing) + 50%, calm) * 65% + 35%      # one random level per flame, never below 35%
+  draw color * flame * flicker
+  draw 0xFFE0A0 * (flame - 60%) * flicker add                     # the heart of each flame is paler
+}
+
+run candles

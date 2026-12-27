@@ -1,0 +1,11 @@
+# @desc Synthwave: pink, violet and cyan neon, with lines of light running through
+# @category Colors and gradients
+
+palette neon = [0xFF00A0, 0x8000FF, 0x00C0FF, 0x8000FF, 0xFF00A0]
+
+# @param speed 30%..400%
+anim synthwave(speed = 100%) {
+  draw neon[x - saw(12s / speed)] * (sin(tile(6px) - saw(900ms / speed)) * 60% + 40%)
+}
+
+run synthwave

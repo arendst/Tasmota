@@ -1,0 +1,18 @@
+# @desc Deep sea: glows of living light appear in the dark water, spread and fade
+# @category Water, sky and nature
+
+# other colors for the palette below, which the simulator offers in a list
+# @palette Cyan = [0x000000, 0x003060, 0x00B0C0, 0xA0FFF0]
+# @palette Green = [0x000000, 0x004020, 0x00C060, 0xC0FFB0]
+# @palette Violet = [0x000000, 0x200060, 0x8040E0, 0xE0C0FF]
+palette living_light = [0x000000, 0x003060, 0x00B0C0, 0xA0FFF0]
+
+# @param density 0.1%..3%
+anim deep_sea(density = 0.5%) {
+  field glow
+  every 40ms { glow = max(blur(glow, 40%) * 97%, spark(density)) }     # each spark spreads to its neighbors
+  draw 0x00020C
+  draw living_light[glow] add
+}
+
+run deep_sea

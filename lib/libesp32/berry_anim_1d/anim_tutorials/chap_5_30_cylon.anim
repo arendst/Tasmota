@@ -1,0 +1,11 @@
+# @desc Moving red beacon - Cylon style
+
+# `len` is the length of the strip.
+# `blob(center, size, soft)` is 100% on `size` around `center`, fading over `soft` on each side.
+# Positions have a finer step than one LED, so slow moves are smooth.
+anim back {
+  let pos = sin(saw(5s), 0.5px, len - 0.5px)    # from one end to the other and back in 5 seconds
+  draw 0xFF0000 * blob(pos, 3px, 2px)           # small 3 LEDs eye, with 2 LEDs of shading around
+}
+
+run back

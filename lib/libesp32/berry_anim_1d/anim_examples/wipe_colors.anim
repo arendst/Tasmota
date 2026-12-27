@@ -1,0 +1,16 @@
+# @desc Random wipes: each wipe covers the strip with a new random color
+# @category Classics
+
+# @param period 500ms..10s
+anim wipe_colors(period = 2s) {
+  var under = 0x000000, over = 0xFF0000, pass = -1
+  if t / period != pass {                # a new pass: the color that covered the strip is now under
+    pass = t / period
+    under = over
+    over = hsv(rand(100%), 100%, 100%)
+  }
+  draw under
+  draw over * bar(0, saw(period, len))
+}
+
+run wipe_colors

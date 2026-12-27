@@ -1,0 +1,12 @@
+# @desc Fireside: the glow of a fire on a wall, without the flames
+# @category Fire and warm light
+
+palette hearth = [0x802000, 0xD04000, 0xFF7010, 0xFFA030, 0xD04000, 0x802000]
+
+# @param calm 30%..300%
+anim fireside(calm = 100%) {
+  # slow color zones, a faster uneven brightness, and a flicker of the whole strip
+  draw hearth[noise(x * 2, 1500ms * calm)] * (noise(x * 3, 400ms * calm) * 40% + 60%) * drift(250ms * calm, 75%, 100%)
+}
+
+run fireside

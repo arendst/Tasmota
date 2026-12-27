@@ -1,0 +1,18 @@
+# @desc Show: a sequence that cross-fades between two colors, then gives three pulses, in a loop
+# @category Party and seasons
+
+anim solid(color = 0x0000FF) { draw color }
+anim red = solid(color = 0xFF0000)
+# @param period 500ms..5s
+anim pulse(period = 2s) { draw 0xFFFFFF * sin(saw(period), 10%, 60%) }
+
+seq show loop {
+  play solid 5s fade 1s
+  play red 5s fade 1s
+  repeat 3 {
+    play pulse 2s
+    wait 500ms
+  }
+}
+
+run show

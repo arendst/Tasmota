@@ -1,0 +1,15 @@
+# @desc Sparkle: single LEDs flash over a quiet color
+# @category Sparkles
+
+# @param rate 5%..100%
+anim sparkle(color = 0x200060, flash = 0xFFFFFF, rate = 50%) {
+  field hit
+  every 60ms {
+    hit = hit * 35%
+    if rand(100%) < rate { hit[rand(len / 1px)] = 100% }
+  }
+  draw color
+  draw flash * hit
+}
+
+run sparkle

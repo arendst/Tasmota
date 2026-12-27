@@ -1,0 +1,9 @@
+# @desc Rainbow: all the colors, scrolling toward the end of the strip
+# @category Classics
+
+# @param period 500ms..10s
+anim rainbow_scroll(period = 10s) {
+  draw rainbow[x - saw(period)]
+}
+
+run rainbow_scroll

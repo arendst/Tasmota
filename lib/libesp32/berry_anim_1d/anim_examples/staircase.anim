@@ -1,0 +1,13 @@
+# @desc Staircase: the light walks along the strip, stays, then goes off the same way
+# @category Home and status
+
+# @param walk 500ms..20s
+# @param stay 1s..5m
+anim staircase(color = 0xFFD8A0, walk = 3s, stay = 5s) {
+  let p = t % (walk * 2 + stay + 2s)                                             # then 2 s of dark, and again
+  let front = scale(p, 0, walk, -3px, len + 3px)                                 # where the light has arrived
+  let back = scale(p, walk + stay, walk * 2 + stay, -3px, len + 3px)             # where the dark has arrived
+  draw color * bar(back, front, 3px)
+}
+
+run staircase

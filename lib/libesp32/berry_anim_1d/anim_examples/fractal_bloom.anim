@@ -1,0 +1,28 @@
+# @desc Fractal bloom: a single spark splits into mirrored branches, drawing Sierpinski triangles in the timeline
+# @category Sparkles
+
+# @palette Phosphor = [0x010309, 0x321168, 0x007F88, 0xA6FFCD]
+# @palette Kiln = [0x050102, 0x690A21, 0xDF4810, 0xFFE7A0]
+palette phosphor = [0x010309, 0x321168, 0x007F88, 0xA6FFCD]
+
+# @param step 60ms..500ms
+anim fractal_bloom(step = 180ms) {
+  field cells, glow
+  var generation = 0
+  let width = max(1, len / 48px)                              # wider cells on long strips
+  every step {
+    if generation == 0 {
+      let start = (len / 1px - width) / 2 * 1px
+      cells = bar(start, start + width * 1px)                 # one cell at the center
+    } else {
+      let left = shift(cells, width)
+      let right = shift(cells, -width)
+      cells = max(left, right) - min(left, right)             # Rule 90: exactly one neighbor was lit
+    }
+    generation = (generation + 1) % (1 + len / (2px * width))
+  }
+  every 20ms { glow = max(cells, glow * 87%) }                # old branches cool through the palette
+  draw phosphor[max(cells, glow)]
+}
+
+run fractal_bloom

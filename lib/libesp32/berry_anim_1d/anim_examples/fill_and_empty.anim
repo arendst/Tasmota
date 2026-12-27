@@ -1,0 +1,27 @@
+# @desc Fill and empty: the color fills the strip from the start, then leaves it the same way. With the option cycle, each round takes the next color of a palette
+# @category Classics
+
+# the colors of the rounds when `cycle` is on
+# other colors for the palette below, which the simulator offers in a list
+# @palette Rainbow = [0xFF0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF]
+# @palette Red, green, blue = [0xFF0000, 0x00FF00, 0x0000FF]
+# @palette Warm = [0xFF0000, 0xFF5000, 0xFFA000, 0xFFE000, 0xFF2060]
+# @palette Cool = [0x00FFC0, 0x00C0FF, 0x0050FF, 0x8040FF, 0x00FF60]
+# @palette Pastel = [0xFFB0C8, 0xFFD8A0, 0xFFF4B0, 0xB0F0C8, 0xA8D8FF, 0xD0B0FF]
+# @palette Christmas = [0xFF0000, 0x00A020, 0xFFFFFF]
+palette colors = [0xFF0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF]
+
+# @param period 1s..20s
+# @param cycle 0..1
+anim fill_and_empty(color = 0x00FF60, period = 4s, cycle = 0) {
+  let p = saw(period)
+  # the front runs to the end during the first half of the period, the back during the second half
+  let zone = bar(scale(p, 50%, 100%, 0, len), scale(p, 0%, 50%, 0, len))
+  if cycle > 0 {
+    draw pick(colors, t / period) * zone                # round number 0, 1, 2... gives the color
+  } else {
+    draw color * zone
+  }
+}
+
+run fill_and_empty

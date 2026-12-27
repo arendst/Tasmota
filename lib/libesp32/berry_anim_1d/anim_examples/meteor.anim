@@ -1,0 +1,12 @@
+# @desc Meteor: a bright head with a trail that decays unevenly
+# @category Comets and chases
+
+# @param period 500ms..10s
+anim meteor(color = 0x80C0FF, period = 2s) {
+  field trail
+  every 30ms { trail = trail - randx(15%) }
+  trail = max(trail, blob(saw(period, len), 2px, 1px))
+  draw color * trail
+}
+
+run meteor

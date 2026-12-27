@@ -1,0 +1,29 @@
+# @desc Hyperspace: distant stars appear at the center and stretch into streaks as they rush past either end
+# @category Comets and chases
+# @featured 14
+
+# @palette Starlight = [0x4078FF, 0x70F0FF, 0xAB80FF, 0xFFE0B0, 0x80A8FF]
+# @palette Solar wind = [0xFF4420, 0xFFB030, 0xFF8040, 0xFFE898, 0xFF5840]
+palette stars = [0x4078FF, 0x70F0FF, 0xAB80FF, 0xFFE0B0, 0x80A8FF]
+
+# @param period 800ms..5s
+# @param count 4..12
+anim hyperspace(period = 2.4s, count = 9) {
+  let center = len / 2
+  draw 0x030415
+  for i in count {
+    # Stagger the stars from the first frame. Different flight times let them overtake.
+    let flight = period + (i % 5) * period / 9
+    let age = scale((t % flight + flight * i / count) % flight, 0, flight, 0%, 100%)
+    let depth = age * age * age
+    let reach = (center + len / 8 + 2px) * depth
+    let streak = 0.5px + len / 10 * depth
+    let side = (i % 2) * 2 - 1
+    let head = center + side * reach
+    let tail = head - side * streak
+    draw pick(stars, i) * bar(min(head, tail), max(head, tail), 0.8px) * age add
+    draw 0xE8F4FF * blob(head, 0.6px, 0.8px) * depth add    # the leading tip catches white light
+  }
+}
+
+run hyperspace

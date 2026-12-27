@@ -1,0 +1,31 @@
+# @desc Drip: a bead swells at the first LED, falls into a pool and throws two droplets back up (after WLED Drip)
+# @category Water, sky and nature
+
+# @param period 1.2s..8s
+anim drip(water = 0x149BDA, period = 3.6s) {
+  let phase = saw(period)
+  let surface = len - max(1px, len / 24)
+  let bead = min(surface, 0.8px + len / 50)
+  let splash = scale(phase, 67%, 100%, 0%, 100%)
+  draw 0x01040A
+  draw water * bar(surface, len, 1px) * 30%                   # the quiet pool at the far end
+
+  if phase < 67% {
+    let fill = scale(phase, 0%, 38%, 0%, 100%)
+    let fall = scale(phase, 38%, 67%, 0%, 100%)
+    let head = bead * fill + (surface - bead) * (fall * fall)
+    let tail = head - bead * fill - len / 15 * fall
+    draw water * bar(tail, head, 0.7px) * fill                # a hanging bead stretches as it falls
+    draw 0xDAFFFF * blob(head, 0.6px, 0.6px) * fill add
+  } else {
+    draw water * blob(surface, 1px, bead * 3) * (100% - splash) add
+    for i in 2 {
+      # Two different arcs. Each droplet slows to a stop, then falls back to the surface.
+      let age = min(100%, splash + splash * i)
+      let height = len / (3 + 3 * i) * (age * (100% - age) * 4)
+      draw blend(water, 0xFFFFFF, 55%) * blob(surface - height, 0.7px, 0.8px) * (100% - age) add
+    }
+  }
+}
+
+run drip

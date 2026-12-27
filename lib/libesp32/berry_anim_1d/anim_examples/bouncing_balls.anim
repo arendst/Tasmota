@@ -1,0 +1,21 @@
+# @desc Bouncing balls: a few particles with gravity
+# @category Comets and chases
+
+# @param count 1..8
+anim balls(count = 3) {
+  var pos[count] = 0px
+  var vel[count] = 0px
+  every 20ms {
+    for i in count {
+      vel[i] -= 0.1px                         # gravity
+      pos[i] += vel[i]
+      if pos[i] <= 0 {                        # bounce with a new random speed
+        pos[i] = 0
+        vel[i] = rand(1.5px, 3.3px)           # 3.3px per step rises about 54 LEDs
+      }
+    }
+  }
+  for i in count { draw rainbow[i * 30%] * blob(pos[i], 2px, 1px) }
+}
+
+run balls

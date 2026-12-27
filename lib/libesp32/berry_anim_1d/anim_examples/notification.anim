@@ -1,0 +1,13 @@
+# @desc Notification: two soft pulses that open from the middle, then a pause
+# @category Home and status
+
+# @param period 1s..15s
+anim notification(color = 0x2080FF, period = 3s) {
+  let p = saw(period)
+  let a = scale(p, 0%, 35%, 0%, 100%)          # the first pulse, during the first third of the period
+  let b = scale(p, 20%, 55%, 0%, 100%)         # the second one, a little later
+  draw color * blob(len / 2, len * a, 3px) * sin(a) add
+  draw color * blob(len / 2, len * b, 3px) * sin(b) add
+}
+
+run notification

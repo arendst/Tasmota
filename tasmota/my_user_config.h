@@ -662,6 +662,8 @@
 
   // #define USE_BERRY_ANIMATION                    // New animation framework with dedicated language (ESP32x only, experimental, 81k not yet optimized)
     // #define USE_BERRY_ANIMATION_DSL                // DSL transpiler for new animation framework (not mandatory if DSL is transpiled externally, +98k not optimized yet)
+  // #define USE_BERRY_ANIM_1D                      // Animation language for LED strips, redesigned: engine and native kernels to run transpiled programs, Berry module `anim_1d` (ESP32x only, experimental, +20k)
+    // #define USE_BERRY_ANIM_1D_DSL                  // Transpiler of the animation language and its web page "LED Anim-1D Editor", Berry modules `anim_1d_dsl` and `anim_1d_webui` (not mandatory if programs are transpiled externally, +37k)
 
 // -- Counter input -------------------------------
 #define USE_COUNTER                              // Enable inputs as counter (+0k8 code)

@@ -1,0 +1,32 @@
+# @desc Shutter central inout and outin with rotating colors, using sequence
+
+palette rainbow_w = [0xFC0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0080FF, 0x8000FF, 0xCCCCCC]
+
+# `closing` is used as a flag: 0 opens from the center, 1 closes toward the center
+# @param period 300ms..5s
+anim shutter(period = 1.5s, step = 0, closing = 0) {
+  let size = saw(period, len)
+  if closing == 0 {
+    draw pick(rainbow_w, step)
+    draw pick(rainbow_w, step + 1) * blob(len / 2, size, 0)
+  } else {
+    draw pick(rainbow_w, step + 1)
+    draw pick(rainbow_w, step) * blob(len / 2, len - size, 0)
+  }
+}
+
+# `repeat` runs a block several times, here once for each color of the palette
+seq shutter_seq loop {
+  set shutter.closing = 0
+  repeat rainbow_w.count {
+    play shutter shutter.period
+    set shutter.step += 1
+  }
+  set shutter.closing = 1
+  repeat rainbow_w.count {
+    play shutter shutter.period
+    set shutter.step += 1
+  }
+}
+
+run shutter_seq

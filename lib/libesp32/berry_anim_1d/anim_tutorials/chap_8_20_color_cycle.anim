@@ -1,0 +1,18 @@
+# @desc Rainbow colors cycling with custom palette
+
+palette rgb = [
+  0xFC0000        # Red
+  0x00FF00        # Green
+  0x0080FF        # Blue
+]
+
+# The palette is a parameter. Its default is a palette defined before.
+# @param period 500ms..20s
+anim color_cycle2(colors = rgb, period = 5s) {
+  draw pick(colors, t / (period / colors.count))
+}
+
+# A copy with another period
+anim main = color_cycle2(colors = rgb, period = 2s)
+
+run main

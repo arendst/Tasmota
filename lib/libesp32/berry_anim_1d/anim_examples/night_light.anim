@@ -1,0 +1,10 @@
+# @desc Night light: a dim warm glow that breathes very slowly
+# @category Home and status
+
+# @param level 2%..60%
+# @param period 2s..1m
+anim night_light(color = 0xFF7020, level = 15%, period = 8s) {
+  draw color * level * sin(saw(period), 70%, 100%)
+}
+
+run night_light
