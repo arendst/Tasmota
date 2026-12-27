@@ -330,7 +330,7 @@ static bool dtls_encrypt_record(uint8_t* out, size_t* out_len, uint8_t ct,
   return true;
 }
 
-static bool dtls_decrypt_record(const uint8_t* rec, size_t rec_len, uint8_t* pt_out, size_t* pt_len) {
+static bool dtls_decrypt_record(const uint8_t* rec, size_t rec_len, uint8_t* pt_out, size_t pt_size, size_t* pt_len) {
   if (rec_len < DTLS_REC_HDR + WEBRTC_GCM_EXPLICIT_IV_LEN + WEBRTC_GCM_TAG_LEN) return false;
 
   uint16_t epoch = get_be16(rec + 3);
@@ -342,6 +342,7 @@ static bool dtls_decrypt_record(const uint8_t* rec, size_t rec_len, uint8_t* pt_
   if (payload_len < WEBRTC_GCM_EXPLICIT_IV_LEN + WEBRTC_GCM_TAG_LEN) return false;
 
   size_t ct_len = payload_len - WEBRTC_GCM_EXPLICIT_IV_LEN - WEBRTC_GCM_TAG_LEN;
+  if (ct_len > pt_size) return false;  // record does not fit the caller's buffer
 
   const uint8_t* explicit_iv = rec + DTLS_REC_HDR;
   const uint8_t* ciphertext = explicit_iv + WEBRTC_GCM_EXPLICIT_IV_LEN;
@@ -1111,6 +1112,7 @@ static bool dtls_parse_client_hello(const uint8_t* hs_body, size_t body_len, boo
   if (p + sid_len > body_len) return false;
   p += sid_len;
 
+  if (p >= body_len) return false;
   uint8_t cookie_len = hs_body[p++];
   if (p + cookie_len > body_len) return false;
 
@@ -1159,6 +1161,7 @@ static bool dtls_parse_client_hello(const uint8_t* hs_body, size_t body_len, boo
 
     if (ext_type == WEBRTC_TLS_EXT_USE_SRTP && ext_len >= 4) {
       uint16_t profile_list_len = get_be16(hs_body + p);
+      if (profile_list_len > ext_len - 2) { profile_list_len = ext_len - 2; }
       for (size_t i = 0; i + 1 < profile_list_len; i += 2) {
         uint16_t profile = get_be16(hs_body + p + 2 + i);
         if (profile == WEBRTC_SRTP_PROFILE_AES128_CM_SHA1_80) {
@@ -1285,12 +1288,12 @@ static void dtls_process_handshake_record(const uint8_t* rec, size_t rec_len) {
         if (hs_type == DTLS_HT_CLIENT_KE && !WebRTC->client_ke_done) {
           if (hs_length < 1) break;
           uint8_t pt_len = hs_body[0];
-          if (pt_len < 2 || (size_t)(1 + pt_len) > hs_length) break;
+          uint8_t shared[65];  // uncompressed P-256 point
+          if (pt_len != sizeof(shared) || (size_t)(1 + pt_len) > hs_length) break;
 
           const br_ec_impl* ec = br_ec_get_default();
           if (!ec) break;
 
-          uint8_t shared[65];
           memcpy(shared, hs_body + 1, pt_len);
 
           uint32_t ok = ec->mul(shared, pt_len,
@@ -1320,9 +1323,9 @@ static void dtls_process_handshake_record(const uint8_t* rec, size_t rec_len) {
   } else if (epoch == 1 && WebRTC->epoch_in == 1 && WebRTC->hs_state == DTLS_HS_WAIT_CLIENT_FLIGHT) {
     uint8_t pt_buf[256];
     size_t pt_len;
-    if (!dtls_decrypt_record(rec, rec_len, pt_buf, &pt_len)) return;
+    if (!dtls_decrypt_record(rec, rec_len, pt_buf, sizeof(pt_buf), &pt_len)) return;
 
-    if (pt_len < DTLS_HS_HDR) return;
+    if (pt_len < DTLS_HS_HDR + 12) return;
     uint8_t hs_type = pt_buf[0];
     uint32_t hs_length = get_be24(pt_buf + 1);
 
@@ -1437,7 +1440,7 @@ void HandleWebRTCDTLS(void) {
     }
     // ChangeCipherSpec
     else if (content_type == DTLS_CT_CCS) {
-      if (epoch == 0 && WebRTC->hs_state == DTLS_HS_WAIT_CLIENT_FLIGHT) {
+      if (epoch == 0 && WebRTC->hs_state == DTLS_HS_WAIT_CLIENT_FLIGHT && WebRTC->client_ke_done) {  // keys must exist before epoch 1
         WebRTC->epoch_in        = 1;
         WebRTC->client_ccs_done = true;
         AddLog(LOG_LEVEL_DEBUG, PSTR("WebRTC: Client CCS received, epoch_in=1"));
@@ -1723,6 +1726,7 @@ void WcGenerateAnswer(void) {
 }
 
 void HandleWebRTCOffer(void) {
+  if (!HttpCheckPriviledgedAccess()) { return; }
   AddLog(LOG_LEVEL_DEBUG, PSTR("WebRTC: Got Offer"));
 
   if (!WebRTC) WcInitDTLS();
