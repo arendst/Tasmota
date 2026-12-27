@@ -59,6 +59,7 @@ All notable changes to this project will be documented in this file.
 - ESP32 DS18x20 ROM sorting and cached temperature lookup (#25495)
 - Shutter command lost while another one waits for the motor to stop (#25486)
 - TuyaMCU `TuyaEnumList 1,1` overwrites Relay1 mapping (fnId 11/dpId 1), regression from v16.0.0.2 (#25490)
+- ESP32 USB CDC/JTAG serial port missing after power on until several resets
 
 ### Removed
 
