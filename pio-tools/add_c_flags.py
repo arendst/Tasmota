@@ -71,6 +71,15 @@ if mcu not in ("esp32", "esp32s2", "esp32s3"):
     build_flags.pop(build_flags.index("-mtarget-align"))
   except:
     pass
+  try:
+    build_flags.pop(build_flags.index("-Wl,--size-opt"))
+  except:
+    pass
+  # increases IRAM usage on risc-v
+  try:
+    build_flags.pop(build_flags.index("-fno-tree-loop-im"))
+  except:
+    pass
 
 # Remove -DUSE_SHA_ROM when building with IDF versions earlier than v5.5.4, 
 # as it is not supported in Tasmota code.
