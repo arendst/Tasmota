@@ -41,7 +41,6 @@
 #define XSNS_87              87
 
 // set defaults if not defined
-// clang-format off: PlatformIO needs indented defines here
 #ifndef MCP2515_BITRATE
   #define MCP2515_BITRATE  CAN_500KBPS
 #endif
@@ -53,7 +52,6 @@
 #ifndef MCP2515_MAX_FRAMES
   #define MCP2515_MAX_FRAMES 14
 #endif
-// clang-format on
 
 #ifndef CAN_KEEP_ALIVE_SECS
   #define CAN_KEEP_ALIVE_SECS 300

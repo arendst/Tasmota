@@ -139,7 +139,6 @@
   #define VID6608_STEPS_4 VID6608_STEPS_DEFAULT
 #endif
 
-// clang-format off: PlatformIO needs indented defines here
 #if VID6608_RMT
   #include "esp32_vid6608_rmt.h"
   #define VID6608_CLASS esp32_vid6608_rmt
@@ -147,7 +146,6 @@
   #include "vid6608.h"
   #define VID6608_CLASS vid6608
 #endif
-// clang-format on
 
 /**
  * @brief Command definition
@@ -179,7 +177,6 @@ enum GaugeInternalCommand {
 bool vid6608Present = false;
 VID6608_CLASS *vid6608Drives[VID6608_MAX_DRIVES];
 
-// clang-format off: PlatformIO needs indented defines here
 #if defined(VID6608_RTOS)
   /**
    * @brief Mutex for RTOS precision timing
@@ -197,7 +194,6 @@ VID6608_CLASS *vid6608Drives[VID6608_MAX_DRIVES];
   #define VID6608_MUTEX_TAKE
   #define VID6608_MUTEX_GIVE
 #endif
-// clang-format on
 
 const uint16_t vid6608MaxSteps[VID6608_MAX_DRIVES] PROGMEM = {
     VID6608_STEPS_1,

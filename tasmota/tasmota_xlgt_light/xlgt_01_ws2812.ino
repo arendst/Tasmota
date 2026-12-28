@@ -66,7 +66,6 @@ void (* const Ws2812Command[])(void) PROGMEM = {
 
 // select the right Neo feature based on USE_WS2812_CTYPE
 // NEO_FEATURE_TYPE can be one of: Rgb (default), Grb, Brg, Rgb, Rgbw, Grbw
-// clang-format off: PlatformIO needs indented defines here
 #if   (USE_WS2812_CTYPE == NEO_GRB)
   #define NEO_FEATURE_TYPE  Grb
 #elif (USE_WS2812_CTYPE == NEO_BRG)
@@ -146,7 +145,6 @@ typedef CONCAT3(NEO_FEATURE_NEO,NEO_FEATURE_TYPE,NEO_FEATURE_FEATURE) selectedNe
   #undef NEO_HW
   #define NEO_HW      P9813       // complete driver is P9813Method
 #endif
-// clang-format on
 
 #if defined(ESP8266) && defined(USE_WS2812_DMA)
 typedef CONCAT6(NEO_NEO,NEO_CHIP,NEO_PROTO,NEO_INV,NEO_HW,Method)   selectedNeoSpeedType;

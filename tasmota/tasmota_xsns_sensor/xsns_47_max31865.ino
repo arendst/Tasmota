@@ -46,7 +46,6 @@
   #define MAX31865_PTD_HIGH_RES 0xffff
 #endif
 
-// clang-format off: PlatformIO needs indented defines here
 #if MAX31865_PTD_WIRES == 4
   #define MAX31865_PTD_WIRESCFG MAX31865_4WIRE
 #elif MAX31865_PTD_WIRES == 3
@@ -108,7 +107,6 @@
     #define MAX31865_PTD_WIRES6CFG MAX31865_2WIRE
   #endif
 #endif  // MAX31865_PTD_WIRES6
-// clang-format on
 
 float RefRes [] = {
 #ifdef MAX31865_REF_RES1

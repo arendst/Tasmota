@@ -38,7 +38,6 @@ extern "C" {
 
 // Flash memory mapping - See Esp.cpp
 
-// clang-format off: PlatformIO needs indented defines here
 #if CONFIG_IDF_TARGET_ESP32               // ESP32/PICO-D4
   #include "esp32/rom/rtc.h"
   #include "esp32/rom/spi_flash.h"
@@ -86,7 +85,6 @@ extern "C" {
 #else
   #error Target CONFIG_IDF_TARGET is not supported
 #endif
-// clang-format on
 
 #ifndef CONFIG_IDF_TARGET_ESP32P4
 #include <esp_phy_init.h>

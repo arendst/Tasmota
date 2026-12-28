@@ -1,6 +1,6 @@
 # clang-format configuration matching the prevailing code style in tasmota/
 #
-# Requires clang-format 21 or newer (OneLineFormatOffRegex), works with the clangd installed by the platform too.
+# Requires clang-format 22 or newer (IndentPPDirectives: Leave), e.g. the one used by "pio run -t clangformat".
 # Applies to this folder and its subfolders only, not to lib/.
 #
 # The existing code is not fully consistent, so format only the lines you
@@ -21,11 +21,9 @@ BracedInitializerIndentWidth: 2
 AccessModifierOffset: -2
 IndentCaseLabels: true
 IndentExternBlock: Indent        # Berry drivers indent inside extern "C"
-# Do not use IndentPPDirectives: Leave, it needs version 22 and clangd 21 then ignores this whole file.
-# PlatformIO converts .ino files with "gcc -fpreprocessed", which ignores #if and only skips indented directives.
-# A macro defined in more than one branch of an #if therefore needs "// clang-format off" to stay indented,
-# otherwise it causes "redefined" warnings
-IndentPPDirectives: None
+# Must stay Leave: PlatformIO converts .ino files with "gcc -fpreprocessed", which ignores #if and only skips
+# indented directives. Moving "  #define" to column 0 causes "redefined" warnings
+IndentPPDirectives: Leave
 UseTab: Never
 
 # Never wrap or re-join on line length

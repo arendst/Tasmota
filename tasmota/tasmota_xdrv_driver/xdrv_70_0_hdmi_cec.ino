@@ -25,7 +25,6 @@
 
 #define HDMI_DEBUG      // remove once stabilized
 
-// clang-format off: PlatformIO needs indented defines here
 #ifdef HDMI_DEBUG
   #define ASSERT_LINE(x)                                                                \
       {                                                                                 \
@@ -38,7 +37,6 @@
 #else
   #define ASSERT_LINE(x)
 #endif
-// clang-format on
 
 volatile uint32_t cec_isr_count = 0;
 

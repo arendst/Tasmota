@@ -134,13 +134,11 @@ const uint8_t kExpressionOperatorsPriorities[] PROGMEM = {1, 1, 2, 2, 3, 4};
 #define IF_BLOCK_ENDIF          3
 
 // Define to indicate that rules are always enabled
-// clang-format off: PlatformIO needs indented defines here
 #ifdef USE_BERRY
   #define BERRY_RULES     1
 #else
   #define BERRY_RULES     0
 #endif
-// clang-format on
 
 // Forward declarations for the shared System Events helpers defined in
 // xdrv_10_system_events.ino. These symbols are always compiled (independent of
