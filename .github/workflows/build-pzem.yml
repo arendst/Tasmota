@@ -26,14 +26,14 @@ jobs:
         run: |
           cat > platformio_override.ini <<'EOF'
           [platformio]
-          default_envs = tasmota-sensors
+          default_envs = tasmota
 
-          [env:tasmota-sensors]
+          [env:tasmota]
           board = esp8266_4M2M
           EOF
 
       - name: Build Tasmota
-        run: pio run -e tasmota-sensors
+        run: pio run -e tasmota
 
       - name: Check firmware output
         run: |
