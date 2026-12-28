@@ -113,11 +113,13 @@ struct IBEACON {
 #endif
 };
 
+// clang-format off: PlatformIO needs indented defines here
 #ifdef USE_IBEACON_ESP32
   #define MAX_IBEACONS 32
 #else
   #define MAX_IBEACONS 16
 #endif
+// clang-format on
 
 struct IBEACON_UID {
   char MAC[12];

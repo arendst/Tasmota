@@ -56,11 +56,13 @@
 #ifdef USE_NRF24
 #ifdef USE_MIBLE
 
+// clang-format off: PlatformIO needs indented defines here
 #ifdef DEBUG_TASMOTA_SENSOR
   #define MINRF_LOG_BUFFER(x) MINRFshowBuffer(x);
 #else
   #define MINRF_LOG_BUFFER(x)
 #endif
+// clang-format on
 
 #define USE_MI_DECRYPTION
 /*********************************************************************************************\

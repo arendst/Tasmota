@@ -102,11 +102,13 @@
          *   Field Range = ±2G 12000 LSB/G  --> factor = 120
          *   Field Range = ±8G 3000 LSB/G  --> factor = 30
 */
+// clang-format off: PlatformIO needs indented defines here
 #if QMC5883L_GAUSS == 0
   #define QMC5883L_FACTOR                        120.0f
 #else
   #define QMC5883L_FACTOR                        30.0f
 #endif
+// clang-format on
 
 /*
   Table 14. Output Data Register

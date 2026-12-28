@@ -83,6 +83,7 @@
 #define AHT_STATUS_CAL       0x08
 #define AHT_MAX_RETRIES      3    // fast retries (1 s apart) before falling back to the 11 s cycle
 
+// clang-format off: PlatformIO needs indented defines here
 #ifdef USE_AHT3x
   #define AHTX_CMD     0xBE // Cmd for AHT3x
   const char ahtTypes[] PROGMEM = "AHT3X|AHT3X";
@@ -93,6 +94,7 @@
   #define AHTX_CMD     0xE1 // Cmd for AHT1x
   const char ahtTypes[] PROGMEM = "AHT1X|AHT1X";
 #endif
+// clang-format on
 
 uint8_t AHTSetCalCmd[3]    = { AHTX_CMD, 0x08, 0x00 }; // load factory calibration coeff
 uint8_t AHTSetCycleCmd[3]  = { AHTX_CMD, 0x28, 0x00 }; // enable cycle mode

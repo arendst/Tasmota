@@ -10055,6 +10055,7 @@ void Scripter_save_pvars(void) {
 //}
 
 #ifdef USE_WEBSERVER
+// clang-format off: PlatformIO needs indented defines here
 #if defined(USE_SML_SCRIPT_CMD) && defined(SCRIPT_LIST_DOWNLOAD_URL) && defined(SCRIPT_LIST)
 #define SCRIPT_LIST_SELECT_OPTIONS "" \
     "<option value='sm_0'>--- Select Script ---</option>"
@@ -10076,6 +10077,7 @@ void Scripter_save_pvars(void) {
   #define SCRIPT_LIST_SELECT
   #define SCRIPT_LIST_SELECT_HANDLER
 #endif
+// clang-format on
 
 
 
