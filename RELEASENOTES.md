@@ -152,6 +152,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Buffers for `ArgV()` one byte too small [#25466](https://github.com/arendst/Tasmota/issues/25466)
 - Too small command buffers in INA219, TM1650 and LD2402 [#25470](https://github.com/arendst/Tasmota/issues/25470)
 - ADC joystick divide by zero [#25459](https://github.com/arendst/Tasmota/issues/25459)
+- WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports [#25514](https://github.com/arendst/Tasmota/issues/25514)
 - DS18x20 alias storage after sensor reconfiguration [#25465](https://github.com/arendst/Tasmota/issues/25465)
 - DS18x20 initialization with non-contiguous bus indices [#25467](https://github.com/arendst/Tasmota/issues/25467)
 - DS18x20 handling of failed bus resets and invalid scratchpads [#25469](https://github.com/arendst/Tasmota/issues/25469)
@@ -175,6 +176,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) [#25475](https://github.com/arendst/Tasmota/issues/25475)
+- ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer [#25515](https://github.com/arendst/Tasmota/issues/25515)
 - Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index [#25410](https://github.com/arendst/Tasmota/issues/25410)
 
 ### Removed
