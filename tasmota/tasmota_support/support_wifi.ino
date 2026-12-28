@@ -880,6 +880,18 @@ String EthernetGetIPv4Str(void)
   return EthernetGetIPv4(&ip) ? ip.toString() : String();
 }
 
+// Check if Ethernet is connected and has a valid IP address
+// With a static IP, EthernetHasIP() can be true even without a cable,
+// so also check eth_down (cleared on ETH_GOT_IP, set on disconnect or lost IP)
+bool EthernetConnected(void)
+{
+#if defined(ESP32) && defined(USE_ETHERNET)
+  return EthernetHasIP() && !TasmotaGlobal.global_state.eth_down;
+#else
+  return false;
+#endif
+}
+
 #ifdef USE_IPV6
 bool IPv6isLocal(const IPAddress & ip) {
   return ip.addr_type() == ESP_IP6_ADDR_IS_LINK_LOCAL;    // TODO
@@ -1255,7 +1267,12 @@ void WifiCheckIp(void) {
           Settings->wifi_channel = 0;  // Disable stored AP
           Wifi.max_retry++;
           if (WIFI_MAX_RETRY_RESTART && (WIFI_MAX_RETRY_RESTART == Wifi.max_retry)) {  // Restart after WIFI_MAX_RETRY_RESTART * (WIFI_RETRY_OFFSET_SEC + MAC) / 2 seconds
-            TasmotaGlobal.restart_flag = 2;
+            if (EthernetConnected()) {
+              AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI "Ethernet connected, skipping restart"));
+              Wifi.max_retry = 0;                 // Restart counting in case Ethernet goes down later
+            } else {
+              TasmotaGlobal.restart_flag = 2;
+            }
           }
         } else {
           if (!strlen(SettingsText(SET_STASSID1)) && !strlen(SettingsText(SET_STASSID2))) {
@@ -1326,7 +1343,15 @@ void WifiCheck(uint8_t param)
       Wifi.counter = Wifi.config_counter +5;
       if (!Wifi.config_counter) {
 //        SettingsSdkErase();  //  Disabled v6.1.0b due to possible bad wifi connects
+#ifdef WIFI_NO_RESTART_ON_ETHERNET
+        if (EthernetConnected()) {
+          Wifi.config_counter = WIFI_CONFIG_SEC;  // Keep config portal, re-check later
+        } else {
+          TasmotaGlobal.restart_flag = 2;
+        }
+#else
         TasmotaGlobal.restart_flag = 2;
+#endif  // WIFI_NO_RESTART_ON_ETHERNET
       }
     } else {
       if (Wifi.counter <= 0) {
