@@ -295,20 +295,25 @@ class Extension_manager
     import path
     # sanitize
     tapp_fname = self.tapp_name(tapp_fname) + ".tapp"
-    # full url
-    var ext_url = f"{self.ext_repo}{self.EXT_REPO_FOLDER}{tapp_fname}"
-    log(f"EXT: installing from '{ext_url}'", 3)
-    # load from web
+    # load from web, from the first repository that has it
     try
       # check if directory exists
       self.check_or_create_dir(self.EXT_FOLDER)   # raises an exception if failed
 
       var local_file = f"{self.EXT_FOLDER}{tapp_fname}"
       var cl = webclient()
-      cl.begin(ext_url)
-      var r = cl.GET()
+      var r
+      for repo: self.repositories()
+        var ext_url = f"{repo}{self.EXT_REPO_FOLDER}{tapp_fname}"
+        log(f"EXT: installing from '{ext_url}'", 3)
+        cl.begin(ext_url)
+        r = cl.GET()
+        if r == 200   break   end
+        log(f"EXT: return_code={r}", 3)
+        cl = self.webclient_reset(cl)
+      end
       if r != 200
-        log(f"EXT: return_code={r}", 2)
+        log(f"EXT: '{tapp_fname}' not found in any repository, return_code={r}", 2)
         return false
       end
       var ret = cl.write_file(local_file)
@@ -639,56 +644,102 @@ class Extension_manager
   end
     
   #####################################################################################################
-  # Load manifest from ota.tasmota.com
+  # repositories()
+  #
+  # @return list of string: the repositories to read, in order. The one set in the UI, or the ones found
+  #                         from OtaUrl: the 'extensions/' folder next to its firmware, then the one at its
+  #                         server root; then the default, ota.tasmota.com. A repository is listed once,
+  #                         whatever its scheme (http/https).
+  def repositories()
+    import string
+    var found = []
+    if self.ext_repo
+      found.push(self.ext_repo)
+    else
+      var ota_url = tasmota.cmd("OtaUrl", true)['OtaUrl']
+      if size(ota_url) > 0
+        var url_parts = string.split(ota_url, "/")
+        if url_parts.size() > 3         # http://otaserver/path/firmware.bin
+          url_parts[-1] = "extensions/"
+          found.push(url_parts.concat("/"))                          # http://otaserver/path/extensions/
+        end
+        if url_parts.size() > 2
+          found.push(f"{url_parts[0]}//{url_parts[2]}/extensions/")  # http://otaserver/extensions/
+        end
+      end
+    end
+    found.push(self.EXT_REPO)
+    var repos = []
+    var seen = []                       # without the scheme
+    for repo: found
+      var slashes = string.find(repo, "//")
+      var key = (slashes >= 0) ? repo[slashes ..] : repo
+      if seen.find(key) == nil
+        seen.push(key)
+        repos.push(repo)
+      end
+    end
+    return repos
+  end
+
+  #####################################################################################################
+  # webclient_reset(cl)
+  #
+  # Closes a webclient after a failed request
+  # @return webclient: to use for the next request
+  static def webclient_reset(cl)
+    if cl.get_size() < 0    # Happens on https://github.com/extensions/extensions.jsonl where 404 page is a lot of data
+      cl.deinit()
+      return webclient()
+    end
+    cl.close()              # Fails to close if cl.get_size() < 0
+    return cl
+  end
+
+  #####################################################################################################
+  # Load manifest from every repository that has one (see repositories()), merged into one JSONL:
+  # an extension listed in several repositories is taken from the first
   #####################################################################################################
   def load_manifest()
     try 
       import string
+      import json
 
       var arch = tasmota.arch()         # architecture, ex: "esp32" - not used currently but might be useful
       var version = f"0x{tasmota.version():08X}"
 
-      if !self.ext_repo
-        self.ext_repo = self.EXT_REPO   # Default
-        var ota_url = tasmota.cmd("OtaUrl", true)['OtaUrl']
-        if size(ota_url) > 0
-          var url_parts = string.split(ota_url, "/")
-          if url_parts.size() > 2
-            self.ext_repo = f"{url_parts[0]}//{url_parts[2]}/extensions/" # http://otaserver/extensions/
-          end
-        end
-      end
-      var url = f"{self.ext_repo}{self.EXT_REPO_MANIFEST}?a={arch}&v={version}"
-      log(f"EXT: fetching extensions manifest '{url}'", 3)
-      # Add architeture and version information
-      # They are not used for now but may be interesting in the future to serve
-      # different content based on architecture (Ex: ESP32) and version (ex: 0x0E060001 for 14.6.0.1)
-      # load extensions manifest
+      var merged = []                   # JSONL lines
+      var files = []                    # their 'file', to skip the same extension in a later repository
+      var r
       var cl = webclient()
-      cl.begin(url)
-      var r = cl.GET()
-      if r != 200
-        if self.EXT_REPO != self.ext_repo
-          if cl.get_size() < 0  # Happens on https://github.com/extensions/extensions.jsonl where 404 page is a lot of data
-            cl.deinit()
-            cl = webclient()
-          else  
-            cl.close()          # Fails to close if cl.get_size() < 0
-          end
-          self.ext_repo = self.EXT_REPO
-          url = f"{self.ext_repo}{self.EXT_REPO_MANIFEST}?a={arch}&v={version}"
-          log(f"EXT: fetching extensions manifest '{url}'", 3)
-          cl.begin(url)
-          r = cl.GET()
-        end
+      for repo: self.repositories()
+        # Add architeture and version information
+        # They are not used for now but may be interesting in the future to serve
+        # different content based on architecture (Ex: ESP32) and version (ex: 0x0E060001 for 14.6.0.1)
+        var url = f"{repo}{self.EXT_REPO_MANIFEST}?a={arch}&v={version}"
+        log(f"EXT: fetching extensions manifest '{url}'", 3)
+        cl.begin(url)
+        r = cl.GET()
         if r != 200
-          log(f"EXT: error fetching manifest {r}", 2)
-          raise "webclient_error", f"Error fetching manifest code={r}"
+          log(f"EXT: no manifest at '{repo}', return_code={r}", 3)
+          cl = self.webclient_reset(cl)
+          continue
         end
+        for line: string.split(cl.get_string(), "\n")
+          var entry = json.load(line)
+          var file = isinstance(entry, map) ? entry.find('file') : nil
+          if file != nil && files.find(file) == nil
+            files.push(file)
+            merged.push(line)
+          end
+        end
+        cl.close()
       end
-      var s = cl.get_string()
-      cl.close()
-      return s
+      if size(merged) == 0
+        log(f"EXT: error fetching manifest {r}", 2)
+        raise "webclient_error", f"Error fetching manifest code={r}"
+      end
+      return merged.concat("\n")
     except .. as e, m
       log(format("EXT: exception '%s' - '%s'", e, m), 2)
       raise e, m
