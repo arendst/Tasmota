@@ -449,6 +449,7 @@ uint32_t Touch_Status(int32_t sel);
 bool Touch_PressedLatched(void);
 
 //typedef void (*lv_indev_read_cb_t)(lv_indev_t * indev, lv_indev_data_t * data);
+
 void lvgl_touchscreen_read(lv_indev_t *indev_drv, lv_indev_data_t *data);
 void lvgl_touchscreen_read(lv_indev_t *indev_drv, lv_indev_data_t *data) {
   data->point.x = Touch_Status(1); // Last-pressed coordinates

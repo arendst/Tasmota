@@ -94,12 +94,14 @@ bool UdpConnect(void)
         AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP D_MULTICAST_REJOINED));
         udp_connected = true;
       }
-#else   // ESP32
+    }
+#endif  // ESP8266
+#ifdef ESP32
     if (PortUdp.beginMulticast(IPAddress(239,255,255,250), 1900)) {
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP D_MULTICAST_REJOINED));
       udp_connected = true;
-#endif  // ESP32
     }
+#endif  // ESP32
     if (!udp_connected) {     // if connection failed
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP D_MULTICAST_JOIN_FAILED));
     }
@@ -113,8 +115,9 @@ void PollUdp(void)
     if (TimeReached(udp_last_received + UDP_MSEARCH_DEBOUNCE)) {
       udp_last_received = 0;      // re-init timer
     }
+    while (true) {
 #ifdef ESP8266
-    while (UdpCtx.next()) {
+      if (!UdpCtx.next()) { break; }
       UdpPacket<UDP_BUFFER_SIZE> *packet;
       packet = UdpCtx.read();
       if (packet->len >= UDP_BUFFER_SIZE) {
@@ -135,7 +138,8 @@ void PollUdp(void)
       }
 #endif  // ESP8266
 #ifdef ESP32
-    while (uint32_t pack_len = PortUdp.parsePacket()) {
+      uint32_t pack_len = PortUdp.parsePacket();
+      if (!pack_len) { break; }
       char packet_buffer[UDP_BUFFER_SIZE];     // buffer to hold incoming UDP/SSDP packet
 
       int32_t len = PortUdp.read(packet_buffer, UDP_BUFFER_SIZE -1);
