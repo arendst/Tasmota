@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file.
 - ESP32 use integer math for the WS2812 gradient range (#25479)
 - ESP32 reduce flash and IRAM usage (#25501)
 - Allocate shutter data only if enabled and fix saved relay of shutter 1 (#25500)
+- Skip WiFi restart on failure while Ethernet has link and IP
+- Add optional `WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working
 
 ### Fixed
 - HRG15 stops reporting data some minutes after a restart (#25422)
