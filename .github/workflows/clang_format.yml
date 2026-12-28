@@ -25,9 +25,6 @@ on:
 
 permissions: {}
 
-env:
-  CLANG_FORMAT_VERSION: '23.1.4'  # tasmota/.clang-format needs version 22 or newer
-
 jobs:
   # Comments on the PR if changed files are not formatted. Missing formatting never fails the job
   check:
@@ -58,8 +55,18 @@ jobs:
         with:
           version: "latest"
           enable-cache: false
-      - name: Install clang-format
-        run: uv pip install --system "clang-format==$CLANG_FORMAT_VERSION"
+      - name: Install dependencies
+        run: |
+          uv pip install --system pioarduino
+      # The platform decides which clang-format version is used and installs it with its target
+      # The result of this run is not relevant, the files of the PR are not part of it
+      - name: Install clang-format of the platform
+        run: |
+          platformio run -e tasmota32 -t clangformat > "$RUNNER_TEMP/install.log" 2>&1 || true
+          bin="${PLATFORMIO_CORE_DIR:-$HOME/.platformio}/packages/tool-clang-format"
+          if [ ! -x "$bin/clang-format" ]; then tail -n 50 "$RUNNER_TEMP/install.log"; exit 1; fi
+          "$bin/clang-format" --version
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Check changed files
         run: |
           set -euo pipefail
@@ -127,8 +134,9 @@ jobs:
         with:
           version: "latest"
           enable-cache: false
-      - name: Install clang-format
-        run: uv pip install --system "clang-format==$CLANG_FORMAT_VERSION"
+      - name: Install dependencies
+        run: |
+          uv pip install --system pioarduino
       - name: Format and commit
         run: |
           set -euo pipefail
@@ -137,14 +145,13 @@ jobs:
           for attempt in 1 2 3; do
             # Some files need a second run until the result is stable
             for run in 1 2; do
-              git ls-files -z 'tasmota/*.c' 'tasmota/*.cpp' 'tasmota/*.h' 'tasmota/*.hpp' 'tasmota/*.ino' \
-                | xargs -0 -n 50 -P 4 clang-format -i
+              platformio run -e tasmota32 -t clangformat-write
             done
-            if git diff --quiet; then
+            if git diff --quiet -- tasmota; then
               echo 'Nothing to format'
               exit 0
             fi
-            git commit -q -a -m 'Format code with clang-format'
+            git commit -q -m 'Format code with clang-format' -- tasmota
             # A push with GITHUB_TOKEN does not start other workflows, so this can not loop
             if git push origin HEAD:development; then exit 0; fi
             echo "Push failed (attempt $attempt), retry with the latest development"
