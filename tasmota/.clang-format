@@ -6,6 +6,9 @@
 # The existing code is not fully consistent, so format only the lines you
 # change (e.g. "git clang-format" or "Format Selection"), not whole files.
 # Use "// clang-format off" / "// clang-format on" around hand-aligned tables.
+#
+# clang-format has no option to keep several enumerators per line or hand-aligned
+# struct members. Members with an offset or bit comment are kept, see OneLineFormatOffRegex.
 ---
 Language: Cpp
 BasedOnStyle: Google
@@ -34,6 +37,7 @@ BreakBeforeBraces: Attach
 
 # Allow "if (x) { return; }" and similar one-liners
 AllowShortBlocksOnASingleLine: Always
+AllowShortEnumsOnASingleLine: false  # Would split them badly, as ColumnLimit 0 always breaks after an enumerator
 AllowShortCaseLabelsOnASingleLine: true
 AllowShortFunctionsOnASingleLine: All
 AllowShortIfStatementsOnASingleLine: WithoutElse
@@ -59,6 +63,12 @@ AlignTrailingComments:
 ReflowComments: false
 SpacesBeforeTrailingComments: 2
 FixNamespaceComments: false
+# Lines which are not formatted:
+# - Commented-out code, stays in column 0. Recognized by its line end like ");" or "{" or by a leading "#".
+#   clang-format skips the line following such a comment too. Add an empty line if it is a function
+#   declaration, as PlatformIO needs identical formatting of declaration and definition
+# - Hand-aligned members of Settings and bitfields. Recognized by their comment "// 3A0" or "// bit 1"
+OneLineFormatOffRegex: '^//((([^ ]|  ).*[;{}]|.*(\)|=.*);|.*\) *\{| *\}.*) *(//.*)?| *#.*| +([0-9A-F]{3}|bit [0-9]+)( .*)?)$'
 
 # Leave hand-aligned #define values alone
 SkipMacroDefinitionBody: true

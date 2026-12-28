@@ -2,6 +2,7 @@
 html_compressed/*
 html_uncompressed/*
 language/*
+user/*
 berry/**
 lvgl_berry/**
 include/local_ca_data.h
