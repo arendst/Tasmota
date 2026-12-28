@@ -217,7 +217,7 @@ typedef union {
   struct {
     uint16_t dump : 1;           // bit 0   (v10.1.0.6) - SSPMDump    - Short receive dump (0) or full receive dump (1)
     uint16_t display : 2;        // bit 1,2 (v10.1.0.6) - SSPMDisplay - GUI display all relays (0), only powered on relays (1) or user selected relays (2)
-    uint16_t spare03 : 1;        // bit 3
+    uint16_t grouped : 1;        // bit 3   (driver settings 0x0106) - SSPMGrouped
     uint16_t spare04 : 1;        // bit 4
     uint16_t spare05 : 1;        // bit 5
     uint16_t spare06 : 1;        // bit 6
@@ -241,6 +241,7 @@ typedef struct {
   float energy_total[SSPM_TOTAL_MODULES][4];      // Total energy in kWh - float allows up to 262143.99 kWh
   float energy_yesterday[SSPM_TOTAL_MODULES][4];  // Energy yesterday in kWh - float allows up to 262143.99 kWh
   uint32_t simulate_count;
+  uint16_t power_delta;                          // Minimum active power change in centiwatts, 0 disables reporting
 } tSspmSettings;
 
 typedef struct {
@@ -253,6 +254,11 @@ typedef struct {
   float power_factor[SSPM_MAX_MODULES][4];        // 0.12
   float energy_today[SSPM_MAX_MODULES][4];        // 12345 kWh
   float energy_total[SSPM_MAX_MODULES][4];        // 12345 kWh total energy since last 6 month!!!
+  uint32_t power_centiwatts[SSPM_MAX_MODULES * 4];
+  uint32_t reported_power_centiwatts[SSPM_MAX_MODULES * 4];
+  power_t power_valid;
+  power_t reported_power_valid;
+  uint16_t power_mqtt_connection;
 
   uint32_t relay_versions[SSPM_MAX_MODULES];
 
@@ -305,6 +311,14 @@ typedef struct {
   uint8_t log_relay;
   bool map_change;
   bool discovery_triggered;
+  bool power_frame_ready;
+  uint8_t grouped_requested;
+  uint8_t grouped_received;
+  uint8_t grouped_first_relay;
+  bool grouped_pending;
+  uint8_t next_interleaved_total;
+  bool interleaved_totals_pending;
+  bool total_sent_at_boundary;
 } TSspm;
 
 uint8_t *SspmBuffer = nullptr;
@@ -314,7 +328,7 @@ TSspm *Sspm = nullptr;
  * Driver Settings load and save using filesystem
 \*********************************************************************************************/
 
-const uint16_t XDRV_86_VERSION = 0x0104;              // Latest driver version (See settings deltas below)
+const uint16_t XDRV_86_VERSION = 0x0106;              // Latest driver version (See settings deltas below)
 
 void Xdrv86SettingsLoad(bool erase) {
   // *** Start init default values in case file is not found ***
@@ -341,6 +355,13 @@ void Xdrv86SettingsLoad(bool erase) {
       // *** Start fix possible setting deltas ***
       if (Sspm->Settings.version < 0x0104) {
         Sspm->Settings.flag.display = Settings->sbflag1.sspm_display;
+      }
+      if (Sspm->Settings.version < 0x0105) {
+        Sspm->Settings.power_delta = 0;
+      }
+
+      if (Sspm->Settings.version < 0x0106) {
+        Sspm->Settings.flag.grouped = 0;
       }
 
       // *** End setting deltas ***
@@ -471,7 +492,7 @@ uint16_t SSPMCalculateCRC(uint8_t *frame, uint32_t num) {
   return crc ^ 0;
 }
 
-float SSPMGetValue(uint8_t *buffer) {
+float SSPMGetValue(const uint8_t *buffer) {
   // return float from three bytes in buffer
   float value = (buffer[0] << 8) + buffer[1] + (float)buffer[2] / 100;
   return value;
@@ -844,7 +865,7 @@ void SSPMSendGetEnergyTotal(uint32_t relay) {
   SSPMSend(35);
 }
 
-void SSPMSendGetEnergy(uint32_t relay) {
+void SSPMSendGetEnergyMask(uint32_t relay, uint8_t channels) {
   /*
   relay_num = 1..8
    0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37
@@ -855,19 +876,58 @@ void SSPMSendGetEnergy(uint32_t relay) {
 
   if (module >= Sspm->module_max) { return; }
 
-  uint8_t channel = 1 << (relay & 0x03);  // Channel relays are bit masked
   SSPMInitSend();
   SspmBuffer[16] = SSPM_FUNC_GET_ENERGY;  // 0x18
   SspmBuffer[18] = 0x10;
   memcpy(SspmBuffer +19, Sspm->module[SSPMGetMappedModuleId(module)], SSPM_MODULE_NAME_SIZE);
   SspmBuffer[31] = 0x01;
-  SspmBuffer[32] = channel;
+  SspmBuffer[32] = channels;
   SspmBuffer[33] = 0;
   SspmBuffer[34] = 0x3C;
   Sspm->command_sequence++;
   SspmBuffer[35] = Sspm->command_sequence;
 
   SSPMSend(38);
+}
+
+void SSPMSendGetEnergy(uint32_t relay) {
+  SSPMSendGetEnergyMask(relay, 1U << (relay & 3));
+}
+
+bool SSPMRetryFirstGroupedRelay(void) {
+  if (!Sspm->grouped_pending) { return false; }
+  Sspm->grouped_pending = false;
+  const uint32_t relay = Sspm->grouped_first_relay;
+  if (!Sspm->Settings.flag.grouped || (Sspm->grouped_received & (1U << (relay & 3))) ||
+      !(TasmotaGlobal.power & (power_t(1) << relay))) { return false; }
+
+  // This relay's slot was used to send the grouped request.
+  SSPMSetLock(4);
+  SSPMSendGetEnergy(relay);
+  return true;
+}
+
+bool SSPMScheduleInterleavedTotal(void) {
+  if (!Sspm->interleaved_totals_pending) { return false; }
+  if (!Sspm->Settings.flag.grouped) {
+    // Let single-channel polling pick up the totals on its next sweep.
+    Sspm->interleaved_totals_pending = false;
+    Sspm->last_totals = 1201;
+    return false;
+  }
+  if ((Sspm->get_energy_relay & 3) != 3 || Sspm->total_sent_at_boundary) {
+    return false;
+  }
+  while (Sspm->next_interleaved_total < TasmotaGlobal.devices_present) {
+    const uint32_t relay = Sspm->next_interleaved_total++;
+    if (!(TasmotaGlobal.power & (power_t(1) << relay))) { continue; }
+    Sspm->total_sent_at_boundary = true;
+    SSPMSetLock(4);
+    SSPMSendGetEnergyTotal(relay);
+    return true;
+  }
+  Sspm->interleaved_totals_pending = false;
+  return false;
 }
 
 void SSPMSendGetLog(uint32_t relay, uint32_t entries) {
@@ -1062,6 +1122,112 @@ void SSPMLogResult(uint32_t command, uint32_t status) {
   } else {
     AddLog(LOG_LEVEL_DEBUG, PSTR("SPM: Command %d result %d"), command, status);
   }
+}
+
+void SSPMRecordActivePower(uint32_t relay, uint32_t centiwatts) {
+  Sspm->power_centiwatts[relay] = centiwatts;
+  Sspm->power_valid |= power_t(1) << relay;
+}
+
+void SSPMPublishActivePower(void) {
+  const uint32_t threshold = Sspm->Settings.power_delta;
+  if (!threshold || !Sspm->power_valid || !Settings->flag.mqtt_enabled || !MqttIsConnected()) { return; }
+
+  const uint16_t connection = MqttConnectCount();
+  if (Sspm->power_mqtt_connection != connection) {
+    Sspm->power_mqtt_connection = connection;
+    Sspm->reported_power_valid = 0;
+  }
+
+  const uint32_t channels = TasmotaGlobal.devices_present;
+  if (channels > SSPM_MAX_MODULES * 4) { return; }
+  bool publish = false;
+  for (uint32_t relay = 0; relay < channels; relay++) {
+    const power_t bit = power_t(1) << relay;
+    if (!(Sspm->power_valid & bit)) { continue; }
+    const uint32_t current = Sspm->power_centiwatts[relay];
+    const uint32_t previous = Sspm->reported_power_centiwatts[relay];
+    const uint32_t delta = (current > previous) ? current - previous : previous - current;
+    if (!(Sspm->reported_power_valid & bit) || (delta && (!current || !previous || delta >= threshold))) {
+      publish = true;
+      break;
+    }
+  }
+  if (!publish) { return; }
+
+  // Each wire value fits in "65535.99" plus an array separator.
+  char payload[TIMESZ + sizeof(",\"SPM\":{\"" D_JSON_ACTIVE_POWERUSAGE "\":[]}}") + SSPM_MAX_MODULES * 4 * 9];
+  ResponseGetTime(Settings->flag2.time_format, payload);
+  size_t length = strlen(payload);
+  length += snprintf_P(payload + length, sizeof(payload) - length,
+                       PSTR(",\"SPM\":{\"" D_JSON_ACTIVE_POWERUSAGE "\":["));
+  for (uint32_t relay = 0; relay < channels; relay++) {
+    const char* comma = relay ? "," : "";
+    if (Sspm->power_valid & (power_t(1) << relay)) {
+      const uint32_t centiwatts = Sspm->power_centiwatts[relay];
+      length += snprintf_P(payload + length, sizeof(payload) - length, PSTR("%s%u.%02u"),
+                           comma, centiwatts / 100, centiwatts % 100);
+    } else {
+      length += snprintf_P(payload + length, sizeof(payload) - length, PSTR("%snull"), comma);
+    }
+  }
+  length += snprintf_P(payload + length, sizeof(payload) - length, PSTR("]}}"));
+
+  // Partial telemetry must not replace the retained full SENSOR payload.
+  char topic[TOPSZ];
+  GetTopic_P(topic, TELE, TasmotaGlobal.mqtt_topic, PSTR(D_RSLT_SENSOR));
+  if (MqttPublishLib(topic, (const uint8_t*)payload, length, false)) {
+    memcpy(Sspm->reported_power_centiwatts, Sspm->power_centiwatts, sizeof(Sspm->power_centiwatts));
+    Sspm->reported_power_valid = Sspm->power_valid;
+  }
+}
+
+bool SSPMDecodeEnergyResult(uint32_t payload_size) {
+  if (payload_size < 14) { return false; }
+  const uint32_t mask = SspmBuffer[31] & 0x0F;
+  // Module ID, channel mask, one 14-byte record per channel, and trailing data.
+  if (!mask || (payload_size != 14U + 14U * __builtin_popcount(mask))) { return false; }
+
+  int32_t module = SSPMGetModuleNumberFromMapIfFound(SspmBuffer[19] << 8 | SspmBuffer[20]);
+#ifdef SSPM_SIMULATE
+  if (Sspm->Settings.simulate_count) { module = Sspm->simulated_module; }
+#endif  // SSPM_SIMULATE
+  if (module < 0 || module >= Sspm->module_max ||
+      (static_cast<uint32_t>(module) >= TasmotaGlobal.devices_present / 4)) { return false; }
+
+  bool updated = false;
+  uint32_t offset = 32;
+  for (uint32_t channel = 0; channel < 4; channel++) {
+    if (!(mask & (1U << channel))) { continue; }
+    const uint32_t relay = module * 4 + channel;
+    const uint8_t* record = &SspmBuffer[offset];
+    offset += 14;
+    if (!(TasmotaGlobal.power & (power_t(1) << relay)) || record[7] >= 100) { continue; }
+
+    Sspm->current[module][channel] = record[0] + (float)record[1] / 100;
+    Sspm->voltage[module][channel] = SSPMGetValue(record + 2);
+    Sspm->active_power[module][channel] = SSPMGetValue(record + 5);
+    Sspm->reactive_power[module][channel] = SSPMGetValue(record + 8);
+    Sspm->apparent_power[module][channel] = SSPMGetValue(record + 11);
+    const float active = Sspm->active_power[module][channel];
+    const float apparent = Sspm->apparent_power[module][channel];
+    float factor = (active && apparent) ? active / apparent : 0;
+    Sspm->power_factor[module][channel] = (factor > 1) ? 1 : factor;
+
+    SSPMRecordActivePower(relay, ((record[5] << 8) | record[6]) * 100U + record[7]);
+    if (Sspm->grouped_pending && (Sspm->grouped_first_relay >> 2) == module) {
+      Sspm->grouped_received |= (1U << channel) & Sspm->grouped_requested;
+    }
+    updated = true;
+  }
+  return updated;
+}
+
+void SSPMProcessEnergyResult(uint32_t payload_size, uint32_t sequence) {
+  const bool updated = SSPMDecodeEnergyResult(payload_size);
+  SSPMSendAck(sequence);
+  Sspm->allow_updates = 1;
+  if (updated && Sspm->Settings.power_delta) { Sspm->power_frame_ready = true; }
 }
 
 void SSPMHandleReceivedData(void) {
@@ -1548,37 +1714,7 @@ void SSPMHandleReceivedData(void) {
                          XX - decimals
         5m - 5 minutes Power Consumption (Ws)
         */
-        {
-          uint32_t module = SSPMGetModuleNumberFromMap(SspmBuffer[19] << 8 | SspmBuffer[20]);
-#ifdef SSPM_SIMULATE
-          if (Sspm->Settings.simulate_count) { module = Sspm->simulated_module; }
-#endif  // SSPM_SIMULATE
-          uint32_t offset = 32;
-          uint32_t offset_max = SspmBuffer[18] +18;
-          for (uint32_t channel = 0; channel < 4; channel++) {
-            uint32_t channel_mask = SspmBuffer[31] >> channel;
-            if (0 == (channel_mask &1)) { continue; }
-
-            uint32_t relay = (module * 4) + channel;
-            if ((TasmotaGlobal.power >> relay) &1) {  // Show only powered ON
-
-              Sspm->current[module][channel] = SspmBuffer[offset] + (float)SspmBuffer[offset +1] / 100;  // x.xxA
-              Sspm->voltage[module][channel] = SSPMGetValue(&SspmBuffer[offset +2]);                     // x.xxV
-              Sspm->active_power[module][channel] = SSPMGetValue(&SspmBuffer[offset +5]);                // x.xxW
-              Sspm->reactive_power[module][channel] = SSPMGetValue(&SspmBuffer[offset +8]);              // x.xxvar
-              Sspm->apparent_power[module][channel] = SSPMGetValue(&SspmBuffer[offset +11]);             // x.xxVA
-              float power_factor = (Sspm->active_power[module][channel] && Sspm->apparent_power[module][channel]) ? Sspm->active_power[module][channel] / Sspm->apparent_power[module][channel] : 0;
-              if (power_factor > 1) { power_factor = 1; }
-              Sspm->power_factor[module][channel] = power_factor;
-
-            }
-
-            offset += 14;
-            if (offset > offset_max) { break; }
-          }
-          SSPMSendAck(command_sequence);
-          Sspm->allow_updates = 1;
-        }
+        SSPMProcessEnergyResult(expected_bytes, command_sequence);
         break;
       case SSPM_FUNC_KEY_PRESS:
         /* 0x07
@@ -1829,6 +1965,11 @@ void SSPMSerialInput(void) {
       Sspm->serial_in_byte_counter = 0;
       Sspm->expected_bytes = 0;
     }
+  }
+  // Give any already-buffered ARM messages their ACK before writing to MQTT.
+  if (Sspm->power_frame_ready) {
+    Sspm->power_frame_ready = false;
+    SSPMPublishActivePower();
   }
 }
 
@@ -2084,12 +2225,18 @@ void SSPMEvery100ms(void) {
       SSPMSendCmnd(SSPM_FUNC_GET_MAIN_VERSION);
       break;
     case SPM_START_SCAN:
+      Sspm->grouped_pending = false;
+      Sspm->grouped_requested = 0;
+      Sspm->grouped_received = 0;
+      Sspm->interleaved_totals_pending = false;
       // Start scan module sequence
       Sspm->error_led_blinks = 0;              // Reset error light
       Sspm->overload_relay = 255;              // Disable display overload settings
       Sspm->history_relay = 255;               // Disable display energy history
       Sspm->log_relay = 255;                   // Disable display logging
       Sspm->module_max = 0;
+      Sspm->power_valid = 0;
+      Sspm->reported_power_valid = 0;
       SSPMSendInitScan();
       Sspm->mstate = SPM_WAIT_FOR_SCAN;
       Sspm->last_totals = 0;
@@ -2156,22 +2303,31 @@ void SSPMEvery100ms(void) {
       if (Sspm->allow_updates) {
         int32_t time = (RtcTime.hour *3600) + (RtcTime.minute *60) + RtcTime.second;
         if (time > 86370) {                    // Stall updates after 23:59:31 to satisfy ARM firmware
+          Sspm->grouped_pending = false;
+          Sspm->interleaved_totals_pending = false;
           Sspm->last_totals = 0;
           Sspm->mstate = SPM_STALL_MIDNIGHT;
         } else {
+          if (SSPMRetryFirstGroupedRelay() || SSPMScheduleInterleavedTotal()) { break; }
+          Sspm->total_sent_at_boundary = false;
           Sspm->get_energy_relay++;
           if (Sspm->get_energy_relay >= TasmotaGlobal.devices_present) {
             Sspm->get_energy_relay = 0;
-            if (Sspm->last_totals > 1200) {    // Get totals every 2 minutes (takes 128 * 0.2s)
-              Sspm->last_totals = 0;
-              Sspm->get_totals = 1;
-            } else {
-              Sspm->get_totals = 0;
+            Sspm->get_totals = 0;
+            if (Sspm->last_totals > 1200 && !Sspm->interleaved_totals_pending) {
+              Sspm->last_totals = 0;          // Start the periodic pass about every two minutes.
+              if (Sspm->Settings.flag.grouped) {
+                Sspm->next_interleaved_total = 0;
+                Sspm->interleaved_totals_pending = true;
+              } else {
+                Sspm->get_totals = 1;
+              }
             }
           }
 
           // If focused on one module increase focused relay polling
-          if ((SPM_DISPLAY_TABS == Sspm->Settings.flag.display) && (TasmotaGlobal.devices_present > 8) && (0 == Sspm->get_totals)) {
+          if (!Sspm->Settings.flag.grouped && (SPM_DISPLAY_TABS == Sspm->Settings.flag.display) &&
+              (TasmotaGlobal.devices_present > 8) && (0 == Sspm->get_totals)) {
             if ((Sspm->get_energy_relay % 4) == 0) {  // Every fourth relay
               uint32_t next = Sspm->rotate +4;
               if (next >= TasmotaGlobal.devices_present) { next = 0; }
@@ -2188,17 +2344,34 @@ void SSPMEvery100ms(void) {
           }
 //          AddLog(LOG_LEVEL_DEBUG, PSTR("SPM: Totals %d, Relay %d"), Sspm->get_totals, Sspm->get_energy_relay);
 
-          power_t powered_on = TasmotaGlobal.power >> Sspm->get_energy_relay;
-          if (powered_on &1) {
-            SSPMSetLock(4);
+          const uint32_t relay = Sspm->get_energy_relay;
+          const uint32_t channel = relay & 3;
+          if (channel == 0) {
+            Sspm->grouped_requested = 0;
+            Sspm->grouped_received = 0;
+          }
+          if (TasmotaGlobal.power & (power_t(1) << relay)) {
             if (Sspm->get_totals) {
-              SSPMSendGetEnergyTotal(Sspm->get_energy_relay);
+              SSPMSetLock(4);
+              SSPMSendGetEnergyTotal(relay);
+            } else if (Sspm->Settings.flag.grouped) {
+              if (Sspm->grouped_received & (1U << channel)) { break; }
+              const uint8_t channels = (TasmotaGlobal.power >> (relay - channel)) & 0x0F;
+              SSPMSetLock(4);
+              if (!Sspm->grouped_requested && __builtin_popcount(channels) >= 2) {
+                Sspm->grouped_requested = channels;
+                Sspm->grouped_first_relay = relay;
+                Sspm->grouped_pending = true;
+                SSPMSendGetEnergyMask(relay, channels);
+              } else {
+                SSPMSendGetEnergy(relay);
+              }
             } else {
-              SSPMSendGetEnergy(Sspm->get_energy_relay);
+              SSPMSetLock(4);
+              SSPMSendGetEnergy(relay);
             }
           } else {
-            uint32_t module = Sspm->get_energy_relay >> 2;
-            uint32_t channel = Sspm->get_energy_relay &3;
+            const uint32_t module = relay >> 2;
             if (Sspm->voltage[module][channel]) {
               Sspm->voltage[module][channel] = 0;
               Sspm->current[module][channel] = 0;
@@ -2206,6 +2379,10 @@ void SSPMEvery100ms(void) {
               Sspm->apparent_power[module][channel] = 0;
               Sspm->reactive_power[module][channel] = 0;
               Sspm->power_factor[module][channel] = 0;
+            }
+            if (!(Sspm->power_valid & (power_t(1) << relay)) || Sspm->power_centiwatts[relay]) {
+              SSPMRecordActivePower(relay, 0);
+              SSPMPublishActivePower();
             }
           }
         }
@@ -2397,7 +2574,7 @@ void SSPMWebGetArg(void) {
 \*********************************************************************************************/
 
 const char kSSPMCommands[] PROGMEM = "SSPM|"  // Prefix
-  "Display|Dump|"                             // SetOptions
+  "Display|Dump|PowerDelta|Grouped|"                  // Settings
 #ifdef SSPM_SIMULATE
   "Simulate|"
 #endif  // SSPM_SIMULATE
@@ -2406,7 +2583,7 @@ const char kSSPMCommands[] PROGMEM = "SSPM|"  // Prefix
   D_CMND_ENERGYTOTAL "|" D_CMND_ENERGYYESTERDAY "|Send|" D_CMND_POWERONSTATE;
 
 void (* const SSPMCommand[])(void) PROGMEM = {
-  &CmndSSPMDisplay, &CmndSSPMDump,
+  &CmndSSPMDisplay, &CmndSSPMDump, &CmndSSPMPowerDelta, &CmndSSPMGrouped,
 #ifdef SSPM_SIMULATE
   &CmndSSPMSimulate,
 #endif  // SSPM_SIMULATE
@@ -2421,6 +2598,29 @@ void CmndSSPMDisplay(void) {
     Sspm->Settings.flag.display = XdrvMailbox.payload;
   }
   ResponseCmndNumber(Sspm->Settings.flag.display);
+}
+
+void CmndSSPMGrouped(void) {
+  if ((XdrvMailbox.payload == 0 || XdrvMailbox.payload == 1) &&
+      Sspm->Settings.flag.grouped != XdrvMailbox.payload) {
+    Sspm->Settings.flag.grouped = XdrvMailbox.payload;
+    Sspm->get_energy_relay_focus = -1;
+    if (!Sspm->grouped_pending) {
+      Sspm->grouped_requested = 0;
+      Sspm->grouped_received = 0;
+    }
+    Xdrv86SettingsSave();
+  }
+  ResponseCmndNumber(Sspm->Settings.flag.grouped);
+}
+
+void CmndSSPMPowerDelta(void) {
+  if (XdrvMailbox.payload >= 0 && XdrvMailbox.payload <= UINT16_MAX &&
+      Sspm->Settings.power_delta != XdrvMailbox.payload) {
+    if (!Sspm->Settings.power_delta) { Sspm->reported_power_valid = 0; }
+    Sspm->Settings.power_delta = XdrvMailbox.payload;
+  }
+  ResponseCmndNumber(Sspm->Settings.power_delta);
 }
 
 void CmndSSPMDump(void) {
@@ -2639,7 +2839,12 @@ void CmndSSPMMap(void) {
     for (char* str = strtok_r(XdrvMailbox.data, ",", &p); str && i < Sspm->module_max; str = strtok_r(nullptr, ",", &p)) {
       uint32_t module = atoi(str);
       if ((module > 0) && (module <= Sspm->module_max)) {  // Only valid modules 1 to x
-        Sspm->Settings.module_map[i] = SSMPGetModuleId(module -1);
+        const uint16_t module_id = SSMPGetModuleId(module -1);
+        if (Sspm->Settings.module_map[i] != module_id) {
+          Sspm->Settings.module_map[i] = module_id;
+          Sspm->power_valid = 0;
+          Sspm->reported_power_valid = 0;
+        }
       }
       i++;
     }
@@ -2717,6 +2922,9 @@ bool Xdrv86(uint32_t function) {
         break;
       case FUNC_EVERY_100_MSECOND:
         SSPMEvery100ms();
+        break;
+      case FUNC_EVERY_SECOND:
+        SSPMPublishActivePower();              // MQTT reconnect, command enable, or retry after a failed send
         break;
       case FUNC_RESET_SETTINGS:
         Xdrv86SettingsLoad(1);
