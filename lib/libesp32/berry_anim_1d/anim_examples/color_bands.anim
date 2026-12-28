@@ -1,0 +1,17 @@
+# @desc Color bands: the colors of a palette side by side, turning slowly around the strip
+# @category Classics
+
+# four flat colors: each one holds a quarter of the turn, with a short blend to the next
+# other colors for the palette below, which the simulator offers in a list
+# @palette Red, yellow, green, blue = [0xFF0000 @ 0%, 0xFF0000 @ 23%, 0xFFD000 @ 25%, 0xFFD000 @ 48%, 0x00C000 @ 50%, 0x00C000 @ 73%, 0x0040FF @ 75%, 0x0040FF @ 98%, 0xFF0000 @ 100%]
+# @palette Ice cream = [0xFF70A0 @ 0%, 0xFF70A0 @ 23%, 0xFFF0C0 @ 25%, 0xFFF0C0 @ 48%, 0x80E8B0 @ 50%, 0x80E8B0 @ 73%, 0x70B0FF @ 75%, 0x70B0FF @ 98%, 0xFF70A0 @ 100%]
+# @palette Sunset = [0xFF2000 @ 0%, 0xFF2000 @ 23%, 0xFF8000 @ 25%, 0xFF8000 @ 48%, 0xFFD000 @ 50%, 0xFFD000 @ 73%, 0xC02080 @ 75%, 0xC02080 @ 98%, 0xFF2000 @ 100%]
+# @palette Ocean = [0x0030A0 @ 0%, 0x0030A0 @ 23%, 0x0090D0 @ 25%, 0x0090D0 @ 48%, 0x00D0B0 @ 50%, 0x00D0B0 @ 73%, 0x80F0FF @ 75%, 0x80F0FF @ 98%, 0x0030A0 @ 100%]
+palette bands = [0xFF0000 @ 0%, 0xFF0000 @ 23%, 0xFFD000 @ 25%, 0xFFD000 @ 48%, 0x00C000 @ 50%, 0x00C000 @ 73%, 0x0040FF @ 75%, 0x0040FF @ 98%, 0xFF0000 @ 100%]
+
+# @param period 2s..2m
+anim color_bands(period = 12s) {
+  draw bands[x - saw(period)]
+}
+
+run color_bands

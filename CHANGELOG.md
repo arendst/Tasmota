@@ -3,24 +3,124 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - Development
 
-## [16.0.0.7]
+## [16.1.0.1]
+### Added
+- LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` (#25447)
+- Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz (#25449)
+- LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks) (#25448)
+- Berry `spi` module (#25359)
+- PCA9538 8-bit I/O expander support to xdrv_69 (#25426)
+- KNX an optional Read flag for relay status group addresses (#25481)
+- Command `TCPStatus` to report TCP bridge listener and client state (#25492)
+- Command `DisplayChar` for HD44780 LCD and MAX7219 8x8 matrix custom characters (#25497, #25502)
+- Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf (#25493)
+- Berry `light.scheme()` to get or set the light scheme (#25503)
+
+### Breaking Changed
+
+### Changed
+- VID6608 library from v1.2 to v1.3 fixing several craches using RMT (#25436)
+- LVGL library from v9.6.0 to v9.6.1 (#25444)
+- JsonParser safely handle malformed and deeply nested JSON (#25473)
+- EQ3-TRV reduce RAM/heap usage and improve bounds safety (#25477)
+- ESP8266 reduce flash and IRAM usage (#25474)
+- ESP8266 double to float math (#25478)
+- ESP32 use integer math for the WS2812 gradient range (#25479)
+- ESP32 reduce flash and IRAM usage (#25501)
+- Allocate shutter data only if enabled and fix saved relay of shutter 1 (#25500)
+
+### Fixed
+- HRG15 stops reporting data some minutes after a restart (#25422)
+- Command `Power0 2` is switching an interlocked relay on before the other is off (#25431)
+- Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index (#25410)
+- WiFi shutdown when network is already down (#25430)
+- Discovery relay function order (#25440)
+- ESP32 compile with idf 6.x based framework and warnings with newer toolchain (#25442)
+- Hue crash in `HueNotImplemented()` (#25445)
+- LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink) (#25450)
+- ESP8266 MQTT late CONNECT after timeout taking over the newer session (#25458)
+- LoRa RadioLib SX127x driver dropping LoRaWan downlinks (no payload CRC) when receiving with inverted IQ (#25448)
+- MCP23xxx array bounds and memory safety (#25453)
+- MCP23xxx device detection and input polarity initialization (#25454)
+- MCP23xxx prevent false input states on I2C read failure (#25456)
+- MCP23xxx GPIO validation, register updates and SPI device detection (#25461)
+- Missing command arguments read as the last one given (#25462)
+- Command `AdcGpio` storing wrong parameters on ESP8266 (#25460)
+- DS18x20 alias storage after sensor reconfiguration (#25465)
+- DS18x20 initialization with non-contiguous bus indices (#25467)
+- ESP32 DS18x20 read retry counter overflow (#25468)
+- DS18x20 handling of failed bus resets and invalid scratchpads (#25469)
+- ADC joystick divide by zero (#25459)
+- Buffers for `ArgV()` one byte too small (#25466)
+- Too small command buffers in INA219, TM1650 and LD2402 (#25470)
+- Hue emulation for split RGB/white lights (SetOption37 128) (#25471)
+- KNX relay readback after power restoration (#25472)
+- ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) (#25475)
+- Shutter relay stays on after a restart during a movement (#25487)
+- iFan03 relay 2 stays on after a change from speed 1 to 3 (#25488)
+- TuyaMCU out-of-bounds causes boot loop and module reset, regression from v16.0.0.2 (#25489)
+- ESP32 DS18x20 ROM sorting and cached temperature lookup (#25495)
+- Shutter command lost while another one waits for the motor to stop (#25486)
+- TuyaMCU `TuyaEnumList 1,1` overwrites Relay1 mapping (fnId 11/dpId 1), regression from v16.0.0.2 (#25490)
+- WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports (#25514)
+- ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer (#25515)
+
+### Removed
+
+
+## [Released]
+
+## [16.1.0] 20261217
+- Release Tim
+
+## [16.0.0.8] 20261217
+### Added
+- Support for MCP41U83 10-bit digital potentiometer (#25397)
+- MQTT OTA FileUpload to minimal/saveboot if enabled with `#define USE_MQTT_FILE_MINIMAL`, disabled by default (#25399)
+- ESP8266 command `UfsServe` support if enabled with `#define UFILESYS_STATIC_SERVING`, disabled by default (#25401)
+- SPS30 serial protocol (SHDLC) if enabled with `#define USE_SPS30_SHDLC`, disabled by default (#25326)
+- Berry `ULP.uart_init()` to configure the LP UART on ESP32-C6 (#25408)
+- Command `VRelay <0..32>` to add virtual relays to be used by rules, scripts and berry as trigger (#25380)
+
+### Changed
+- ESP8266 platform update from 2026.11.00 to 2026.12.00 (#25395)
+- ESP32 Platform from 2026.11.51 to 2026.12.50, Framework (Arduino Core) v3.3.12-3 and IDF v5.5.5 (#25395)
+- GPIOViewer from v1.7.0 to v1.8.0
+- Zigbee serial receive buffer size user configurable with `#define ZIGBEE_SERIAL_RX_BUFFER`, default is 256 (#25413)
+- WiFi retry restart user configurable with `#define WIFI_MAX_RETRY_RESTART`, default is 100 (#25412)
+- ESP32 BLE start without a network connection user configurable with `#define BLE_ESP32_NO_NETWORK_START_SEC`, disabled by default (#25414)
+- ADS1115 optimized driver and removed extensive waiting. (#25405)
+- ESP32 make ntp poll asynchronous (#25411)
+- LoRa put radio into sleep before DeepSleep (#25417)
+- Berry TensorFlow Lite tensor arena allocated in PSRAM when available instead of on the task stack
+
+### Fixed
+- MiEL HVAC offer air direction only while i-See control is active (#25396)
+- ESP32 uninitialized relay GPIOs after restart (#25402)
+- LoRaWan bridge deaf radio after downlinks and rejected rejoin due to repeated JoinNonce (#25407)
+- CommandsReady() with USE_UFILESYS enabled (#25404)
+- Thermostat divide by zero in ramp-up gradient (#25409)
+- Ping result lost when a rule starts a ping from a Ping result (#25403)
+- Goodix GT9xx touch I2C address selection on reset (#25415)
+
+## [16.0.0.7] 20261210
 ### Added
 - Matter `MtrUpdate` accepts values with units for Temperature, Humidity, Pressure, Illuminance and HVAC (#25322)
 - TLS handshake timeout configurable (#25309)
 - Support for ESP32-S31
 - TasMesh keep known nodes reachable when MeshBroker is run again (#25352)
 - Extend command `GPIO` with more different display options
-- ESP8266 WebUI HTTP/1.1 keep-alive with `#define USE_WEBSERVER_KEEPALIVE`, disabled by default
-
-### Breaking Changed
-
+- ESP8266 WebUI HTTP/1.1 keep-alive with `#define USE_WEBSERVER_KEEPALIVE`, disabled by default (#25363)
+- Range Extender allow Ethernet as the uplink on ESP32, add command `RgxEthernet 0/1` (#25354)
+- Optional filesystem favicon `/favicon.ico` with `#define USE_CUSTOM_FAVICON` (#25385)
 
 ### Changed
 - ESP32 compile NimBLE lib only when needed (#25330)
 - Modify command args in settings.json for upload port
 - GPIO pin definitions for new camera models
 - BLE EQ3-TRV handle button and wheel events (#25358)
-
+- BLE EQ3-TRV publish button and wheel events (#25379)
+- BLE improve scan state handling and command responses (#25378)
 
 ### Fixed
 - Removed migration steps from v9.1.0 to v9.5.0.9 as regression from v16.0.0.3 (#25286)
@@ -38,9 +138,18 @@ All notable changes to this project will be documented in this file.
 - TasMesh do not run on the broker a command that is too long for its node (#25351)
 - Rules MQTT event exception on `Subscribe` or `Unsubscribe`
 - ESP32 Shutter compilation without `USE_ENERGY_SENSOR` (#25356)
-
-### Removed
-
+- ESP8266 OTA update corrupted by quick power cycle counter reset just after upload (#25369)
+- WebUI upload refused after a previous upload was cut off (#25367)
+- MiEL HVAC temperatures below 0 C wrapping to about 127 C (#25368)
+- MQTT 3.1.1 connection kept open after a short TCP write, causing broker `malformed packet` (#25364)
+- QPC settings erase did not remove LastKnownGood file
+- Berry `tasmota.yield()` not feeding the watchdog and timeout lost after a nested Berry call (#25377)
+- MQTT connect waiting the full `MqttTimeout` after a short CONNECT write (#25387)
+- ESP32 initial I2C timeout on restart (#25384)
+- PAJ7620 gesture sensor not being detected after a cold boot (power-up) (#25388)
+- PCF8574 Mode 1 out-of-bounds access and configuration handling (#25390)
+- MiEL HVAC set the vertical vane to auto for AirDirection and restore the vanes on off (#25391)
+- ESP32 fix boot loop in delay() with toolchain 15.3 (follow-up #25237) (#25393)
 
 ## [16.0.0.6] 20261120
 ### Added
@@ -163,8 +272,6 @@ All notable changes to this project will be documented in this file.
 - Boot loop when using a literal WIFI_DEFAULT_HOSTNAME (#25205)
 - Wireguard reconnect when a dynamic DNS `Endpoint` changes IP (#25204)
 - WebAsync rare crash and race conditions (#25209)
-
-## [Released]
 
 ## [16.0.0] 20261016
 - Release Theo

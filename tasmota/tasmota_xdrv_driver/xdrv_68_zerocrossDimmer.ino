@@ -254,7 +254,7 @@ void ACDimmerShow(void)
   for (uint8_t i = 0; i < MAX_PWMS_LEGACY; i++){
     if (Pin(GPIO_PWM1, i) == -1) continue;
     if (ac_zero_cross_dimmer.detailpower[i]){
-      dtostrfd(ac_zero_cross_dimmer.detailpower[i]/100.0, 2, c_ZCDimmerSetBuffer);
+      dtostrfd(ac_zero_cross_dimmer.detailpower[i]/100.0f, 2, c_ZCDimmerSetBuffer);
       WSContentSend_PD(PSTR("{s}ZCDimmer%d{m}%s %%{e}"), i+1, c_ZCDimmerSetBuffer);
     }
   }

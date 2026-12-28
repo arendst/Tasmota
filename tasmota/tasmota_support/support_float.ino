@@ -81,49 +81,48 @@ float fmodf(float x, float y)
   return ux.f;
 }
 
-double FastPrecisePow(double a, double b)
+float FastPrecisePowf(const float x, const float y)
 {
   // https://martin.ankerl.com/2012/01/25/optimized-approximative-pow-in-c-and-cpp/
-  // calculate approximation with fraction of the exponent
-  int e = abs((int)b);
-  union {
-    double d;
-    int x[2];
-  } u = { a };
-  u.x[1] = (int)((b - e) * (u.x[1] - 1072632447) + 1072632447);
-  u.x[0] = 0;
+  if ((0 == x) && (y != 0)) { return (y > 0) ? 0.0f : INFINITY; }
+  const int32_t one = 0x3F800000;                            // 1.0f
+  const int32_t offset = 1064866808;                         // Single precision equivalent of 1072632447 for the high word of a double
+  int32_t e = abs((int32_t)y);
+  union { float f; int32_t i; } u = { x };
+  float scaled = (y - e) * (float)(u.i - offset);
+  if (scaled > 2.0e9f) { scaled = 2.0e9f; }
+  else if (scaled < -2.0e9f) { scaled = -2.0e9f; }
+  // Split in mantissa and exponent as the fractional part alone may not fit in a float
+  int32_t bits = (int32_t)scaled + (offset - one);
+  int32_t n = bits >> 23;
+  u.i = (bits & 0x7FFFFF) + one;
   // exponentiation by squaring with the exponent's integer part
-  // double r = u.d makes everything much slower, not sure why
-  double r = 1.0;
+  float a = x;
+  float r = u.f;
   while (e) {
-    if (e & 1) {
-      r *= a;
-    }
+    if (e & 1) { r *= a; }
     a *= a;
     e >>= 1;
   }
-  return r * u.d;
+  u.i = (127 + n / 2) << 23;                                 // Apply exponent in two steps
+  r *= u.f;
+  u.i = (127 + n - n / 2) << 23;
+  return r * u.f;
 }
 
-float FastPrecisePowf(const float x, const float y)
-{
-//  return (float)(pow((double)x, (double)y));
-  return (float)FastPrecisePow(x, y);
-}
-
-double TaylorLog(double x)
+float TaylorLog(float x)
 {
   // https://stackoverflow.com/questions/46879166/finding-the-natural-logarithm-of-a-number-using-taylor-series-in-c
 
-  if (x <= 0.0) { return NAN; }
-  if (x == 1.0) { return 0; }
-  double z = (x + 1) / (x - 1);                              // We start from power -1, to make sure we get the right power in each iteration;
-  double step = ((x - 1) * (x - 1)) / ((x + 1) * (x + 1));   // Store step to not have to calculate it each time
-  double totalValue = 0;
-  double powe = 1;
+  if (x <= 0.0f) { return NAN; }
+  if (x == 1.0f) { return 0; }
+  float z = (x + 1) / (x - 1);                              // We start from power -1, to make sure we get the right power in each iteration;
+  float step = ((x - 1) * (x - 1)) / ((x + 1) * (x + 1));   // Store step to not have to calculate it each time
+  float totalValue = 0;
+  float powe = 1;
   for (uint32_t count = 0; count < 10; count++) {            // Experimental number of 10 iterations
     z *= step;
-    double y = (1 / powe) * z;
+    float y = (1 / powe) * z;
     totalValue = totalValue + y;
     powe = powe + 2;
   }

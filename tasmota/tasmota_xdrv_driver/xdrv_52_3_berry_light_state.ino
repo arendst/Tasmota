@@ -154,10 +154,9 @@ extern "C" {
     uint8_t r, g, b, cw, ww;
     uint16_t hue;
     uint8_t sat;
-    uint8_t briRGB, briCT;
+    uint8_t briRGB;
     l->getActualRGBCW(&r, &g, &b, &cw, &ww);
     l->getHSB(&hue, &sat, &briRGB);
-    briCT = l->getBriCT();
     bool mode_rgb = l->getColorMode() & LCM_RGB;
     bool mode_ct = !mode_rgb;
     // type

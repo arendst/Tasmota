@@ -102,12 +102,14 @@ static void lv_draw_dave2d_draw_letter_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_
                     d2_settexopparam(unit->d2_handle, d2_cc_blue, glyph_draw_dsc->color.blue, 0);
                     d2_settexopparam(unit->d2_handle, d2_cc_alpha, glyph_draw_dsc->opa, 0);
 
-                    d2_settextureoperation(unit->d2_handle, d2_to_multiply, d2_to_multiply, d2_to_multiply, d2_to_multiply);
+                    /*Only the alpha is multiplied by the coverage, else it is applied twice*/
+                    d2_settextureoperation(unit->d2_handle, d2_to_multiply, d2_to_replace, d2_to_replace, d2_to_replace);
 
                     d2_settexturemapping(unit->d2_handle, D2_FIX4(letter_coords.x1), D2_FIX4(letter_coords.y1), D2_FIX16(0), D2_FIX16(0),
                                          D2_FIX16(1), D2_FIX16(0), D2_FIX16(0), D2_FIX16(1));
 
-                    d2_settexturemode(unit->d2_handle, d2_tm_filter);
+                    /*The glyph is drawn 1:1: bilinear filtering would only blur it*/
+                    d2_settexturemode(unit->d2_handle, 0);
 
                     d2_setfillmode(unit->d2_handle, d2_fm_texture);
 
@@ -155,7 +157,14 @@ static void lv_draw_dave2d_draw_letter_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_
     }
 
     if(fill_draw_dsc && fill_area) {
+        lv_area_t fill_clip_area;
+        if(!lv_area_intersect(&fill_clip_area, fill_area, &t->clip_area)) return;
+        lv_draw_dave2d_unit_t * unit = (lv_draw_dave2d_unit_t *)t->draw_unit;
+        d2_selectrenderbuffer(unit->d2_handle, unit->label_renderbuffer);
         lv_draw_dave2d_fill(t, fill_draw_dsc, fill_area);
+        d2_executerenderbuffer(unit->d2_handle, unit->label_renderbuffer, 0);
+        d2_flushframe(unit->d2_handle);
+        d2_selectrenderbuffer(unit->d2_handle, unit->renderbuffer);
     }
 }
 

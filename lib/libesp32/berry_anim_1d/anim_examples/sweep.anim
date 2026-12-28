@@ -1,0 +1,10 @@
+# @desc Sweep: one color spreads over the other, then gives the strip back
+# @category Classics
+
+# @param period 500ms..15s
+anim sweep(color1 = 0xFF4000, color2 = 0x0040FF, period = 4s) {
+  draw color1
+  draw color2 * bar(0, tri(saw(period), 0, len))
+}
+
+run sweep

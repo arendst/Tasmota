@@ -1,5 +1,5 @@
 /*
-  xdrv_69_pca9557.ino - PCA9557 or TCA9554 GPIO Expander support for Tasmota
+  xdrv_69_pca9557.ino - PCA9557, PCA9538 or TCA9554 GPIO Expander support for Tasmota
 
   SPDX-FileCopyrightText: 2023 @cctweaker and Theo Arends
 
@@ -7,23 +7,35 @@
 */
 
 #ifdef USE_I2C
-#if defined(USE_PCA9557) || defined(USE_TCA9554)
-#if defined(USE_PCA9557) && defined(USE_TCA9554)
+#if defined(USE_PCA9557) || defined(USE_TCA9554) || defined(USE_PCA9538)
+#if (defined(USE_PCA9557) && defined(USE_TCA9554)) || (defined(USE_PCA9557) && defined(USE_PCA9538)) || (defined(USE_TCA9554) && defined(USE_PCA9538))
+#if defined(USE_PCA9538)
+#warning Dropped PCA9557/TCA9554 in favour of PCA9538
+#undef USE_PCA9557
+#undef USE_TCA9554
+#elif defined(USE_TCA9554)
 #warning Dropped PCA9557 in favour of TCA9554
 #undef USE_PCA9557
 #endif
+#endif
 /*********************************************************************************************\
- * 8-bit PCA9557/TCA9554 I2C GPIO Expander to be used as virtual relay
+ * 8-bit PCA9557/PCA9538/TCA9554 I2C GPIO Expander to be used as virtual relay
  *
  * Docs at https://www.nxp.com/products/interfaces/ic-spi-i3c-interface-devices/general-purpose-i-o-gpio/8-bit-ic-bus-and-smbus-i-o-port-with-reset:PCA9557
+ *     and https://www.ti.com/product/PCA9538 (PCA9538)
  *
- * I2C Addresses: 0x18 - 0x1F (PCA9557), 0x20 - 0x27 (TCA9554)
+ * I2C Addresses: 0x18 - 0x1F (PCA9557), 0x20 - 0x27 (TCA9554), 0x70 - 0x73 (PCA9538)
  *
  * The goal of the driver is to provide a sequential list of pins configured as Tasmota template
  * and handle any input and output as configured GPIOs.
  *
  * Restrictions:
  * - Uses incremental I2C addresses until template pin count reached
+ * - PCA9538 uses fixed slots: template pins 1-8 map to 0x70, 9-16 to 0x71, 17-24 to 0x72 and 25-32 to 0x73.
+ *   A missing chip keeps its slot so pin numbering does not shift. Outputs get their safe state
+ *   (relay off / Output_Hi / Output_lo) before the pin is switched to output; on a warm restart
+ *   the current output latch is kept.
+ *   Buttons, switches and relays of a missing chip stay registered: relays have no effect and inputs read idle (high).
  * - Max support for 32  buttons (input) / 28 switches (input) / 32 relays (output)
  *
  * Supported template fields:
@@ -44,10 +56,12 @@
  * Prepare a template to be loaded either by:
  * - a rule like: rule3 on file#pca9557.dat do {"NAME":"PCA9557","GPIO":[224,225,226,227,228,229,230,231]} endon
  * - a rule like: rule3 on file#tca9554.dat do {"NAME":"TCA9554","GPIO":[224,225,226,227,228,229,230,231]} endon
+ * - a rule like: rule3 on file#pca9538.dat do {"NAME":"PCA9538","GPIO":[224,225,226,227,228,229,230,231]} endon
  * - a script like: -y{"NAME":"PCA9557","GPIO":[224,225,226,227,228,229,230,231]}
  * - a script like: -y{"NAME":"TCA9554","GPIO":[224,225,226,227,228,229,230,231]}
  * - file called pca9557.dat with contents: {"NAME":"PCA9557","GPIO":[224,225,226,227,228,229,230,231]}
  * - file called tca9554.dat with contents: {"NAME":"TCA9554","GPIO":[224,225,226,227,228,229,230,231]}
+ * - file called pca9538.dat with contents: {"NAME":"PCA9538","GPIO":[224,225,226,227,228,229,230,231]}
  *
  * Inverted relays           Ri1 Ri2 Ri3 Ri4 Ri5 Ri6 Ri7 Ri8
  * {"NAME":"PCA9557","GPIO":[256,257,258,259,260,261,262,263]}
@@ -75,6 +89,19 @@
 #define PCA9557_LOG              "PCA: "
 #define PCA9557_NAME             "PCA9557"
 #define PCA9557_NAME_LC          "pca9557"
+
+#ifdef USE_PCA9538
+#undef PCA9557_ADDR_START
+#undef PCA9557_ADDR_END
+#undef PCA9557_LOG
+#undef PCA9557_NAME
+#undef PCA9557_NAME_LC
+#define PCA9557_ADDR_START       0x70
+#define PCA9557_ADDR_END         0x74
+#define PCA9557_LOG              "P38: "
+#define PCA9557_NAME             "PCA9538"
+#define PCA9557_NAME_LC          "pca9538"
+#endif  // USE_PCA9538
 
 #ifdef USE_TCA9554
 #undef PCA9557_ADDR_START
@@ -106,6 +133,11 @@ typedef struct {
   uint8_t r1;
   uint8_t address;
   uint8_t pins;                                        // 8 (PCA9557)
+  bool present;
+#ifdef USE_PCA9538
+  uint8_t r3;                                          // Configuration register from template
+  uint8_t safe_r1;                                     // Safe output latch from template
+#endif
 } tPca9557Device;
 
 struct PCA9557 {
@@ -130,28 +162,43 @@ uint16_t *Pca9557_gpio_pin = nullptr;
  * PCA9557 - I2C
 \*********************************************************************************************/
 
+bool PCA9557ValidRead(uint8_t reg, uint8_t *data);
+
 void PCA9557DumpRegs(void) {
-  uint8_t data[4];
   for (Pca9557.chip = 0; Pca9557.chip < Pca9557.max_devices; Pca9557.chip++) {
-    uint32_t data_size = sizeof(data);
-    I2cReadBuffer(Pca9557.device[Pca9557.chip].address, 0, data, data_size);
-    AddLog(LOG_LEVEL_DEBUG, PSTR(PCA9557_LOG "Intf %d, Address %02X, Regs %*_H"), Pca9557.device[Pca9557.chip].address, data_size, data);
+    if (!Pca9557.device[Pca9557.chip].present) { continue; }
+    uint8_t data[4];
+    bool valid = true;
+    for (uint8_t reg = 0; reg < sizeof(data); reg++) {
+      if (!PCA9557ValidRead(reg, &data[reg])) {
+        valid = false;
+        break;
+      }
+    }
+    if (valid) {
+      AddLog(LOG_LEVEL_DEBUG, PSTR(PCA9557_LOG "Address %02X, Regs %*_H"), Pca9557.device[Pca9557.chip].address, sizeof(data), data);
+    }
   }
 }
 
 uint32_t PCA9557Read(uint8_t reg) {
-  uint32_t value = 0;
-  value = I2cRead8(Pca9557.device[Pca9557.chip].address, reg);
+  if (Pca9557.chip >= Pca9557.max_devices) { return 0xFF; }
+  if (!Pca9557.device[Pca9557.chip].present) {
+    return (PCA9557_R0 == reg) ? 0xFF : Pca9557.device[Pca9557.chip].r1;
+  }
+  uint32_t value = I2cRead8(Pca9557.device[Pca9557.chip].address, reg);
   return value;
 }
 
+// PCA9557_MAX_DEVICES, not max_devices: the incremental probe accesses chip == max_devices
 bool PCA9557ValidRead(uint8_t reg, uint8_t *data) {
+  if ((Pca9557.chip >= PCA9557_MAX_DEVICES) || !Pca9557.device[Pca9557.chip].present) { return false; }
   return I2cValidRead8(data, Pca9557.device[Pca9557.chip].address, reg);
-  return false;
 }
 
-void PCA9557Write(uint8_t reg, uint8_t value) {
-  I2cWrite8(Pca9557.device[Pca9557.chip].address, reg, value);
+bool PCA9557Write(uint8_t reg, uint8_t value) {
+  if ((Pca9557.chip >= PCA9557_MAX_DEVICES) || !Pca9557.device[Pca9557.chip].present) { return false; }
+  return I2cWrite8(Pca9557.device[Pca9557.chip].address, reg, value);
 }
 
 /*********************************************************************************************/
@@ -179,6 +226,10 @@ void PCA9557Update(uint8_t pin, bool pin_value, uint8_t reg_addr) {
 /*********************************************************************************************/
 
 uint32_t PCA9557SetChip(uint8_t pin) {
+#ifdef USE_PCA9538
+  Pca9557.chip = pin / 8;
+  return pin % 8;
+#else
   // Calculate chip based on number of pins per chip. 8 for PCA9557
   // pin 0 - 63
   for (Pca9557.chip = 0; Pca9557.chip < Pca9557.max_devices; Pca9557.chip++) {
@@ -186,6 +237,7 @@ uint32_t PCA9557SetChip(uint8_t pin) {
     pin -= Pca9557.device[Pca9557.chip].pins;
   }
   return pin;                                          // relative pin number within chip (0 ... 7)
+#endif
 }
 
 void PCA9557PinMode(uint8_t pin, uint8_t flags) {
@@ -282,6 +334,61 @@ String PCA9557TemplateLoadFile(void) {
   return pcatmplt;
 }
 
+#ifdef USE_PCA9538
+void PCA9538TemplatePin(uint8_t pin, uint16_t gpio) {
+  uint8_t chip = pin / 8;
+  uint8_t bit = pin % 8;
+  uint8_t mask = 1 << bit;
+  tPca9557Device &device = Pca9557.device[chip];
+
+  if (((gpio >= AGPIO(GPIO_REL1)) && (gpio < (AGPIO(GPIO_REL1) + MAX_RELAYS_SET))) ||
+      ((gpio >= AGPIO(GPIO_REL1_INV)) && (gpio < (AGPIO(GPIO_REL1_INV) + MAX_RELAYS_SET))) ||
+      (gpio == AGPIO(GPIO_OUTPUT_HI)) || (gpio == AGPIO(GPIO_OUTPUT_LO))) {
+    device.r3 &= ~mask;
+    if ((gpio >= AGPIO(GPIO_REL1_INV)) && (gpio < (AGPIO(GPIO_REL1_INV) + MAX_RELAYS_SET))) {
+      device.safe_r1 |= mask;
+    } else if ((gpio >= AGPIO(GPIO_REL1)) && (gpio < (AGPIO(GPIO_REL1) + MAX_RELAYS_SET))) {
+      device.safe_r1 &= ~mask;
+    } else if (gpio == AGPIO(GPIO_OUTPUT_HI)) {
+      device.safe_r1 |= mask;
+    } else {
+      device.safe_r1 &= ~mask;
+    }
+  }
+}
+
+bool PCA9538InitChip(uint8_t chip) {
+  Pca9557.chip = chip;
+  tPca9557Device &device = Pca9557.device[chip];
+  uint8_t config = 0xFF;
+  uint8_t output = 0xFF;
+  if (!PCA9557ValidRead(PCA9557_R3, &config)) { return false; }
+  bool warm_start = (config == device.r3) && (device.r3 != 0xFF);
+  if (warm_start && !PCA9557ValidRead(PCA9557_R1, &output)) { return false; }
+
+  if (warm_start) {
+    device.r1 = (output & ~device.r3) | (device.safe_r1 & device.r3);
+  } else {
+    device.r1 = device.safe_r1;
+  }
+
+  if (!PCA9557Write(PCA9557_R2, 0x00) ||
+      !PCA9557Write(PCA9557_R1, device.r1) ||
+      !PCA9557Write(PCA9557_R3, device.r3)) {
+    return false;
+  }
+  if (!PCA9557ValidRead(PCA9557_R3, &config) || (config != device.r3)) { return false; }
+  if (warm_start) {
+    AddLog(LOG_LEVEL_INFO, PSTR(PCA9557_LOG "Slot %d (0x%02X) warm start, Latch %02X"),
+           chip, device.address, device.r1);
+  } else {
+    AddLog(LOG_LEVEL_INFO, PSTR(PCA9557_LOG "Slot %d (0x%02X) cold start, Latch %02X"),
+           chip, device.address, device.r1);
+  }
+  return true;
+}
+#endif  // USE_PCA9538
+
 bool PCA9557LoadTemplate(void) {
   String pcatmplt = PCA9557TemplateLoadFile();
   uint32_t len = pcatmplt.length() +1;
@@ -310,44 +417,68 @@ bool PCA9557LoadTemplate(void) {
   JsonParserArray arr = root[PSTR(D_JSON_GPIO)];
   if (arr) {
     uint32_t pin = 0;
+#ifdef USE_PCA9538
+    for (uint32_t chip = 0; chip < Pca9557.max_devices; chip++) {
+      Pca9557.device[chip].r1 = 0xFF;
+      Pca9557.device[chip].safe_r1 = 0xFF;
+      Pca9557.device[chip].r3 = 0xFF;
+    }
+#endif
     for (pin; pin < Pca9557.max_pins; pin++) {          // Max number of detected chip pins
       JsonParserToken val = arr[pin];
       if (!val) { break; }
       uint16_t mpin = val.getUInt();
+#ifdef USE_PCA9538
+      PCA9538TemplatePin(pin, mpin);
+#endif
       if (mpin) {                                      // Above GPIO_NONE
         if ((mpin >= AGPIO(GPIO_SWT1_NP)) && (mpin < (AGPIO(GPIO_SWT1_NP) + MAX_SWITCHES_SET))) {
           mpin -= (AGPIO(GPIO_SWT1_NP) - AGPIO(GPIO_SWT1));
           Pca9557.switch_max++;
+#ifndef USE_PCA9538
           PCA9557SetPinModes(pin, INPUT);
+#endif
         }
         else if ((mpin >= AGPIO(GPIO_KEY1_NP)) && (mpin < (AGPIO(GPIO_KEY1_NP) + MAX_KEYS_SET))) {
           mpin -= (AGPIO(GPIO_KEY1_NP) - AGPIO(GPIO_KEY1));
           Pca9557.button_max++;
+#ifndef USE_PCA9538
           PCA9557SetPinModes(pin, INPUT);
+#endif
         }
         else if ((mpin >= AGPIO(GPIO_KEY1_INV_NP)) && (mpin < (AGPIO(GPIO_KEY1_INV_NP) + MAX_KEYS_SET))) {
           bitSet(Pca9557.button_inverted, mpin - AGPIO(GPIO_KEY1_INV_NP));
           mpin -= (AGPIO(GPIO_KEY1_INV_NP) - AGPIO(GPIO_KEY1));
           Pca9557.button_max++;
+#ifndef USE_PCA9538
           PCA9557SetPinModes(pin, INPUT);
+#endif
         }
         else if ((mpin >= AGPIO(GPIO_REL1)) && (mpin < (AGPIO(GPIO_REL1) + MAX_RELAYS_SET))) {
           Pca9557.relay_max++;
+#ifndef USE_PCA9538
           PCA9557PinMode(pin, OUTPUT);
+#endif
         }
         else if ((mpin >= AGPIO(GPIO_REL1_INV)) && (mpin < (AGPIO(GPIO_REL1_INV) + MAX_RELAYS_SET))) {
           bitSet(Pca9557.relay_inverted, mpin - AGPIO(GPIO_REL1_INV));
           mpin -= (AGPIO(GPIO_REL1_INV) - AGPIO(GPIO_REL1));
           Pca9557.relay_max++;
+#ifndef USE_PCA9538
           PCA9557PinMode(pin, OUTPUT);
+#endif
         }
         else if (mpin == AGPIO(GPIO_OUTPUT_HI)) {
+#ifndef USE_PCA9538
           PCA9557PinMode(pin, OUTPUT);
           PCA9557DigitalWrite(pin, 1);
+#endif
         }
         else if (mpin == AGPIO(GPIO_OUTPUT_LO)) {
+#ifndef USE_PCA9538
           PCA9557PinMode(pin, OUTPUT);
           PCA9557DigitalWrite(pin, 0);
+#endif
         }
         else { mpin = 0; }
         Pca9557_gpio_pin[pin] = mpin;
@@ -390,11 +521,45 @@ void PCA9557ModuleInit(void) {
     return;
   }
 
+#ifdef USE_PCA9538
+  uint32_t slots_needed = (pins_needed + 7) / 8;
+  uint32_t slots_available = PCA9557_ADDR_END - PCA9557_ADDR_START;
+  if (slots_needed > slots_available) {
+    AddLog(LOG_LEVEL_ERROR, PSTR(PCA9557_LOG "Template needs %d slots, maximum is %d"),
+           slots_needed, slots_available);
+    return;
+  }
+  Pca9557.max_devices = slots_needed;
+  Pca9557.max_pins = slots_needed * 8;
+  for (Pca9557.chip = 0; Pca9557.chip < slots_needed; Pca9557.chip++) {
+    tPca9557Device &device = Pca9557.device[Pca9557.chip];
+    device.address = PCA9557_ADDR_START + Pca9557.chip;
+    device.pins = 8;
+    device.present = false;
+    if (I2cSetDevice(device.address)) {
+      device.present = true;
+      uint8_t polarity;
+      uint8_t config;
+      if (PCA9557ValidRead(PCA9557_R2, &polarity) &&
+          PCA9557ValidRead(PCA9557_R3, &config)) {
+        I2cSetActiveFound(device.address, PCA9557_NAME);
+      } else {
+        device.present = false;
+        AddLog(LOG_LEVEL_INFO, PSTR(PCA9557_LOG "Slot %d (0x%02X) absent"),
+               Pca9557.chip, device.address);
+      }
+    } else {
+      AddLog(LOG_LEVEL_INFO, PSTR(PCA9557_LOG "Slot %d (0x%02X) absent"),
+             Pca9557.chip, device.address);
+    }
+  }
+#else
   uint8_t pca9557_address = PCA9557_ADDR_START;
   while ((Pca9557.max_devices < PCA9557_MAX_DEVICES) && (pca9557_address < PCA9557_ADDR_END)) {
     Pca9557.chip = Pca9557.max_devices;
     if (I2cSetDevice(pca9557_address)) {
       Pca9557.device[Pca9557.chip].address = pca9557_address;
+      Pca9557.device[Pca9557.chip].present = true;
 
       uint8_t buffer;
       if (PCA9557ValidRead(PCA9557_R2, &buffer)) {
@@ -411,6 +576,8 @@ void PCA9557ModuleInit(void) {
 
         Pca9557.max_pins += Pca9557.device[Pca9557.chip].pins;
         pins_needed -= Pca9557.device[Pca9557.chip].pins;
+      } else {
+        Pca9557.device[Pca9557.chip].present = false;
       }
     }
     if (pins_needed) {
@@ -419,6 +586,7 @@ void PCA9557ModuleInit(void) {
       pca9557_address = PCA9557_ADDR_END;
     }
   }
+#endif
 
   if (!Pca9557.max_devices) { return; }
 
@@ -430,6 +598,18 @@ void PCA9557ModuleInit(void) {
     Pca9557.max_devices = 0;
     return;
   }
+
+#ifdef USE_PCA9538
+  for (uint8_t chip = 0; chip < Pca9557.max_devices; chip++) {
+    if (Pca9557.device[chip].present) {
+      if (!PCA9538InitChip(chip)) {
+        Pca9557.device[chip].present = false;
+        AddLog(LOG_LEVEL_ERROR, PSTR(PCA9557_LOG "Slot %d (0x%02X) initialization failed"),
+               chip, Pca9557.device[chip].address);
+      }
+    }
+  }
+#endif
 
   Pca9557.relay_offset = TasmotaGlobal.devices_present;
   Pca9557.relay_max -= UpdateDevicesPresent(Pca9557.relay_max);
@@ -443,9 +623,12 @@ void PCA9557ServiceInput(void) {
   // Pca9557.interrupt = false;
   // This works with no interrupt
   uint32_t pin_offset = 0;
-  uint32_t gpio;
   for (Pca9557.chip = 0; Pca9557.chip < Pca9557.max_devices; Pca9557.chip++) {
-    gpio = PCA9557Read(PCA9557_R0);             // Read PCA9557 gpio
+    uint8_t gpio;
+    if (!PCA9557ValidRead(PCA9557_R0, &gpio)) {        // Absent chip or I2C error: keep last state
+      pin_offset += Pca9557.device[Pca9557.chip].pins;
+      continue;
+    }
 
 //    AddLog(LOG_LEVEL_DEBUG_MORE, PSTR(PCA9557_LOG "Chip %d, State %02X"), Pca9557.chip, gpio);
 
@@ -558,5 +741,5 @@ bool Xdrv69(uint32_t function) {
   return result;
 }
 
-#endif  // USE_PCA9557 or USE_TCA9554
+#endif  // USE_PCA9557, USE_PCA9538 or USE_TCA9554
 #endif  // USE_I2C

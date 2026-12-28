@@ -1,0 +1,14 @@
+# @desc Gauge: shows a value from 0 to 100% on a scale from blue to red. Set `level` from a rule or from Berry
+# @category Home and status
+
+palette cold_to_hot = [0x0040FF, 0x00E0A0, 0xFFE000, 0xFF2000]
+
+# @param level 0%..100%
+anim gauge(level = 60%) {
+  var shown = 0px
+  every 20ms { shown += (len * level - shown) / 8 }      # the bar follows the level smoothly
+  draw cold_to_hot[x] * 10%                              # the scale
+  draw cold_to_hot[x] * bar(0, shown, 1px)
+}
+
+run gauge

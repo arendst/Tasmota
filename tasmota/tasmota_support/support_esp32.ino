@@ -181,6 +181,9 @@ void SettingsErase(uint8_t type) {
 //      AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_APPLICATION D_ERASE " Tasmota (%d,%d) and PHY data (%d)"), r1, r2, r3);
 #ifdef USE_UFILESYS
       r3 = TfsDeleteFile(TASM_FILE_SETTINGS);
+      if (!r3) {          // ./settings already removed so remove ./settings.lkg this time
+        r3 = TfsDeleteFile(TASM_FILE_SETTINGS_LKG);  // Remove LastKnownGood
+      }
 #endif
       AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_APPLICATION D_ERASE " Tasmota data (%d,%d,%d)"), r1, r2, r3);
       break;

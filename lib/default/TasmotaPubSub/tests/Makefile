@@ -30,7 +30,7 @@
 #   make              # or `make all` - build both binaries
 #   make v311         # build build/pubsub_tests_v311
 #   make v5           # build build/pubsub_tests_v5
-#   make test         # build + run both binaries (full run)
+#   make test         # build + run both binaries (full run; v311 adds -ts=connect_write)
 #   make baseline     # v311 binary, -ts=baseline  (byte-identity gate)
 #   make mqtt5        # v5 binary,   -ts=mqtt5
 #   make hardening    # alias for hardening-v5
@@ -272,6 +272,7 @@ v5noqos: $(BIN_v5noqos)
 #
 test: stdlib-scan
 	./$(BIN_v311) -ts=baseline $(TS) $(ARGS)
+	./$(BIN_v311) -ts=connect_write $(TS) $(ARGS)
 	./$(BIN_v5) -tse=baseline $(V5_EXCLUDE) $(TS) $(ARGS)
 
 # The QoS-0-only production configuration: the same MQTT 5.0 sources built without

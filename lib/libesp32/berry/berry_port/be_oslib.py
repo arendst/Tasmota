@@ -105,7 +105,11 @@ def m_remove(vm):
     if be_api.be_top(vm) >= 1 and be_api.be_isstring(vm, 1):
         path = be_api.be_tostring(vm, 1)
         try:
-            os.remove(path)
+            # C remove() also deletes an empty directory; os.remove() does not
+            if os.path.isdir(path) and not os.path.islink(path):
+                os.rmdir(path)
+            else:
+                os.remove(path)
             res = 0
         except OSError:
             res = 1

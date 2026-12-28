@@ -4710,14 +4710,14 @@ void MI32Show(bool json)
       const char *alias = BLE_ESP32::getAlias(p->MAC);
       if (alias && *alias){
         label = alias;
-        WSContentSend_P(HTTP_MI32_TYPE, label, typeName);
+        WSContentSend_P(HTTP_MI32_TYPE, HtmlEscape(label).c_str(), typeName);
       } else {
         label = typeName;
       }
       char _MAC[18];
       ToHex_P(p->MAC,6,_MAC,18);//,':');
-      WSContentSend_P(HTTP_MI32_MAC, label, _MAC);
-      WSContentSend_PD(HTTP_MI32_RSSI, label, WifiGetRssiAsQuality(p->RSSI), p->RSSI);
+      WSContentSend_P(HTTP_MI32_MAC, HtmlEscape(label).c_str(), _MAC);
+      WSContentSend_PD(HTTP_MI32_RSSI, HtmlEscape(label).c_str(), WifiGetRssiAsQuality(p->RSSI), p->RSSI);
 
       // for some reason, display flora differently
       switch(p->type){

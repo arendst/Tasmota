@@ -266,12 +266,12 @@ void EspNowDataReceived(uint8_t* mac, uint8_t* data, uint8_t len, signed int rss
 
 void EspNowInit(void) {
   if (0 == Settings->flag4.network_wifi) {   // WiFi Off ..
-    if (!TasmotaGlobal.global_state.wifi_down) { return; }  // .. and processed by WifiDisable()
+    if (!TasmotaGlobal.global_state.wifi_down || WifiDisablePending()) { return; }  // Wait for WifiDisable()
     if (1 == WizMote.active) {
       WizMote.active--;                      // Add a second delay
       return;
     }
-    if (WizMote.active != 2) {
+    if ((WizMote.active != 2) || (WiFi.getMode() == WIFI_OFF)) {
 
 //      AddLog(LOG_LEVEL_DEBUG, PSTR("NOW: Status %d, SSID '%s', Ch %d, IP %s, MAC %s"),
 //        WiFi.status(), WiFi.SSID().c_str(), WiFi.channel(), WiFi.localIP().toString().c_str(), WiFi.macAddress().c_str());

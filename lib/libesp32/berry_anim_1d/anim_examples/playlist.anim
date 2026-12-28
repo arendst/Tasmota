@@ -1,0 +1,36 @@
+# @desc Playlist: four effects in turn, each one fading into the next
+# @category Party and seasons
+
+palette lava = [0xD03C1A, 0xF57A2C, 0xFF9030, 0xEC6432, 0xB02E14, 0xD03C1A]
+palette ocean = [0x000820, 0x003060, 0x0080A0, 0x40C0C0, 0x003060, 0x000820]
+
+anim glow {
+  draw lava[x + drift(12s)]
+  draw 0xFFE4BC * blob(drift(7s, 3px, len - 3px), 2px, 8px) * 60%
+}
+
+anim sea {
+  draw ocean[noise(x * 3, 9s, 40s)]
+  draw 0xFFFFFF * noise(x * 6, 4s, -25s) * 20% add
+}
+
+anim stars {
+  field glint
+  every 40ms { glint = max(glint * 92%, spark(1.5%)) }
+  draw 0x000020
+  draw 0xFFFFFF * glint
+}
+
+anim swirl {
+  draw rainbow[sin(x * 3 + saw(4s)) * 50% + sin(x * 5 - saw(7s)) * 50%]
+}
+
+# the same fade on two `play` that follow each other is a cross-fade
+seq playlist loop {
+  play glow 8s fade 2s
+  play sea 8s fade 2s
+  play stars 8s fade 2s
+  play swirl 8s fade 2s
+}
+
+run playlist

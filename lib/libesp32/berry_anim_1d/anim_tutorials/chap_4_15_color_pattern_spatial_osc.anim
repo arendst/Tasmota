@@ -1,0 +1,14 @@
+# @desc Rainbow gradient with oscillating spatial period between 50% and 150%
+
+palette rainbow_w = [0xFC0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0080FF, 0x8000FF, 0xCCCCCC]
+
+# `sin(phase, lo, hi)` moves smoothly from `lo` to `hi` and back while the phase goes
+# from 0% to 100%. With `saw(5s)` as phase, that is an oscillation of 5 seconds.
+# `tile(size)` is like `x`, but it goes from 0% to 100% every `size` instead of once
+# over the strip: here the palette is repeated every `period`.
+anim back {
+  let period = sin(saw(5s), len / 2, len * 3 / 2)    # between half the strip and 1.5 times the strip
+  draw rainbow_w[tile(period)]
+}
+
+run back

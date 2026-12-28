@@ -452,6 +452,7 @@
 //#define USE_AM2320                             // [I2cDriver60] Enable AM2320 temperature and humidity Sensor (I2C address 0x5C) (+1k code)
 //#define USE_T67XX                              // [I2cDriver61] Enable Telaire T67XX CO2 sensor (I2C address 0x15) (+1k3 code)
 //#define USE_DS3502                             // [I2CDriver67] Enable DS3502 digital potentiometer (I2C address 0x28 - 0x2B) (+0k4 code)
+//#define USE_MCP41U83                           // [I2cDriver100] Enable MCP41U83 10-bit digital potentiometer in I2C mode (I2C address 0x2C - 0x2F) (+1k8 code)
 //#define USE_HYT                                // [I2CDriver68] Enable HYTxxx temperature and humidity sensor (I2C address 0x28) (+0k5 code)
 //#define USE_LUXV30B                            // [I2CDriver70] Enable RFRobot SEN0390 LuxV30b ambient light sensor (I2C address 0x4A) (+0k5 code)
 //#define USE_PMSA003I                           // [I2cDriver78] Enable PMSA003I Air Quality Sensor (I2C address 0x12) (+1k8 code)
@@ -493,6 +494,32 @@
 #define USE_ETHERNET                             // Add support for ethernet (+20k code
 
 #endif  // FIRMWARE_TASMOTA_LVGL *******************************************************************
+
+/*********************************************************************************************\
+ * [tasmota32-donglemax]
+ * Provide an image for SONOFF Dongle Max (Dongle-M)
+\*********************************************************************************************/
+
+#ifdef FIRMWARE_DONGLEM
+
+#ifndef CODE_IMAGE_STR
+  #define CODE_IMAGE_STR "donglemax"
+#endif
+
+#undef MODULE
+#define MODULE                 WEMOS             // [Module] Select default module from tasmota_template.h
+#undef FALLBACK_MODULE
+#define FALLBACK_MODULE        WEMOS             // [Module2] Select default module on fast reboot where USER_MODULE is user template
+
+// Reuse the standard image. The application and pin mapping live in Autoconf.
+#define FIRMWARE_TASMOTA32
+#define USE_TCP_BRIDGE
+#define TCP_BRIDGE_CONNECTIONS 1
+#define TCP_BRIDGE_BUF_SIZE 1024
+#undef USE_TASMOTA_DISCOVERY                     // Berry publishes the Dongle-M HA entities
+#define USE_DISCOVERY
+
+#endif  // FIRMWARE_DONGLEM
 
 /*********************************************************************************************\
  * [tasmota32-zbbrdgpro]
@@ -694,6 +721,7 @@
 //#define USE_EZOPMP                             // [I2cDriver55] Enable support for EZO's PMP sensor (+0k3 code) - Shared EZO code required for any EZO device (+1k2 code)
 //#define USE_SEESAW_SOIL                        // [I2cDriver56] Enable Capacitice Soil Moisture & Temperature Sensor (I2C addresses 0x36 - 0x39) (+1k3 code)
 //#define USE_DS3502                             // [I2CDriver67] Enable DS3502 digital potentiometer (I2C address 0x28 - 0x2B) (+0k4 code)
+//#define USE_MCP41U83                           // [I2cDriver100] Enable MCP41U83 10-bit digital potentiometer in I2C mode (I2C address 0x2C - 0x2F) (+1k8 code)
 //#define USE_HYT                                // [I2CDriver68] Enable HYTxxx temperature and humidity sensor (I2C address 0x28) (+0k5 code)
 //#define USE_LUXV30B                            // [I2CDriver70] Enable RFRobot SEN0390 LuxV30b ambient light sensor (I2C address 0x4A) (+0k5 code)
 //#define USE_PMSA003I                           // [I2cDriver78] Enable PMSA003I Air Quality Sensor (I2C address 0x12) (+1k8 code)

@@ -74,10 +74,11 @@ typedef struct cmap_table_bin {
  **********************/
 static bit_iterator_t init_bit_iterator(lv_fs_file_t * fp);
 static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_load);
-int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t format, uint32_t start);
+int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t format, uint32_t start,
+                  uint32_t loca_count);
 
-static int read_bits_signed(bit_iterator_t * it, int n_bits, lv_fs_res_t * res);
-static unsigned int read_bits(bit_iterator_t * it, int n_bits, lv_fs_res_t * res);
+static int read_bits_signed(bit_iterator_t * it, unsigned int n_bits, lv_fs_res_t * res);
+static unsigned int read_bits(bit_iterator_t * it, unsigned int n_bits, lv_fs_res_t * res);
 
 static bool read_glyph_bitmap(lv_fs_file_t * fp, uint32_t pos, uint32_t nbits, uint8_t * buf, uint32_t buf_size);
 static const uint8_t * load_glyph_bitmap_cb(lv_font_fmt_txt_glyph_loader_t * loader, uint32_t gid);
@@ -242,10 +243,24 @@ static bit_iterator_t init_bit_iterator(lv_fs_file_t * fp)
     return it;
 }
 
-static unsigned int read_bits(bit_iterator_t * it, int n_bits, lv_fs_res_t * res)
+/*Reads exactly `n` bytes; a short read means the file ended inside a table.*/
+static bool read_exact(lv_fs_file_t * fp, void * buf, uint32_t n)
+{
+    uint32_t br = 0;
+    if(lv_fs_read(fp, buf, n, &br) != LV_FS_RES_OK) {
+        return false;
+    }
+    return br == n;
+}
+
+/*Reads `n_bits` bits as an unsigned value. The width comes from the file and can be
+ *larger than the result type; such bits are consumed to keep the stream aligned but are
+ *not shifted into the result.*/
+static unsigned int read_bits(bit_iterator_t * it, unsigned int n_bits, lv_fs_res_t * res)
 {
     LV_ASSERT(it != NULL);
     LV_ASSERT(res != NULL);
+
     unsigned int value = 0;
     while(n_bits--) {
         it->byte_value = it->byte_value << 1;
@@ -253,25 +268,37 @@ static unsigned int read_bits(bit_iterator_t * it, int n_bits, lv_fs_res_t * res
 
         if(it->bit_pos < 0) {
             it->bit_pos = 7;
-            *res = lv_fs_read(it->fp, &(it->byte_value), 1, NULL);
-            if(*res != LV_FS_RES_OK) {
+            if(!read_exact(it->fp, &(it->byte_value), 1)) {
+                *res = LV_FS_RES_INV_PARAM;
                 return 0;
             }
+            *res = LV_FS_RES_OK;
         }
-        int8_t bit = (it->byte_value & 0x80) ? 1 : 0;
 
-        value |= (bit << n_bits);
+        /*A width above 31 cannot fit the result; it is only used to skip a whole glyph
+         *header, so the bits are consumed without being shifted in.*/
+        if(n_bits < 32) {
+            int8_t bit = (it->byte_value & 0x80) ? 1 : 0;
+            value |= ((unsigned int)bit << n_bits);
+        }
     }
     *res = LV_FS_RES_OK;
     return value;
 }
 
-static int read_bits_signed(bit_iterator_t * it, int n_bits, lv_fs_res_t * res)
+/*Reads `n_bits` bits and sign extends the result. Only a width that fits in the result
+ *type is sign extended.*/
+static int read_bits_signed(bit_iterator_t * it, unsigned int n_bits, lv_fs_res_t * res)
 {
     LV_ASSERT(it != NULL);
     LV_ASSERT(res != NULL);
+
     unsigned int value = read_bits(it, n_bits, res);
-    if(value & (1 << (n_bits - 1))) {
+    if(*res != LV_FS_RES_OK) {
+        return 0;
+    }
+
+    if(n_bits > 0 && n_bits < 32 && (value & ((unsigned int)1 << (n_bits - 1)))) {
         value |= ~0u << n_bits;
     }
     return value;
@@ -286,8 +313,8 @@ static int read_label(lv_fs_file_t * fp, int start, const char * label)
     uint32_t length;
     char buf[4];
 
-    if(lv_fs_read(fp, &length, 4, NULL) != LV_FS_RES_OK
-       || lv_fs_read(fp, buf, 4, NULL) != LV_FS_RES_OK
+    if(!read_exact(fp, &length, 4)
+       || !read_exact(fp, buf, 4)
        || lv_memcmp(label, buf, 4) != 0) {
         LV_LOG_WARN("Error reading '%s' label.", label);
         return -1;
@@ -296,14 +323,80 @@ static int read_label(lv_fs_file_t * fp, int start, const char * label)
     return length;
 }
 
+/*Check that a section declared by the font fits in the file. The lengths are read
+ *straight from the file, so they must not be trusted on their own.*/
+static bool section_fits_in_file(lv_fs_file_t * fp, uint32_t start, uint32_t length)
+{
+    LV_ASSERT(fp != NULL);
+
+    uint32_t file_size;
+    if(lv_fs_get_size(fp, &file_size) != LV_FS_RES_OK) {
+        return false;
+    }
+
+    return (uint64_t)start + (uint64_t)length <= (uint64_t)file_size;
+}
+
+/*Validate a subtable before its data is read: the data has to stay inside the cmap
+ *section and a 'format 0 full' subtable has to cover its whole range.*/
+static bool validate_cmap_table(uint32_t cmaps_length, const cmap_table_bin_t * cmap_table)
+{
+    LV_ASSERT(cmap_table != NULL);
+
+    uint32_t data_offset = cmap_table->data_offset;
+    uint16_t data_entries = cmap_table->data_entries_count;
+    uint32_t data_size;
+
+    switch(cmap_table->format_type) {
+        case LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY:
+            data_size = 0;
+            break;
+        case LV_FONT_FMT_TXT_CMAP_FORMAT0_FULL:
+            data_size = sizeof(uint8_t) * data_entries;
+            break;
+        case LV_FONT_FMT_TXT_CMAP_SPARSE_TINY:
+            data_size = sizeof(uint16_t) * data_entries;
+            break;
+        case LV_FONT_FMT_TXT_CMAP_SPARSE_FULL:
+            /*The unicode list and the glyph id list are both stored*/
+            data_size = 2U * sizeof(uint16_t) * data_entries;
+            break;
+        default:
+            LV_LOG_WARN("Unknown cmaps format type %d.", cmap_table->format_type);
+            return false;
+    }
+
+    /*The subtable data has to stay inside the cmap section.*/
+    if((uint64_t)data_offset + (uint64_t)data_size > (uint64_t)cmaps_length) {
+        LV_LOG_WARN("Cmap subtable is outside the cmap section.");
+        return false;
+    }
+
+    /*A 'format 0 full' subtable is indexed by the whole range, so it needs at least one
+     *entry for every character of the range.*/
+    if(cmap_table->format_type == LV_FONT_FMT_TXT_CMAP_FORMAT0_FULL &&
+       data_entries < cmap_table->range_length) {
+        LV_LOG_WARN("Cmap subtable has fewer entries than its range.");
+        return false;
+    }
+
+    return true;
+}
+
 static bool load_cmaps_tables(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc,
-                              uint32_t cmaps_start, cmap_table_bin_t * cmap_table)
+                              uint32_t cmaps_start, uint32_t cmaps_length, cmap_table_bin_t * cmap_table)
 {
     LV_ASSERT(fp != NULL);
     LV_ASSERT(font_dsc != NULL);
     LV_ASSERT(cmap_table != NULL);
-    if(lv_fs_read(fp, cmap_table, font_dsc->cmap_num * sizeof(cmap_table_bin_t), NULL) != LV_FS_RES_OK) {
+    if(!read_exact(fp, cmap_table, font_dsc->cmap_num * sizeof(cmap_table_bin_t))) {
         return false;
+    }
+
+    for(unsigned int i = 0; i < font_dsc->cmap_num; ++i) {
+        if(!validate_cmap_table(cmaps_length, &cmap_table[i])) {
+            return false;
+        }
     }
 
     for(unsigned int i = 0; i < font_dsc->cmap_num; ++i) {
@@ -330,7 +423,7 @@ static bool load_cmaps_tables(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_ds
 
                     cmap->glyph_id_ofs_list = glyph_id_ofs_list;
 
-                    if(lv_fs_read(fp, glyph_id_ofs_list, ids_size, NULL) != LV_FS_RES_OK) {
+                    if(!read_exact(fp, glyph_id_ofs_list, ids_size)) {
                         return false;
                     }
 
@@ -351,7 +444,7 @@ static bool load_cmaps_tables(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_ds
                     cmap->unicode_list = unicode_list;
                     cmap->list_length = cmap_table[i].data_entries_count;
 
-                    if(lv_fs_read(fp, unicode_list, list_size, NULL) != LV_FS_RES_OK) {
+                    if(!read_exact(fp, unicode_list, list_size)) {
                         return false;
                     }
 
@@ -364,7 +457,7 @@ static bool load_cmaps_tables(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_ds
 
                         cmap->glyph_id_ofs_list = buf;
 
-                        if(lv_fs_read(fp, buf, sizeof(uint16_t) * cmap->list_length, NULL) != LV_FS_RES_OK) {
+                        if(!read_exact(fp, buf, sizeof(uint16_t) * cmap->list_length)) {
                             return false;
                         }
                     }
@@ -387,9 +480,45 @@ static int32_t load_cmaps(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, u
         return -1;
     }
 
+    /*The length comes straight from the file, so it has to be checked before it is used
+     *to size anything.*/
+    if(!section_fits_in_file(fp, cmaps_start, (uint32_t)cmaps_length)) {
+        LV_LOG_WARN("Cmap table is outside the file.");
+        return -1;
+    }
+
+    /*The section is: 4 byte length + 4 byte label + 4 byte subtable count + the records.*/
+    const uint32_t cmaps_header_size = 3U * sizeof(uint32_t);
+    if((uint32_t)cmaps_length < cmaps_header_size) {
+        LV_LOG_WARN("Invalid cmap section length %" LV_PRIu32 ".", (uint32_t)cmaps_length);
+        return -1;
+    }
+    uint32_t cmaps_payload = (uint32_t)cmaps_length - cmaps_header_size;
 
     uint32_t cmaps_subtables_count;
-    if(lv_fs_read(fp, &cmaps_subtables_count, sizeof(uint32_t), NULL) != LV_FS_RES_OK) {
+    if(!read_exact(fp, &cmaps_subtables_count, sizeof(uint32_t))) {
+        return -1;
+    }
+
+    /*The count is kept in a `uint16_t` field, larger values would silently drop subtables.*/
+    if(cmaps_subtables_count > UINT16_MAX) {
+        LV_LOG_WARN("Invalid cmap subtable count %" LV_PRIu32 ".", cmaps_subtables_count);
+        return -1;
+    }
+
+    /*Both allocations multiply the count by a `sizeof`, which can wrap where `size_t` is
+     *16 bits, so the count is bounded to what those products can hold.*/
+#if SIZE_MAX <= UINT16_MAX
+    if(cmaps_subtables_count > (uint32_t)(SIZE_MAX / sizeof(lv_font_fmt_txt_cmap_t)) ||
+       cmaps_subtables_count > (uint32_t)(SIZE_MAX / sizeof(cmap_table_bin_t))) {
+        LV_LOG_WARN("Cmap subtable count %" LV_PRIu32 " is too large.", cmaps_subtables_count);
+        return -1;
+    }
+#endif
+
+    /*The subtable records have to fit in the section.*/
+    if(cmaps_subtables_count > cmaps_payload / sizeof(cmap_table_bin_t)) {
+        LV_LOG_WARN("Invalid cmap subtable count %" LV_PRIu32 ".", cmaps_subtables_count);
         return -1;
     }
 
@@ -407,8 +536,8 @@ static int32_t load_cmaps(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, u
     }
 
     font_dsc->cmaps = cmaps;
-    font_dsc->cmap_num = cmaps_subtables_count;
-    bool success = load_cmaps_tables(fp, font_dsc, cmaps_start, cmaps_tables);
+    font_dsc->cmap_num = (uint16_t)cmaps_subtables_count;
+    bool success = load_cmaps_tables(fp, font_dsc, cmaps_start, (uint32_t)cmaps_length, cmaps_tables);
 
     lv_free(cmaps_tables);
 
@@ -432,7 +561,7 @@ static bool read_glyph_bitmap(lv_fs_file_t * fp, uint32_t pos, uint32_t nbits, u
     if(res != LV_FS_RES_OK) return false;
 
     if(nbits % 8 == 0) {  /*Fast path: the bitmap is byte aligned in the file*/
-        return lv_fs_read(fp, buf, buf_size, NULL) == LV_FS_RES_OK;
+        return read_exact(fp, buf, buf_size);
     }
 
     for(uint32_t k = 0; k < buf_size - 1; ++k) {
@@ -536,6 +665,58 @@ static lv_binfont_glyph_loader_t * glyph_loader_create(lv_fs_file_t * fp,
     return loader;
 }
 
+/*Verifies that every glyph id the cmaps can produce is within the glyph descriptor array.*/
+static bool cmaps_validate_glyph_ids(const lv_font_fmt_txt_dsc_t * dsc, uint32_t glyph_count)
+{
+    uint16_t i;
+
+    for(i = 0; i < dsc->cmap_num; i++) {
+        const lv_font_fmt_txt_cmap_t * cmap = &dsc->cmaps[i];
+        uint32_t max_id;
+
+        switch(cmap->type) {
+            case LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY:
+                if(cmap->range_length == 0) continue;
+                max_id = (uint32_t)cmap->glyph_id_start + cmap->range_length - 1;
+                break;
+            case LV_FONT_FMT_TXT_CMAP_FORMAT0_FULL: {
+                    const uint8_t * ofs = cmap->glyph_id_ofs_list;
+                    uint32_t j, max_ofs = 0;
+                    if(cmap->range_length == 0) continue;
+                    for(j = 0; j < cmap->range_length; j++) {
+                        max_ofs = LV_MAX(max_ofs, ofs[j]);
+                    }
+                    max_id = (uint32_t)cmap->glyph_id_start + max_ofs;
+                    break;
+                }
+            case LV_FONT_FMT_TXT_CMAP_SPARSE_TINY:
+                if(cmap->list_length == 0) continue;
+                max_id = (uint32_t)cmap->glyph_id_start + cmap->list_length - 1;
+                break;
+            case LV_FONT_FMT_TXT_CMAP_SPARSE_FULL: {
+                    const uint16_t * ofs = cmap->glyph_id_ofs_list;
+                    uint32_t j, max_ofs = 0;
+                    if(cmap->list_length == 0) continue;
+                    for(j = 0; j < cmap->list_length; j++) {
+                        max_ofs = LV_MAX(max_ofs, ofs[j]);
+                    }
+                    max_id = (uint32_t)cmap->glyph_id_start + max_ofs;
+                    break;
+                }
+            default:
+                return false;
+        }
+
+        if(max_id >= glyph_count) {
+            LV_LOG_WARN("cmap %u: glyph id %" LV_PRIu32 " is out of range (%" LV_PRIu32 " glyphs)",
+                        i, max_id, glyph_count);
+            return false;
+        }
+    }
+
+    return true;
+}
+
 /**
  * Read the glyph table of the font.
  * @param dynamic_glyph_load    if `true` only the glyph descriptors are read and the bitmaps are
@@ -557,6 +738,29 @@ static int32_t load_glyph(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc,
     if(glyph_length < 0) {
         return -1;
     }
+
+    /*The glyph table, and every offset in it, must stay inside the file.*/
+    if(!section_fits_in_file(fp, start, (uint32_t)glyph_length)) {
+        LV_LOG_WARN("Glyph table is outside the file");
+        return -1;
+    }
+
+    /*The glyph header fields are read into a 32-bit value, so each width has to fit it:
+     *`read_bits()` only skips a wider value, it cannot return it. The glyph descriptor
+     *fields are narrower (for example `box_w` is 8 or 16 bits), so a width that does fit
+     *here can still be truncated when it is stored.*/
+    if(header->advance_width_bits > 32 || header->xy_bits > 32 || header->wh_bits > 32) {
+        LV_LOG_WARN("Invalid glyph field width.");
+        return -1;
+    }
+    /*The glyph descriptor array is allocated from `loca_count`. Where `size_t` is 32 bits
+     *the multiplication can wrap, so the count is bounded to what the allocator can hold.*/
+#if SIZE_MAX <= UINT32_MAX
+    if(loca_count > (uint32_t)(SIZE_MAX / sizeof(lv_font_fmt_txt_glyph_dsc_t))) {
+        LV_LOG_WARN("Glyph count %" LV_PRIu32 " is too large.", loca_count);
+        return -1;
+    }
+#endif
 
     lv_font_fmt_txt_glyph_dsc_t * glyph_dsc = lv_zalloc(loca_count * sizeof(*glyph_dsc));
     LV_ASSERT_MALLOC(glyph_dsc);
@@ -615,6 +819,10 @@ static int32_t load_glyph(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc,
         }
 
         int next_offset = (i < loca_count - 1) ? glyph_offset_table[i + 1] : (uint32_t)glyph_length;
+        if(glyph_offset_table[i] > (uint32_t)glyph_length || (uint32_t)next_offset > (uint32_t)glyph_length) {
+            LV_LOG_WARN("Invalid glyph offset for glyph %u", i);
+            return -1;
+        }
         int bmp_size = next_offset - glyph_offset_table[i] - nbits / 8;
 
         if(i == 0) {
@@ -630,6 +838,14 @@ static int32_t load_glyph(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc,
         if(gdsc->box_w * gdsc->box_h == 0) continue;
 
         if(bmp_size <= 0) {
+            LV_LOG_WARN("Invalid bitmap size of glyph %u", i);
+            return -1;
+        }
+
+        /*A plain bitmap is read as box_w * box_h pixels, so it must fit its stored
+         *data. Compressed bitmaps are bounded by their length at read time instead.*/
+        if(font_dsc->bitmap_format == LV_FONT_FMT_TXT_PLAIN &&
+           ((uint64_t)gdsc->box_w * gdsc->box_h * font_dsc->bpp + 7) / 8 > (uint64_t)bmp_size) {
             LV_LOG_WARN("Invalid bitmap size of glyph %u", i);
             return -1;
         }
@@ -654,6 +870,7 @@ static int32_t load_glyph(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc,
     }
 
     font_dsc->glyph_bitmap = glyph_bmp;
+    font_dsc->glyph_bitmap_len = (uint32_t)cur_bmp_size;
     font_dsc->are_glyphs_dynamic_loaded = false;
 
     for(unsigned int i = 1; i < loca_count; ++i) {
@@ -710,7 +927,7 @@ static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_lo
     }
 
     font_header_bin_t font_header;
-    if(lv_fs_read(fp, &font_header, sizeof(font_header_bin_t), NULL) != LV_FS_RES_OK) {
+    if(!read_exact(fp, &font_header, sizeof(font_header_bin_t))) {
         return false;
     }
 
@@ -727,6 +944,14 @@ static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_lo
     font_dsc->kern_scale = font_header.kerning_scale;
     font_dsc->bitmap_format = font_header.compression_id;
 
+    /*The plain reader walks `box_w * box_h` pixels at `bpp` bits and asserts on any
+     *other depth, so reject a plain font with an unsupported one while loading.*/
+    if(font_dsc->bitmap_format == LV_FONT_FMT_TXT_PLAIN &&
+       font_dsc->bpp != 1 && font_dsc->bpp != 2 && font_dsc->bpp != 4 && font_dsc->bpp != 8) {
+        LV_LOG_WARN("Unsupported bits per pixel %d of a plain binary font", font_dsc->bpp);
+        return false;
+    }
+
     /*cmaps*/
     uint32_t cmaps_start = header_length;
     int32_t cmaps_length = load_cmaps(fp, font_dsc, cmaps_start);
@@ -741,8 +966,55 @@ static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_lo
         return false;
     }
 
+    if(!section_fits_in_file(fp, loca_start, (uint32_t)loca_length)) {
+        LV_LOG_WARN("Loca table is outside the file.");
+        return false;
+    }
+
+    /*`loca` is: 4 byte length + 4 byte label + 4 byte count + `loca_count` entries.*/
+    const uint32_t loca_header_size = 3U * sizeof(uint32_t);
+    if((uint32_t)loca_length < loca_header_size) {
+        LV_LOG_WARN("Invalid loca section length %" LV_PRIu32 ".", (uint32_t)loca_length);
+        return false;
+    }
+    uint32_t loca_payload = (uint32_t)loca_length - loca_header_size;
+
     uint32_t loca_count;
-    if(lv_fs_read(fp, &loca_count, sizeof(uint32_t), NULL) != LV_FS_RES_OK) {
+    if(!read_exact(fp, &loca_count, sizeof(uint32_t))) {
+        return false;
+    }
+
+    uint32_t loca_entry_size;
+    switch(font_header.index_to_loc_format) {
+        case 0:
+            loca_entry_size = sizeof(uint16_t);
+            break;
+        case 1:
+            loca_entry_size = sizeof(uint32_t);
+            break;
+        default:
+            LV_LOG_WARN("Unknown index_to_loc_format: %d.", font_header.index_to_loc_format);
+            return false;
+    }
+
+    /*The glyph offsets have to fit in the loca section. This also bounds the allocations
+     *that are made from `loca_count`.*/
+    if(loca_count > loca_payload / loca_entry_size) {
+        LV_LOG_WARN("Invalid glyph count %" LV_PRIu32 ".", loca_count);
+        return false;
+    }
+
+    /*The glyph offset table is allocated from `loca_count`. Where `size_t` is 32 bits the
+     *multiplication can wrap, so the count is bounded to what the allocator can hold.*/
+#if SIZE_MAX <= UINT32_MAX
+    if(loca_count > (uint32_t)(SIZE_MAX / sizeof(uint32_t))) {
+        LV_LOG_WARN("Glyph count %" LV_PRIu32 " is too large.", loca_count);
+        return false;
+    }
+#endif
+
+    /*A cmap must not reference glyphs that the loca table doesn't describe.*/
+    if(!cmaps_validate_glyph_ids(font_dsc, loca_count)) {
         return false;
     }
 
@@ -757,7 +1029,7 @@ static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_lo
         case 0:
             for(unsigned int i = 0; i < loca_count; ++i) {
                 uint16_t offset;
-                if(lv_fs_read(fp, &offset, sizeof(uint16_t), NULL) != LV_FS_RES_OK) {
+                if(!read_exact(fp, &offset, sizeof(uint16_t))) {
                     lv_free(glyph_offset_table);
                     return false;
                 }
@@ -765,7 +1037,7 @@ static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_lo
             }
             break;
         case 1:
-            if(lv_fs_read(fp, glyph_offset_table, loca_count * sizeof(uint32_t), NULL) != LV_FS_RES_OK) {
+            if(!read_exact(fp, glyph_offset_table, loca_count * sizeof(uint32_t))) {
                 lv_free(glyph_offset_table);
                 return false;
             }
@@ -788,6 +1060,8 @@ static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_lo
     }
 
     if(dynamic_glyph_load) {
+        /*The scratch buffer holds the largest glyph, which bounds every reader.*/
+        font_dsc->glyph_bitmap_len = max_bmp_size;
         uint32_t glyph_nbits = font_header.advance_width_bits + 2 * font_header.xy_bits + 2 * font_header.wh_bits;
 
         lv_binfont_glyph_loader_t * loader = glyph_loader_create(fp,
@@ -819,12 +1093,13 @@ static bool load_font(lv_fs_file_t * fp, lv_font_t * font, bool dynamic_glyph_lo
     }
 
     uint32_t kern_start = glyph_start + glyph_length;
-    int32_t kern_length = load_kern(fp, font_dsc, font_header.glyph_id_format, kern_start);
+    int32_t kern_length = load_kern(fp, font_dsc, font_header.glyph_id_format, kern_start, loca_count);
 
     return kern_length >= 0;
 }
 
-int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t format, uint32_t start)
+int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t format, uint32_t start,
+                  uint32_t loca_count)
 {
     LV_ASSERT(fp != NULL);
     LV_ASSERT(font_dsc != NULL);
@@ -835,8 +1110,8 @@ int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t f
 
     uint8_t kern_format_type;
     int32_t padding;
-    if(lv_fs_read(fp, &kern_format_type, sizeof(uint8_t), NULL) != LV_FS_RES_OK ||
-       lv_fs_read(fp, &padding, 3 * sizeof(uint8_t), NULL) != LV_FS_RES_OK) {
+    if(!read_exact(fp, &kern_format_type, sizeof(uint8_t)) ||
+       !read_exact(fp, &padding, 3 * sizeof(uint8_t))) {
         return -1;
     }
 
@@ -851,7 +1126,7 @@ int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t f
         font_dsc->kern_classes = 0;
 
         uint32_t glyph_entries;
-        if(lv_fs_read(fp, &glyph_entries, sizeof(uint32_t), NULL) != LV_FS_RES_OK) {
+        if(!read_exact(fp, &glyph_entries, sizeof(uint32_t))) {
             return -1;
         }
 
@@ -878,11 +1153,11 @@ int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t f
         kern_pair->glyph_ids = glyph_ids;
         kern_pair->values = values;
 
-        if(lv_fs_read(fp, glyph_ids, ids_size, NULL) != LV_FS_RES_OK) {
+        if(!read_exact(fp, glyph_ids, ids_size)) {
             return -1;
         }
 
-        if(lv_fs_read(fp, values, glyph_entries, NULL) != LV_FS_RES_OK) {
+        if(!read_exact(fp, values, glyph_entries)) {
             return -1;
         }
     }
@@ -901,9 +1176,16 @@ int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t f
         uint8_t kern_table_rows;
         uint8_t kern_table_cols;
 
-        if(lv_fs_read(fp, &kern_class_mapping_length, sizeof(uint16_t), NULL) != LV_FS_RES_OK ||
-           lv_fs_read(fp, &kern_table_rows, sizeof(uint8_t), NULL) != LV_FS_RES_OK ||
-           lv_fs_read(fp, &kern_table_cols, sizeof(uint8_t), NULL) != LV_FS_RES_OK) {
+        if(!read_exact(fp, &kern_class_mapping_length, sizeof(uint16_t)) ||
+           !read_exact(fp, &kern_table_rows, sizeof(uint8_t)) ||
+           !read_exact(fp, &kern_table_cols, sizeof(uint8_t))) {
+            return -1;
+        }
+
+        /*The class mappings are indexed by glyph id*/
+        if(kern_class_mapping_length < loca_count) {
+            LV_LOG_WARN("Kern class mapping length %d is less than the glyph count %d",
+                        (int)kern_class_mapping_length, (int)loca_count);
             return -1;
         }
 
@@ -929,10 +1211,18 @@ int32_t load_kern(lv_fs_file_t * fp, lv_font_fmt_txt_dsc_t * font_dsc, uint8_t f
         kern_classes->right_class_cnt = kern_table_cols;
         kern_classes->class_pair_values = kern_values;
 
-        if(lv_fs_read(fp, kern_left, kern_class_mapping_length, NULL) != LV_FS_RES_OK ||
-           lv_fs_read(fp, kern_right, kern_class_mapping_length, NULL) != LV_FS_RES_OK ||
-           lv_fs_read(fp, kern_values, kern_values_length, NULL) != LV_FS_RES_OK) {
+        if(!read_exact(fp, kern_left, kern_class_mapping_length) ||
+           !read_exact(fp, kern_right, kern_class_mapping_length) ||
+           !read_exact(fp, kern_values, kern_values_length)) {
             return -1;
+        }
+
+        /*Classes are 1-based and are used to index `kern_values` without further checks*/
+        for(uint32_t i = 0; i < kern_class_mapping_length; i++) {
+            if(kern_left[i] > kern_table_rows || kern_right[i] > kern_table_cols) {
+                LV_LOG_WARN("Kern class of glyph %d is out of range", (int)i);
+                return -1;
+            }
         }
     }
     else {

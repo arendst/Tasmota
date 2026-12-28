@@ -102,22 +102,31 @@ int LoraSx126xReceive(char* data) {
 bool LoraSx126xSend(uint8_t* data, uint32_t len, bool invert) {
   int state1 = RADIOLIB_ERR_NONE;
   int state2 = RADIOLIB_ERR_NONE;
-  if (invert) {
+  bool rx_invert = bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ);
+  if (invert != rx_invert) {
     LoRaRadio.standby();
-    state1 = LoRaRadio.invertIQ(true);
+    state1 = LoRaRadio.invertIQ(invert);
     LoraSx126xBusy();
   }
   int state = LoRaRadio.transmit(data, len);
   Lora->send_flag = true;                  // Use this flag as LoRaRadio.transmit enable send interrupt
-  if (invert) {
+  if (invert != rx_invert) {
     LoraSx126xBusy();
-    state2 = LoRaRadio.invertIQ(false);
+    state2 = LoRaRadio.invertIQ(rx_invert);
     LoRaRadio.standby();
   }
   if (state != RADIOLIB_ERR_NONE || state1 != RADIOLIB_ERR_NONE || state2 != RADIOLIB_ERR_NONE) {
     AddLog(LOG_LEVEL_DEBUG, PSTR("S6X: Send error %d %d %d"), state1, state, state2);
   }
   return (RADIOLIB_ERR_NONE == state);
+}
+
+void LoraSx126xSleep(void) {
+  LoraSx126xBusy();
+  int sleep_state = LoRaRadio.sleep();
+  if (sleep_state != RADIOLIB_ERR_NONE) {
+    AddLog(LOG_LEVEL_DEBUG, PSTR("S6X: Sleep error %d"), sleep_state);
+  }
 }
 
 bool LoraSx126xConfig(bool full) {
@@ -136,17 +145,22 @@ bool LoraSx126xConfig(bool full) {
     } else { 
       LoRaRadio.explicitHeader();
     }
-    LoRaRadio.invertIQ(false);
+    LoRaRadio.invertIQ(bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ));
   }
   return true;
 }
 
 bool LoraSx126xInit(void) {
-  LoRaRadio = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI1), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_BUSY));
+  static Module* lora_module = nullptr;      // Allocate once as LoRaWan re-inits the radio after every RX2 downlink
+  if (nullptr == lora_module) {
+    lora_module = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI1), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_BUSY));
+  }
+  LoRaRadio = lora_module;
   if (RADIOLIB_ERR_NONE == LoRaRadio.begin(Lora->settings.frequency)) {
     LoraSx126xConfig(true);
     LoRaRadio.setDio1Action(LoraSx126xOnInterrupt);
     if (RADIOLIB_ERR_NONE == LoRaRadio.startReceive()) {
+      Lora->Sleep = LoraSx126xSleep;
       return true;
     }
   }

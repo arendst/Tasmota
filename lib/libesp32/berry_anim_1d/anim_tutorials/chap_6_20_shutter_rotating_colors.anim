@@ -1,0 +1,21 @@
+# @desc Shutter left to right with rotating colors, using sequence
+
+palette rainbow_w = [0xFC0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0080FF, 0x8000FF, 0xCCCCCC]
+
+# `step` is a plain number: it selects the two colors
+# @param period 300ms..5s
+anim shutter(period = 1.5s, step = 0) {
+  draw pick(rainbow_w, step)                                  # background: color number `step`
+  draw pick(rainbow_w, step + 1) * bar(0, saw(period, len))   # shutter: the next color
+}
+
+# A sequence runs statements over time. `loop` restarts it at the end.
+# `play NAME TIME` starts the animation, waits, then stops it. Each start resets the time `t`
+# of the animation, so the shutter starts again from 0.
+# `set` changes a parameter: here it moves to the next colors.
+seq shutter_seq loop {
+  play shutter shutter.period
+  set shutter.step += 1
+}
+
+run shutter_seq

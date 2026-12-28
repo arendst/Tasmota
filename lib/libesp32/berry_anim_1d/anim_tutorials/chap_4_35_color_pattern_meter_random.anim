@@ -1,0 +1,37 @@
+# @desc VU-meter with random level using custom Berry function
+
+# Berry code can be embedded. It is copied unchanged to the generated code.
+berry """
+# pseudo-random generator, returns a value in range 0..255
+def rand_meter(time_ms)
+  return (time_ms * 40503) & 0xFF
+end
+"""
+
+# Declare the Berry function so that it can be called in expressions
+extern rand_meter
+
+palette vue_meter_palette = [
+  0x00FF00 @ 0        # Green
+  0x00FF00 @ 143
+  0xFFFF00 @ 164      # Yellow
+  0xFFFF00 @ 207
+  0xFF0000 @ 228      # Red
+  0xFF0000 @ 255
+]
+
+anim back {
+  # `scale` maps the value returned by the function, 0 to 255, to a position on the strip.
+  # (the language also has `rand()`: `rand(len)` would do without Berry code)
+  let level = scale(rand_meter(t), 0, 255, 0, len)
+  draw vue_meter_palette[x] * bar(0, level)
+
+  # A mark that shows the highest recent level. `var` declares a value that is kept
+  # from frame to frame: the mark is pushed up by the level, and falls slowly.
+  var peak = 0px
+  every 20ms { peak = peak - 0.3px }
+  if level > peak { peak = level }
+  draw 0xFF0000 * bar(peak - 1px, peak)
+}
+
+run back

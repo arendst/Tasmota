@@ -488,7 +488,7 @@ double Z_attribute::getOptimisticDouble(void) const {
     case Za_type::Za_uint:    return (double) val.uval32;
     case Za_type::Za_int:     return (double) val.ival32;
     case Za_type::Za_float:   return (double) val.fval;
-    case Za_type::Za_str:     return JsonParserToken::json_strtof(val.sval);
+    case Za_type::Za_str:     return JsonParserToken::json_strtod(val.sval);
     default:                  return 0.0;
   }
 }

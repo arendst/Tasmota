@@ -140,6 +140,7 @@ const uint8_t DISPLAY_LOG_ROWS = 32;           // Number of lines in display log
 #define D_CMND_DISP_TEXTNC "TextNC"                   // NC - "No Clear"
 #define D_CMND_DISP_SCROLLTEXT "ScrollText"
 #define D_CMND_DISP_REINIT "reinit"
+#define D_CMND_DISP_CHAR "Char"
 
 // RGB panel sync guard, recovers a shifted image (see uDisplay_RGB_panel.cpp)
 #if defined(USE_UNIVERSAL_DISPLAY) && defined(SOC_LCD_RGB_SUPPORTED)
@@ -184,6 +185,9 @@ const char kDisplayCommands[] PROGMEM = D_PRFX_DISPLAY "|"  // Prefix
 #ifdef USE_UFILESYS
   D_CMND_DISP_BATCH "|"
 #endif
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+  D_CMND_DISP_CHAR "|"
+#endif
   D_CMND_DISP_CLEAR "|" D_CMND_DISP_NUMBER "|" D_CMND_DISP_FLOAT "|" D_CMND_DISP_NUMBERNC "|" D_CMND_DISP_FLOATNC "|"
   D_CMND_DISP_RAW "|" D_CMND_DISP_LEVEL "|" D_CMND_DISP_SEVENSEG_TEXT "|" D_CMND_DISP_SEVENSEG_TEXTNC "|"
   D_CMND_DISP_SCROLLDELAY "|" D_CMND_DISP_CLOCK "|" D_CMND_DISP_TEXTNC "|" D_CMND_DISP_SCROLLTEXT "|" D_CMND_DISP_REINIT
@@ -196,9 +200,12 @@ void (* const DisplayCommand[])(void) PROGMEM = {
 #ifdef USE_UFILESYS
   &CmndDisplayBatch,
 #endif
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+  &CmndDisplayChar,
+#endif
   &CmndDisplayClear, &CmndDisplayNumber, &CmndDisplayFloat, &CmndDisplayNumberNC, &CmndDisplayFloatNC,
   &CmndDisplayRaw, &CmndDisplayLevel, &CmndDisplaySevensegText, &CmndDisplaySevensegTextNC,
-  &CmndDisplayScrollDelay, &CmndDisplayClock, &CmndDisplayTextNC, &CmndDisplayScrollText,&DisplayReInitDriver
+  &CmndDisplayScrollDelay, &CmndDisplayClock, &CmndDisplayTextNC, &CmndDisplayScrollText, &DisplayReInitDriver
 };
 
 #ifdef USE_GRAPH
@@ -265,6 +272,12 @@ uint8_t disp_device = 0;
 uint8_t disp_refresh = 1;
 uint8_t disp_autodraw = 1;
 uint8_t dsp_init;
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+uint8_t dsp_char_slot = 0;       // 1..N (validated by the active display driver)
+uint8_t dsp_char_data[8] = { 0 };
+uint8_t dsp_char_len = 7;        // Number of bitmap rows used by active driver (7 for HD44780, 8 for MAX7219)
+bool dsp_char_read = false;      // false = write custom char, true = read slot
+#endif
 uint8_t dsp_font;
 uint8_t dsp_flag;
 uint8_t dsp_on;
@@ -2280,6 +2293,52 @@ void CmndDisplayText(void) {
   }
 }
 
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+void CmndDisplayChar(void) {
+  char *p = XdrvMailbox.data;
+  while (*p == ' ') p++;
+  if (*p == '\0') { return; }
+
+  bool is_hex = (p[0] == '0' && (p[1] == 'x' || p[1] == 'X'));
+  for (char *t = p; *t && *t != ' ' && *t != ',' && *t != ';'; t++) {
+    if ((*t >= 'a' && *t <= 'f') || (*t >= 'A' && *t <= 'F')) { is_hex = true; }
+  }
+  uint8_t sl = strtol(p, &p, is_hex ? 16 : 10);
+  if (0 == sl) { return; }
+
+  dsp_char_slot = sl;
+  memset(dsp_char_data, 0, sizeof(dsp_char_data));
+
+  while (*p == ' ' || *p == ',' || *p == ';') p++;
+  if (*p != '\0') {
+    dsp_char_read = false;
+    for (uint8_t r = 0; r < 8; r++) {
+      while (*p == ' ' || *p == ',' || *p == ';') p++;
+      if (*p == '\0') { break; }
+      dsp_char_data[r] = (uint8_t)strtol(p, &p, 16);  // Full 8-bit width (5-bit limit validated by HD44780 driver)
+    }
+  } else {
+    dsp_char_read = true;
+  }
+  dsp_char_len = 7;  // Default to 7 bytes (HD44780); 8x8 drivers override to 8
+  dsp_init = DISPLAY_INIT_PARTIAL;
+  XdspCall(FUNC_DISPLAY_INIT);
+
+  // Driver clears dsp_char_slot to 0 if rejected/unsupported, or keeps it > 0 if handled
+  if (0 == dsp_char_slot) {
+    dsp_char_read = false;
+    return;
+  }
+
+  char chr_str[24];
+  Response_P(PSTR("{\"DisplayChar\":{\"Slot\":%d,\"Data\":\"%s\"}}"),
+    dsp_char_slot, ToHex_P(dsp_char_data, dsp_char_len, chr_str, sizeof(chr_str), ','));
+
+  dsp_char_slot = 0;
+  dsp_char_read = false;
+}
+#endif  // USE_DISPLAY_LCD || USE_DISPLAY_MAX7219_MATRIX
+
 /*********************************************************************************************\
  * Currently 7-segement specific - should have been handled by (extended) DisplayText command
 \*********************************************************************************************/
@@ -3170,3 +3229,4 @@ bool Xdrv13(uint32_t function) {
 }
 
 #endif  // USE_DISPLAY
+

@@ -18,8 +18,26 @@
 */
 //
 #ifdef ESP8266
+#define LWIP_INTERNAL                     // needed by ClientContext.h, as in the core's WiFiClient.cpp
 #include "Arduino.h"
 #include "WiFiHelper.h"
+#include "lwip/opt.h"
+#include "lwip/ip.h"
+#include "lwip/tcp.h"
+#include "lwip/inet.h"
+#include "lwip/netif.h"
+#include <include/ClientContext.h>
+
+// WiFiClient::_client is protected, and the core has no abort() that skips flush().
+// A pointer to member taken in a derived class reaches it on any WiFiClient.
+struct WiFiClientAccess : WiFiClient {
+  static ClientContext *context(WiFiClient &client) { return client.*(&WiFiClientAccess::_client); }
+};
+
+void WiFiHelper::abortConnection(WiFiClient &client) {
+  ClientContext *ctx = WiFiClientAccess::context(client);
+  if (ctx) { ctx->abort(); }        // tcp_abort(): sends RST, frees the pcb and its send queue
+}
 
 wl_status_t WiFiHelper::begin(const char* ssid, const char *passphrase, int32_t channel, const uint8_t* bssid, bool connect) {
   return WiFi.begin(ssid, passphrase, channel, bssid, connect);

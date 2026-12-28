@@ -77,11 +77,13 @@ make SANITIZE=0 test       # ... and run
 
 ## Suite selection (`-ts=`)
 
-The main suites are `baseline`, `hardening`, and `mqtt5`. Run profile-specific
+The main suites are `baseline`, `hardening`, and `mqtt5`. The small
+version-neutral `connect_write` suite runs in every binary. Run profile-specific
 filters against the matching binary:
 
 ```sh
 ./build/pubsub_tests_v311 -ts=baseline
+./build/pubsub_tests_v311 -ts=connect_write
 ./build/pubsub_tests_v5 -ts=mqtt5
 ./build/pubsub_tests_v5 -ts=hardening
 ./build/pubsub_tests_v5 -ts=mqtt5 -tc="*publish*"

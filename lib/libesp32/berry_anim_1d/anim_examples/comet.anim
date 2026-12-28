@@ -1,0 +1,12 @@
+# @desc Comet: a moving dot with a smooth fading trail
+# @category Comets and chases
+
+# @param period 500ms..10s
+anim comet(color = 0xFFFFFF, period = 3s) {
+  field trail
+  every 20ms { trail = trail * 85% }
+  trail = max(trail, blob(saw(period, len), 1px, 1px))
+  draw color * trail
+}
+
+run comet

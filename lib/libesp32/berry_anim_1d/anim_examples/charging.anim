@@ -1,0 +1,13 @@
+# @desc Charging: a battery level, with a pulse that runs up to it
+# @category Home and status
+
+# @param level 0%..100%
+# @param period 500ms..5s
+anim charging(color = 0x20E040, level = 65%, period = 1500ms) {
+  let top = len * level
+  draw color * 8%                                                    # the empty part
+  draw color * bar(0, top, 1px) * 55%                                # the charge
+  draw color * blob(saw(period, 0, top), 2px, 3px) * bar(0, top) add
+}
+
+run charging

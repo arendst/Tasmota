@@ -687,7 +687,7 @@ bool PN532_Command(void) {
     return serviced;
   }
 
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   ArgV(argument, 1);
   strncpy(command,UpperCase(argument,argument),sizeof(command));
 

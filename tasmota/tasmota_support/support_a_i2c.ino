@@ -11,6 +11,11 @@
  * Basic I2C routines supporting two busses
 \*********************************************************************************************/
 
+#ifdef ESP32
+#include "driver/i2c_master.h"
+#include "esp32-hal-i2c.h"
+#endif  // ESP32
+
 const uint8_t I2C_RETRY_COUNTER = 3;
 
 struct I2Ct {
@@ -38,9 +43,20 @@ bool I2cBegin(int sda, int scl, uint32_t bus, uint32_t frequency) {
 
 #ifdef ESP32
   static bool reinit = false;
-  if (reinit) { myWire.end(); }
+  if (reinit) { 
+    myWire.end();
+  }
   result = myWire.begin(sda, scl, frequency);
   reinit = result;
+  if (result) {  // See https://github.com/arendst/Tasmota/issues/25384
+    i2c_master_bus_handle_t handle = (i2c_master_bus_handle_t)i2cBusHandle(myWire.getBusNum());
+    if (handle) {
+      esp_err_t err = i2c_master_bus_reset(handle);
+      if (err != ESP_OK) {
+        AddLog(LOG_LEVEL_DEBUG, PSTR("I2C: Bus%d hardware reset failed (0x%X)"), bus + 1, (unsigned int)err);
+      }
+    }
+  }
 #endif  // ESP32
 
 //  AddLog(LOG_LEVEL_DEBUG, PSTR("I2C: Bus%d %d"), bus +1, result);

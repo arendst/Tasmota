@@ -3312,9 +3312,7 @@ void CmndVirtualCT(void)
   Light.update = true;
 
   Response_P(PSTR("{\"%s\":{"), XdrvMailbox.command);
-  uint32_t pivot_len = CT_PIVOTS;
   vct_pivot_t * pivot = &Light.vct_color[0];
-  if (Light.vct_ct[1] >= Light.vct_ct[2]) { pivot_len = 2; }    // only 2 points are valid
 
   bool end = false;
   for (uint32_t i = 0; (i < CT_PIVOTS) && !end; i++) {

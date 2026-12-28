@@ -159,7 +159,7 @@ bool PCA9632_Command(void) {
     serviced = false;
     return serviced;
   }
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   for (uint32_t ca = 0; ca < XdrvMailbox.data_len; ca++) {
     if ((' ' == XdrvMailbox.data[ca]) || ('=' == XdrvMailbox.data[ca])) { XdrvMailbox.data[ca] = ','; }
     if (',' == XdrvMailbox.data[ca]) { paramcount++; }

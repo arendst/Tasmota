@@ -1,0 +1,12 @@
+# @desc Candy cane: red and white stripes that turn slowly
+# @category Party and seasons
+
+# @param size 4px..30px
+# @param period 500ms..20s
+anim candy_cane(size = 8px, period = 3s) {
+  draw 0xFFFFFF
+  # a sine wave with its middle stretched to the full range: stripes with soft edges, which glide
+  draw 0xFF0000 * ((sin(tile(size) - saw(period)) - 33%) * 300%)
+}
+
+run candy_cane

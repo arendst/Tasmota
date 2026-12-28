@@ -1,0 +1,10 @@
+# @desc Android: a section that grows and shrinks while it runs around the strip (after WLED)
+# @category Comets and chases
+
+# @param period 500ms..10s
+anim android(color = 0x30E060, period = 2s) {
+  # the ramp x, shifted by a clock, turns around the strip; what is below a level is lit
+  draw color * ((x - saw(period)) < sin(saw(period * 3), 15%, 85%))
+}
+
+run android

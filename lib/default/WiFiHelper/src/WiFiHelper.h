@@ -90,6 +90,13 @@ public:
   // In such case we detect any "%st<n>" or "%en<n>" zone identifier
   // and replace with the current zone id
   static void IPv6ZoneAutoFix(IPAddress &addr, const char* aHostname);
+
+#ifdef ESP8266
+  // Reset (RST) the client's TCP connection now and drop any data still queued,
+  // so nothing more can reach the peer. Call it right before stop().
+  // Works for TLS clients too, as they run over the same WiFiClient connection.
+  static void abortConnection(WiFiClient &client);
+#endif
 };
 
 

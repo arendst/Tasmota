@@ -37,6 +37,7 @@
 
 #ifdef CONFIG_ULP_COPROC_TYPE_LP_CORE
   #include "ulp_lp_core.h"
+  #include "lp_core_uart.h"
   ulp_lp_core_cfg_t be_ulp_lp_core_cfg;
 #endif //CONFIG_ULP_COPROC_TYPE_LP_CORE
 
@@ -92,6 +93,45 @@ extern "C" {
     } else {
       return -1;
     }
+  }
+
+  // `ULP.uart_init(rx:int, tx:int, speed:int [, config:int]) -> error:int`
+  // LP core only, config is a `serial.SERIAL_xxx` constant (default 8N1), pin -1 = not used
+  // returns 0 if ok, -2 if rx pin is invalid, -3 if tx pin is invalid, else an ESP_ERR code
+  int32_t be_ULP_uart_init(int32_t rx, int32_t tx, int32_t speed, int32_t config) {
+#ifdef CONFIG_ULP_COPROC_TYPE_LP_CORE
+#if SOC_LP_GPIO_MATRIX_SUPPORTED
+    if ((rx >= 0) && !rtc_gpio_is_valid_gpio((gpio_num_t)rx)) { return -2; }
+    if ((tx >= 0) && !rtc_gpio_is_valid_gpio((gpio_num_t)tx)) { return -3; }
+#else // fixed pins, i.e. ESP32-C6 rx GPIO4 and tx GPIO5
+    if ((rx >= 0) && (rx != LP_UART_DEFAULT_RX_GPIO_NUM)) { return -2; }
+    if ((tx >= 0) && (tx != LP_UART_DEFAULT_TX_GPIO_NUM)) { return -3; }
+#endif
+    if (0 == config) { config = SERIAL_8N1; }
+    uint32_t parity = config & 0x3;             // 0 = none, 2 = even, 3 = odd
+    uint32_t stop_bits = (config >> 4) & 0x3;   // 1 = 1, 2 = 1.5, 3 = 2 stop bits
+    if ((speed <= 0) || (1 == parity) || (0 == stop_bits)) { return ESP_ERR_INVALID_ARG; }
+    lp_core_uart_cfg_t cfg = {
+      .uart_pin_cfg = {
+        .tx_io_num = (gpio_num_t)tx,
+        .rx_io_num = (gpio_num_t)rx,
+        .rts_io_num = GPIO_NUM_NC,              // no flow control, leave the RTS/CTS pins free
+        .cts_io_num = GPIO_NUM_NC,
+      },
+      .uart_proto_cfg = {
+        .baud_rate = speed,
+        .data_bits = (uart_word_length_t)((config >> 2) & 0x3),
+        .parity = (uart_parity_t)parity,
+        .stop_bits = (uart_stop_bits_t)stop_bits,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+        .rx_flow_ctrl_thresh = 0,
+      },
+      .lp_uart_source_clk = LP_UART_SCLK_DEFAULT,
+    };
+    return lp_core_uart_init(&cfg);
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif //CONFIG_ULP_COPROC_TYPE_LP_CORE
   }
 
   // `ULP.adc_config(channel:int, attenuation:int, width:int) -> error:int`

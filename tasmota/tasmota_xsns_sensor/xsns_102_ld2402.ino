@@ -649,7 +649,7 @@ void CmndLd2402Follow(void) {
 #endif // LD2402_INCLUDE_HELP
     return;
   }
-  char Argument[XdrvMailbox.data_len];
+  char Argument[XdrvMailbox.data_len +1];
   ArgV(Argument,1);
   LD2402.timer = atoi(Argument);
   LD2402.follow = LD2402.timer;
@@ -672,7 +672,7 @@ void CmndLd2402Status(void) {
   }
   uint32_t status_type = 0;
   if (ArgC() == 1) {
-    char Argument[XdrvMailbox.data_len];
+    char Argument[XdrvMailbox.data_len +1];
     ArgV(Argument,1);
     status_type = atoi(Argument);
   }
@@ -752,7 +752,7 @@ void CmndLd2402Mode(void) {
 #endif // LD2402_INCLUDE_HELP
     return;
   }
-  char Argument[XdrvMailbox.data_len];
+  char Argument[XdrvMailbox.data_len +1];
   ArgV(Argument,1);
   memset(LD2402.cmnd_param, 0x00, 6);
   LD2402.cmnd_param[2] = atoi(Argument) ? 0x04 : 0x64;
@@ -774,7 +774,7 @@ void CmndLd2402AutoUpdate(void) {
     return;
   }
 
-  char strbuf[24];
+  char strbuf[XdrvMailbox.data_len +1];
   for (uint32_t i = 3; i; i--) {
     ArgV(strbuf, i);
     float param = CharToFloat(strbuf);
@@ -847,7 +847,7 @@ void Ld2402WriteThresholds(uint8_t *thresholds, uint32_t cmnd_param) {
     return;
   }
   if (!Ld2402AllocThresholds()) { return; }
-  char strbuf[24];
+  char strbuf[XdrvMailbox.data_len +1];
   float param;
   uint32_t i = 0, val;
   for (uint32_t j = 0; j < LD2402_NUM_GATES; j++) {

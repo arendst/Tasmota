@@ -43,6 +43,11 @@
 
 #define PAJ7620_BANK_SEL		        0xEF 	          // 8 bit, write -> 0 or 1
 
+// After power-up the PAJ7620 I2C interface is asleep and does not ACK until it has been woken up
+// by a first access (PixArt datasheet v0.8, p.32). Allow a few retries for that wake-up.
+#define PAJ7620_WAKEUP_RETRIES      5
+#define PAJ7620_WAKEUP_DELAY_MS     5
+
 // the registers are organized in 2 banks
 // bank: 0
 #define PAJ7620_GET_GESTURE         0x43            // 8 bit, read
@@ -114,6 +119,7 @@ char PAJ7620_name[] = "PAJ7620";
 uint32_t PAJ7620_timeout_counter = 10;    // the time interval is 100 ms -> i.e. 10 is 1 second (= start up interval)
 uint32_t PAJ7620_next_job = 0;            // 0 = detect, 1 = init, 2 = wait for gesture, 255 = sensor not found and do nothing
 uint32_t PAJ7620_mode = 1;								// 0 = mute, 1 = gestures only, 2 = gestures, 3 = corner, 4 = PIN, 5 = xy
+uint8_t PAJ7620_bus;
 
 struct {
   uint8_t current;
@@ -144,9 +150,20 @@ struct{
  * helper function
 \*********************************************************************************************/
 
-void PAJ7620SelectBank(uint8_t bank)
-{
-  I2cWrite(PAJ7620_ADDR, PAJ7620_BANK_SEL, bank &1, 1);
+uint8_t PAJ7620I2cRead8(uint8_t reg) {
+  return I2cRead8(PAJ7620_ADDR, reg, PAJ7620_bus);
+}
+
+int16_t PAJ7620I2cRead16LE(uint8_t reg) {
+  return I2cRead16LE(PAJ7620_ADDR, reg, PAJ7620_bus);
+}
+
+bool PAJ7620I2cWrite(uint8_t reg, uint32_t val, uint8_t size) {
+  return I2cWrite(PAJ7620_ADDR, reg, val, size, PAJ7620_bus);
+}
+
+void PAJ7620SelectBank(uint8_t bank) {
+  PAJ7620I2cWrite(PAJ7620_BANK_SEL, bank &1, 1);
 }
 
 /********************************************************************************************/
@@ -223,14 +240,14 @@ void PAJ7620ReadGesture(void)
 {
   switch (PAJ7620_mode) {
     case 1:
-      PAJ7620_gesture.current = I2cRead8(PAJ7620_ADDR,PAJ7620_GET_GESTURE);
+      PAJ7620_gesture.current = PAJ7620I2cRead8(PAJ7620_GET_GESTURE);
       if ((PAJ7620_gesture.current > 0) || PAJ7620_gesture.unfinished) {
         DEBUG_SENSOR_LOG(PSTR("PAJ: gesture: %u"), PAJ7620_gesture.current);
         PAJ7620DecodeGesture();
       }
       break;
     case 2:
-      PAJ7620_state.proximity = I2cRead8(PAJ7620_ADDR, PAJ7620_PROXIMITY_AVG_Y);
+      PAJ7620_state.proximity = PAJ7620I2cRead8(PAJ7620_PROXIMITY_AVG_Y);
       if ((PAJ7620_state.proximity > 0) || (PAJ7620_state.last_proximity > 0)) {
         if (PAJ7620_state.proximity != PAJ7620_state.last_proximity) {
           PAJ7620_state.last_proximity = PAJ7620_state.proximity;
@@ -242,8 +259,8 @@ void PAJ7620ReadGesture(void)
     case 3:
     case 4:
     case 5:
-      PAJ7620_state.x = I2cRead8(PAJ7620_ADDR, PAJ7620_OBJECT_CENTER_X);
-      PAJ7620_state.y = I2cRead8(PAJ7620_ADDR, PAJ7620_OBJECT_CENTER_Y);
+      PAJ7620_state.x = PAJ7620I2cRead8(PAJ7620_OBJECT_CENTER_X);
+      PAJ7620_state.y = PAJ7620I2cRead8(PAJ7620_OBJECT_CENTER_Y);
       if ((PAJ7620_state.y > 0) && (PAJ7620_state.x > 0)) {
         if ((PAJ7620_state.y != PAJ7620_state.last_y) || (PAJ7620_state.x != PAJ7620_state.last_x)) {
           PAJ7620_state.last_y = PAJ7620_state.y;
@@ -307,21 +324,26 @@ void PAJ7620ReadGesture(void)
 
 /********************************************************************************************/
 
-void PAJ7620Detect(void)
-{
-  if (!I2cSetDevice(PAJ7620_ADDR)) { return; }
-
-  PAJ7620SelectBank(0);
-  PAJ7620SelectBank(0); // do it twice
-  uint16_t PAJ7620_id = I2cRead16LE(PAJ7620_ADDR,0); // read ID from reg 1 and 0
-	uint8_t PAJ7620_ver = I2cRead8(PAJ7620_ADDR,2);
-  if (0x7620 == PAJ7620_id) { // this device ID makes sense ;)
-    I2cSetActiveFound(PAJ7620_ADDR, PAJ7620_name);
-    AddLog(LOG_LEVEL_DEBUG, PSTR("PAJ: ID: 0x%x and VER: %u"), PAJ7620_id, PAJ7620_ver);
-    PAJ7620_next_job = 1; // now init
-  }
-  else {
-    DEBUG_SENSOR_LOG(PSTR("PAJ: sensor not found, false ID 0x%x"), PAJ7620_id);
+void PAJ7620Detect(void) {
+  // The very first access after a cold boot only wakes the sensor up and is NACKed (datasheet v0.8, p.32).
+  // Therefore the probe and the ID check are retried instead of giving up on the first NACK.
+  for (PAJ7620_bus = 0; PAJ7620_bus < MAX_I2C; PAJ7620_bus++) {
+    for (uint32_t retry = 0; retry < PAJ7620_WAKEUP_RETRIES; retry++) {
+      if (retry) { 
+        delay(PAJ7620_WAKEUP_DELAY_MS);
+      }
+      if (!I2cSetDevice(PAJ7620_ADDR, PAJ7620_bus)) { continue; }
+      PAJ7620SelectBank(0);
+      PAJ7620SelectBank(0); // do it twice
+      uint16_t PAJ7620_id = PAJ7620I2cRead16LE(0); // read ID from reg 1 and 0
+      if (0x7620 == PAJ7620_id) { // this device ID makes sense ;)
+        uint8_t PAJ7620_ver = PAJ7620I2cRead8(2);
+        I2cSetActiveFound(PAJ7620_ADDR, PAJ7620_name, PAJ7620_bus);
+        AddLog(LOG_LEVEL_DEBUG, PSTR("PAJ: ID: 0x%x and VER: %u"), PAJ7620_id, PAJ7620_ver);
+        PAJ7620_next_job = 1; // now init
+        return;
+      }
+    }
   }
 }
 
@@ -339,8 +361,8 @@ void PAJ7620Init(void)
 	{
     buf.raw = pgm_read_dword(PAJ7620initRegisterArray + i);
     DEBUG_SENSOR_LOG("PAJ: %x %x %x %x",buf.reg_val[0],buf.reg_val[1],buf.reg_val[2],buf.reg_val[3]);
-    I2cWrite(PAJ7620_ADDR, buf.reg_val[0], buf.reg_val[1], 1);
-    I2cWrite(PAJ7620_ADDR, buf.reg_val[2], buf.reg_val[3], 1);
+    PAJ7620I2cWrite(buf.reg_val[0], buf.reg_val[1], 1);
+    PAJ7620I2cWrite(buf.reg_val[2], buf.reg_val[3], 1);
 	}
   DEBUG_SENSOR_LOG(PSTR("PAJ: init sensor done %u"),millis());
   PAJ7620_next_job = 2; // now loop and wait for gestures

@@ -1,0 +1,14 @@
+# @desc Fireflies: a few small lights wander in the dark and glow in turn
+# @category Water, sky and nature
+
+anim fireflies(color = 0xC8FF30) {
+  draw 0x000A04                                       # the night, slightly green
+  # each one: a dot at a wandering place, with a glow that swells and dies, and long dark moments
+  draw color * blob(drift(9s, 0, len), 1px, 1px) * ease(sin(saw(2300ms))) * max(drift(6s, -60%, 100%), 0%)
+  draw color * blob(drift(7s, 0, len), 1px, 1px) * ease(sin(saw(3100ms))) * max(drift(5s, -60%, 100%), 0%)
+  draw color * blob(drift(11s, 0, len), 1px, 1px) * ease(sin(saw(2700ms))) * max(drift(7s, -60%, 100%), 0%)
+  draw color * blob(drift(8s, 0, len), 1px, 1px) * ease(sin(saw(3700ms))) * max(drift(4s, -60%, 100%), 0%)
+  draw color * blob(drift(13s, 0, len), 1px, 1px) * ease(sin(saw(1900ms))) * max(drift(8s, -60%, 100%), 0%)
+}
+
+run fireflies

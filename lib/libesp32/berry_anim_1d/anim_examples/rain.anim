@@ -1,0 +1,22 @@
+# @desc Rain: drops run along the strip, the near ones fast and bright, the far ones slow and dim
+# @category Water, sky and nature
+
+# @param density 2%..40%
+anim rain(color = 0x3060FF, density = 12%) {
+  field near, far, wet
+  every 40ms {
+    near = shift(near, 1)                              # every drop runs one LED further
+    if rand(100%) < density { near[0] = 100% }         # a new drop at the start
+    wet = max(wet * 65%, near)                         # each drop leaves a short trace
+  }
+  every 100ms {
+    far = shift(far, 1)
+    if rand(100%) < density { far[0] = 100% }
+  }
+  draw 0x000008
+  draw color * far * 35%
+  draw color * wet
+  draw 0xC0D8FF * near
+}
+
+run rain

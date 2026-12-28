@@ -283,22 +283,16 @@ void HassDiscoverMessage(void) {
                    SettingsText(SET_MQTTPREFIX2),
                    SettingsText(SET_MQTTPREFIX3));
 
-  uint8_t light_idx = MAX_RELAYS_SET + 1;                      // Will store the starting position of the lights
-  uint8_t light_subtype = 0;
+  uint32_t light_subtype = 0;                                  // Any light available
   bool light_controller_isCTRGBLinked = false;
+  uint32_t light_first = MAX_RELAYS_SET + 1;                   // Will store the start position of the lights
+  uint32_t light_last = light_first;                           // Will store the last position of the lights
 #ifdef USE_LIGHT
   light_subtype = Light.subtype;
   if (light_subtype > LST_NONE) {
     light_controller_isCTRGBLinked = light_controller.isCTRGBLinked();
-    if (!light_controller_isCTRGBLinked) {                     // One or two lights present
-      light_idx = TasmotaGlobal.devices_present - 2;
-    } else {
-      light_idx = TasmotaGlobal.devices_present - 1;
-    }
-  }
-
-  if ((Light.device > 0) && Settings->flag3.pwm_multi_channels) {  // How many relays are light devices?
-    light_idx = TasmotaGlobal.devices_present - light_subtype;
+    light_first = Light.device -1;                             // Device index of first light (offset 0)
+    light_last = light_first + Light.devices -1;               // Device index of last light (offset 0)
   }
 #endif  // USE_LIGHT
 
@@ -323,7 +317,8 @@ void HassDiscoverMessage(void) {
       if (Shutter[i] != 0) {                                   // Check if there are shutters present
         Relay[i] = 3;                                          // Relay is a shutter
       } else {
-        if (i >= light_idx || (iFanMod && (0 == i))) {          // First relay on Ifan controls the light
+        if ((iFanMod && (0 == i)) ||                           // First relay on Ifan controls the light
+            ((i >= light_first) && (i <= light_last))) {       // Light device(s)
           Relay[i] = 2;                                        // Relay is a light
         } else {
           if (!iFanMod) {                                      // Relays 2-4 for ifan are controlled by FANSPEED and don't need to be present if TasmotaGlobal.module_type = SONOFF_IFAN02 or SONOFF_IFAN03

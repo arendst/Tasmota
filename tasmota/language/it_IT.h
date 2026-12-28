@@ -28,7 +28,7 @@
  * Use online command StateText to translate ON, OFF, HOLD and TOGGLE.
  * Use online command Prefix to translate cmnd, stat and tele.
  *
- * Updated until v9.4.0.1 - Last update 06.11.2026
+ * Updated until v9.4.0.1 - Last update 18.12.2026
 \*********************************************************************/
 
 #define LANGUAGE_MODULE_NAME         // Enable to display 'Module Generic' (ie Spanish), Disable to display 'Generic Module' (ie English)
@@ -1060,6 +1060,8 @@
 #define D_SENSOR_C8_CO2_5K_TX           "C8-CO2-5K - TX"
 #define D_SENSOR_MKSKYBLU_TX            "MkSkyBlu - TX"
 #define D_SENSOR_MKSKYBLU_RX            "MkSkyBlu - RX"
+#define D_SENSOR_SPS30_TX               "SPS30 - Tx"
+#define D_SENSOR_SPS30_RX               "SPS30 - Rx"
 
 // Units
 #define D_UNIT_AMPERE                     "A"

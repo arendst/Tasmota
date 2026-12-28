@@ -1,0 +1,10 @@
+# @desc Duo: two colors of your choice, flowing into each other
+# @category Colors and gradients
+
+# @param period 2s..1m
+anim duo(color1 = 0xFF2080, color2 = 0x2060FF, period = 8s) {
+  draw color1
+  draw color2 * noise(x * 3, period, period * 4)
+}
+
+run duo

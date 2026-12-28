@@ -1,0 +1,27 @@
+# @desc Ripples: drops fall on still water, each one sending a ring to both sides
+# @category Water, sky and nature
+
+palette water = [0x00FFC0, 0x0080FF, 0x6060FF, 0x00FFC0]
+
+# @param count 1..6
+anim ripples(count = 3) {
+  var mid[count] = 0px, rad[count] = 0px, hue[count] = 0%, life[count] = 0%
+  every 20ms {
+    for i in count {
+      rad[i] += 0.25px                                   # the ring grows
+      life[i] = life[i] * 97%                            # and fades
+      if life[i] < 3% && rand(100%) < 4% {               # a new drop falls somewhere
+        mid[i] = rand(len)
+        rad[i] = 0
+        hue[i] = rand(100%)
+        life[i] = 100%
+      }
+    }
+  }
+  draw 0x000410
+  for i in count {
+    draw water[hue[i]] * (blob(mid[i] - rad[i], 1px, 1px) + blob(mid[i] + rad[i], 1px, 1px)) * life[i] add
+  }
+}
+
+run ripples

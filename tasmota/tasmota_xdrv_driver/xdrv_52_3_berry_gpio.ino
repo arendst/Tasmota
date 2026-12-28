@@ -54,7 +54,7 @@ extern "C" {
       if (pin >= 0) {
         if (mode > 0) {
           // standard ESP mode
-          analogDetach(pin);
+          analogDetach(static_cast<uint32_t>(pin));
           pinMode(pin, mode);
         } else {
           // synthetic mode

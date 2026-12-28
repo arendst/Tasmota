@@ -121,6 +121,7 @@ Index | Define              | Driver   | Device    | Address(es)              | 
   80  | USE_TC74            | xsns_108 | TC74      | 0x48 - 0x4F              |      | Temperature sensor
   81  | USE_PCA9557         | xdrv_69  | PCA95xx   | 0x18 - 0x1F              |      | 8-bit I/O expander as virtual button/switch/relay
   81  | USE_TCA9554         | xdrv_69  | TCA95xx   | 0x20 - 0x27              |      | 8-bit I/O expander as virtual button/switch/relay
+  81  | USE_PCA9538         | xdrv_69  | PCA9538   | 0x70 - 0x73              |      | 8-bit I/O expander as virtual button/switch/relay
   82  | USE_SGP4X           | xsns_109 | SGP4X     | 0x59                     |      | Gas (TVOC/NOx index)
   83  | USE_MAX17043        | xsns_110 | MAX17043  | 0x36                     |      | Fuel-gauge for 3.7 Volt Lipo battery
   84  | USE_ENS16x          | xsns_111 | ENS16x    | 0x52 - 0x53              |      | Gas (TVOC, eCO2) and air quality sensor
@@ -140,5 +141,6 @@ Index | Define              | Driver   | Device    | Address(es)              | 
   97  | USE_SEN6X           | xsns_119 | SEN6X     | 0x6B                     | Yes  | Gas (CO2/VOC/NOx index) and air quality (PPM <1,<2.5,<4,<10)
   98  | USE_FM24CXX         | xdrv_93  | FM24CXX   | 0x50 - 0x57              | Yes  | FM24CXX - External FRAM with console / berry R/W operations
   99  | USE_STCC4           | xsns_120 | STCC4     | 0x64, 0x65               | Yes  | CO2 and optional temperature and humidity sensor
+ 100  | USE_MCP41U83        | xdrv_96  | MCP41U83  | 0x2C - 0x2F              | Yes  | 10-bit digital potentiometer
 
   NOTE: Bus2 is supported on ESP8266, ESP32, ESP32-C6, ESP32-H2, ESP32-P4, ESP32-S2 and ESP32-S3

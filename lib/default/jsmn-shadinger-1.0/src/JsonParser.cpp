@@ -40,10 +40,69 @@ static int32_t asc2byte(char chr) {
  * To remove code, exponents are not parsed
  * (commented out below, just in case we need them after all)
  * 
- * Moved to double to be able to parse 32 bits int as well without loss in accuracy
+ * json_strtof() collects the digits in a 32 bits integer to keep the accuracy without using double
 \*********************************************************************************************/
 // Inspired from https://searchcode.com/codesearch/view/22115068/
-double JsonParserToken::json_strtof(const char* s) {
+float JsonParserToken::json_strtof(const char* s) {
+  const char*  p     = s;
+  uint32_t     value = 0;
+  int32_t      sign  = +1;
+  int32_t      exponent = 0;
+  uint32_t     base = 10;   // support hex mode if start with Ox or OX
+  // unsigned int expo;
+
+  while (isspace(*p)){    // skip any leading white-spaces
+    p++;
+  }
+
+  switch (*p) {
+    case '-': sign = -1;    // no break on purpose
+    case '+': p++;
+    default : break;
+  }
+
+  if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {    // detect hex mode
+    base = 16;
+    p += 2;
+  }
+
+  int32_t v;    // temp nibble value
+  while ((v = asc2byte(*p)) >= 0) {
+    if (value <= (UINT32_MAX - v) / base) {
+      value = value * base + v;
+    } else {
+      exponent++;
+    }
+    p++;
+  }
+
+  if (*p == '.' ) {
+    p++;
+    while ((v = asc2byte(*p)) >= 0) {
+      if (value <= (UINT32_MAX - v) / base) {
+        value = value * base + v;
+        exponent--;
+      }
+      p++;
+    }
+  }
+
+  float result = value;
+  bool negative = (exponent < 0);
+  if (negative) { exponent = -exponent; }
+  while (exponent) {
+    float scale = 1.0f;              // Scale in steps as the full scale may not fit in a float
+    for (uint32_t i = 0; exponent && (i < 16); i++) {
+      scale *= base;
+      exponent--;
+    }
+    if (negative) { result /= scale; } else { result *= scale; }
+  }
+  return result * sign;
+}
+
+// Slower version with the accuracy of double. Used by Zigbee for integers with more than 24 bits
+double JsonParserToken::json_strtod(const char* s) {
   const char*  p     = s;
   double        value = 0.;
   int32_t      sign  = +1;
@@ -121,54 +180,15 @@ double JsonParserToken::json_strtof(const char* s) {
  * Read-only JSON token object, fits in 32 bits
 \*********************************************************************************************/
 
+// skip the current token and all its children
+// iterative to avoid stack exhaustion on deeply nested input
+// `size` is the number of direct children (object: keys, key: 1 value, array: elements)
 void JsonParserToken::skipToken(void) {
-  // printf("skipToken type = %d   %s\n", t->type, json_string + t->start);
-  switch (t->type) {
-    case JSMN_OBJECT:
-      skipObject();
-      break;
-    case JSMN_ARRAY:
-      skipArray();
-      break;
-    case JSMN_STRING:
-    case JSMN_PRIMITIVE:
-    case JSMN_KEY:
-    case JSMN_NULL:
-    case JSMN_BOOL_FALSE:
-    case JSMN_BOOL_TRUE:
-    case JSMN_FLOAT:
-    case JSMN_INT:
-    case JSMN_UINT:
-      t++;        // skip 1 token
-      break;
-    case JSMN_INVALID:
-    default:
-      break;      // end of stream, stop advancing
-  }
-}
-
-void JsonParserToken::skipArray(void) {
-  if (t->type == JSMN_ARRAY) {
-    size_t obj_size = t->size;
-    t++;    // array root
-    if (t->type == JSMN_INVALID) { return; }
-    for (uint32_t i=0; i<obj_size; i++) {
-      skipToken();
-    }
-  }
-}
-
-// skip to right after the current Object
-void JsonParserToken::skipObject(void) {
-  if (t->type == JSMN_OBJECT) {
-    size_t obj_size = t->size;
-    t++;    // object root
-    if (t->type == JSMN_INVALID) { return; }
-    for (uint32_t i=0; i<obj_size; i++) {
-      t++;    // skip Key
-      if (t->type == JSMN_INVALID) { return; }
-      skipToken();
-    }
+  uint32_t pending = 1;
+  while (pending && t->type != JSMN_INVALID) {   // never step past the end marker
+    pending += t->size;     // children still to skip
+    pending--;              // current token
+    t++;
   }
 }
 
@@ -193,6 +213,7 @@ JsonParserArray::const_iterator::const_iterator(const JsonParserArray t): tok(t)
     // ASSERT type == JSMN_ARRAY by constructor
     remaining = tok.t->size;
     tok.nextOne();    // skip array root token
+    if (0 == remaining) { tok.t = nullptr; }    // empty container, nothing to iterate
   }
 }
 
@@ -249,6 +270,7 @@ JsonParserObject::const_iterator::const_iterator(const JsonParserObject t): tok(
     // ASSERT type == JSMN_OBJECT by constructor
     remaining = tok.t->size;
     tok.nextOne();
+    if (0 == remaining) { tok.t = nullptr; }    // empty container, nothing to iterate
   }
 }
 
@@ -257,7 +279,7 @@ JsonParserObject::const_iterator JsonParserObject::const_iterator::operator++() 
   else {
     remaining--;
     tok.nextOne();          // munch key
-    if (tok.t->type == JSMN_INVALID) { tok.t = nullptr; }   // unexpected end of stream
+    if (tok.t->type == JSMN_INVALID) { tok.t = nullptr; return *this; }   // unexpected end of stream
     tok.skipToken();  // munch value
     if (tok.t->type == JSMN_INVALID) { tok.t = nullptr; }   // unexpected end of stream
   }
@@ -281,6 +303,8 @@ JsonParserKey::JsonParserKey(const JsonParserToken token) : JsonParserToken(toke
 }
 
 JsonParserToken JsonParserKey::getValue(void) const {
+  // a Key that failed validation points to `token_bad`, there is no value after it
+  if (t == &token_bad) { return JsonParserToken(&token_bad); }
   return JsonParserToken(t+1);
 }
 

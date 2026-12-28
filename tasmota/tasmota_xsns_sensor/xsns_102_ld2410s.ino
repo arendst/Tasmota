@@ -595,7 +595,7 @@ void CmndLd2410Common(void) {
 }
 
 void CmndLd2410OutMode(void) {
-  char Argument[XdrvMailbox.data_len];
+  char Argument[XdrvMailbox.data_len +1];
   ArgV(Argument,1);
   LD2410S.out_mode = atoi(Argument);
   Response_P(PSTR("{\"LD2410S_out_mode\":%d}"),LD2410S.out_mode);
@@ -603,7 +603,7 @@ void CmndLd2410OutMode(void) {
 }
 
 void CmndLd2410Follow(void) {
-  char Argument[XdrvMailbox.data_len];
+  char Argument[XdrvMailbox.data_len +1];
   ArgV(Argument,1);
   LD2410S.follow = atoi(Argument);
   Response_P(PSTR("{\"LD2410S_Follow\":%d}"),LD2410S.follow);

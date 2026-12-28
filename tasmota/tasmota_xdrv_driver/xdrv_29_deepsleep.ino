@@ -50,6 +50,21 @@ void (* const DeepsleepCommand[])(void) PROGMEM = {
 uint32_t deepsleep_sleeptime = 0;
 uint8_t deepsleep_flag = 0;
 
+#ifdef USE_SPI
+#ifdef USE_SPI_LORA
+void __attribute__((weak)) LoraSleep(void);
+#endif // USE_SPI_LORA
+#endif // USE_SPI
+
+static void DeepSleepLoraShutdown(void)
+{
+#ifdef USE_SPI
+#ifdef USE_SPI_LORA
+  LoraSleep();
+#endif // USE_SPI_LORA
+#endif // USE_SPI
+}
+
 bool DeepSleepEnabled(void)
 {
 #if defined(USE_RULES) && defined(USE_TIMERS) 
@@ -83,6 +98,7 @@ void DeepSleepReInit(void)
       ESP.deepSleep(100 * RtcSettings.deepsleep_slip * (DEEPSLEEP_MAX_CYCLE < RtcSettings.ultradeepsleep ? DEEPSLEEP_MAX_CYCLE : RtcSettings.ultradeepsleep), WAKE_RF_DEFAULT);
 #endif  // ESP8266
 #ifdef ESP32
+      DeepSleepLoraShutdown();
       esp_sleep_enable_timer_wakeup(100 * RtcSettings.deepsleep_slip * (DEEPSLEEP_MAX_CYCLE < RtcSettings.ultradeepsleep ? DEEPSLEEP_MAX_CYCLE : RtcSettings.ultradeepsleep));
       esp_deep_sleep_start();
 #endif  // ESP32
@@ -239,6 +255,7 @@ void DeepSleepStart(void)
     ESP.deepSleep(100 * RtcSettings.deepsleep_slip * deepsleep_sleeptime);
 #endif  // ESP8266
 #ifdef ESP32
+  DeepSleepLoraShutdown();
   esp_sleep_enable_timer_wakeup(100 * RtcSettings.deepsleep_slip * deepsleep_sleeptime);
   esp_deep_sleep_start();
 #endif  // ESP32

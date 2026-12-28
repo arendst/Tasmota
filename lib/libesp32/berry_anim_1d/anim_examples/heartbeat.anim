@@ -1,0 +1,12 @@
+# @desc Heartbeat: two beats and a rest
+# @category Party and seasons
+
+# @param period 500ms..3s
+anim heartbeat(color = 0xFF0030, period = 1200ms) {
+  let p = saw(period)
+  # a strong beat during the first 18% of the period, a weaker one from 26% to 46%
+  let beat = sin(scale(p, 0%, 18%, 0%, 100%)) + sin(scale(p, 26%, 46%, 0%, 100%)) * 70%
+  draw color * (beat * 85% + 15%)
+}
+
+run heartbeat

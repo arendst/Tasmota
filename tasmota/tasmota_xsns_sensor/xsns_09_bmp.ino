@@ -541,8 +541,8 @@ static int8_t Bme680SensorByOrdinal(uint8_t ordinal) {
 }
 
 void Bme680IaqCommand(void) {
-  char arg1[XdrvMailbox.data_len];
-  char arg2[XdrvMailbox.data_len];
+  char arg1[XdrvMailbox.data_len +1];
+  char arg2[XdrvMailbox.data_len +1];
   char str[FLOATSZ];
 
   uint32_t argc = ArgC();
@@ -583,19 +583,18 @@ void Bme680IaqCommand(void) {
   } else {
     ordinal = (int8_t)strtoul(arg1, nullptr, 10);
     bmp_idx = Bme680SensorByOrdinal((uint8_t)ordinal);
-
-    if (argc > 1)
-      reset = !strcasecmp(arg2, "RESET");
-
-    if (!reset) {
-      set_value = strtof(arg2, nullptr);
-      do_set = true;
+    if (bmp_idx < 0) {
+      Response_P(PSTR("{\"%s\":{\"Error\":\"BME680 sensor %d not found\"}}"), kBmpIaqNames, (int)ordinal);
+      return;
     }
-  }
 
-  if (-1 != ordinal && bmp_idx < 0) {
-    Response_P(PSTR("{\"%s\":{\"Error\":\"BME680 sensor %d not found\"}}"), kBmpIaqNames, (int)ordinal);
-    return;
+    if (argc > 1) {
+      reset = !strcasecmp(arg2, "RESET");
+      if (!reset) {
+        set_value = CharToFloat(arg2);   // Save 8k8 code size over strtof()
+        do_set = true;
+      }
+    }
   }
 
   if (reset) {

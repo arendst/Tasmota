@@ -64,7 +64,7 @@ struct {
   uint8_t valid;
   int8_t pins_id;
 #ifdef DS18x20_USE_ID_ALIAS
-  char *alias = (char*)calloc(DS18X20_ALIAS_LEN, 1);
+  char alias[DS18X20_ALIAS_LEN];
 #endif //DS18x20_USE_ID_ALIAS
 } ds18x20_sensor[DS18X20_MAX_SENSORS];
 
@@ -90,8 +90,7 @@ void Ds18x20Init(void) {
       if (PinUsed(GPIO_DSB_OUT, pins)) {
         pin_out = Pin(GPIO_DSB_OUT, pins);
       }
-      ds18x20_gpios[pins] = new OneWire(Pin(GPIO_DSB, pins), pin_out);
-      DS18X20Data.gpios++;
+      ds18x20_gpios[DS18X20Data.gpios++] = new OneWire(Pin(GPIO_DSB, pins), pin_out);
     }
   }
   Ds18x20Search();
@@ -117,7 +116,7 @@ void Ds18x20Search(void) {
           (ds18x20_sensor[num_sensors].address[0] == DS18B20_CHIPID) ||
           (ds18x20_sensor[num_sensors].address[0] == MAX31850_CHIPID))) {
 #ifdef DS18x20_USE_ID_ALIAS
-        ds18x20_sensor[DS18X20Data.sensors].alias[0] = '0';
+        ds18x20_sensor[num_sensors].alias[0] = '0';
 #endif
         ds18x20_sensor[num_sensors].pins_id = pins;
         num_sensors++;
@@ -125,12 +124,17 @@ void Ds18x20Search(void) {
     }
   }
 
+  uint64_t ids[DS18X20_MAX_SENSORS];
   for (uint32_t i = 0; i < num_sensors; i++) {
     ds18x20_sensor[i].index = i;
+    ids[i] = ds18x20_sensor[i].address[0];  // Family code
+    for (uint32_t j = 6; j > 0; j--) {
+      ids[i] = (ids[i] << 8) | ds18x20_sensor[i].address[j];
+    }
   }
   for (uint32_t i = 0; i < num_sensors; i++) {
     for (uint32_t j = i + 1; j < num_sensors; j++) {
-      if (uint32_t(ds18x20_sensor[ds18x20_sensor[i].index].address) > uint32_t(ds18x20_sensor[ds18x20_sensor[j].index].address)) {
+      if (ids[ds18x20_sensor[i].index] > ids[ds18x20_sensor[j].index]) {
         std::swap(ds18x20_sensor[i].index, ds18x20_sensor[j].index);
       }
     }
@@ -141,7 +145,7 @@ void Ds18x20Search(void) {
 void Ds18x20Convert(void) {
   for (uint32_t i = 0; i < DS18X20Data.gpios; i++) {
     ds = ds18x20_gpios[i];
-    ds->reset();
+    if (!ds->reset()) { continue; }
 #ifdef W1_PARASITE_POWER
     // With parasite power held wire high at the end for parasitically powered devices
     ds->write(W1_SKIP_ROM, 1);        // Address all Sensors on Bus
@@ -163,7 +167,7 @@ bool Ds18x20Read(uint8_t sensor, float &t) {
   uint8_t index = ds18x20_sensor[sensor].index;
   if (ds18x20_sensor[index].valid) { ds18x20_sensor[index].valid--; }
   ds = ds18x20_gpios[ds18x20_sensor[index].pins_id];
-  ds->reset();
+  if (!ds->reset()) { return false; }
   ds->select(ds18x20_sensor[index].address);
 #ifdef W1_PARASITE_POWER
     // With parasite power held wire high at the end for parasitically powered devices
@@ -175,7 +179,10 @@ bool Ds18x20Read(uint8_t sensor, float &t) {
   for (uint32_t i = 0; i < 9; i++) {
     data[i] = ds->read();
   }
-  if (OneWire::crc8(data, 8) == data[8]) {
+  // An all-zero scratchpad also has a zero CRC (e.g. bus held low).
+  uint8_t nonzero = 0;
+  for (uint32_t i = 0; i < 9; i++) { nonzero |= data[i]; }
+  if (nonzero && (OneWire::crc8(data, 8) == data[8])) {
     switch(ds18x20_sensor[index].address[0]) {
       case DS18S20_CHIPID: {
         int16_t tempS = (((data[1] << 8) | (data[0] & 0xFE)) << 3) | ((0x10 - data[6]) & 0x0F);
@@ -268,7 +275,7 @@ void Ds18x20EverySecond(void) {
     for (uint32_t i = 0; i < DS18X20Data.sensors; i++) {
       // 12mS per device
       bool result = false;
-      uint8_t counter = 0;
+      uint16_t counter = 0;
       while (counter++ < DS18X20Data.retryRead+1) {
         if(Ds18x20Read(i, t)) {
           result =  true;
@@ -300,11 +307,12 @@ void Ds18x20Show(bool json) {
   for (uint32_t i = 0; i < DS18X20Data.sensors; i++) {
 #ifdef W1_PARASITE_POWER
     // With parasite power read one sensor at a time
-    if (ds18x20_sensor[i].valid) {
-      t = ds18x20_sensor[i].temperature;
+    uint8_t index = ds18x20_sensor[i].index;
+    if (ds18x20_sensor[index].valid) {
+      t = ds18x20_sensor[index].temperature;
 #else
       bool result = false;
-      uint8_t counter = 0;
+      uint16_t counter = 0;
       while (counter++ < DS18X20Data.retryRead+1) {
         if(Ds18x20Read(i, t)) {
           result =  true;
@@ -358,7 +366,7 @@ void (* const DSCommand[])(void) PROGMEM = {
   &CmndDSAlias, &CmndDSRescan ,&CmndDSRetryRead };
 
 void CmndDSRetryRead(void) {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
 
   if (ArgC() == 1) {
     DS18X20Data.retryRead = atoi(ArgV(argument, 1));
@@ -367,7 +375,7 @@ void CmndDSRetryRead(void) {
 } 
 
 void CmndDSRescan(void) {
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   uint8_t retries = 1;
   uint8_t sensorsToFind = 1;
   if ((ArgC() > 0) && (ArgC() < 3)) {
@@ -401,8 +409,8 @@ void CmndDSRescan(void) {
 void CmndDSAlias(void) {
   // Ds18Alias 430516707FA6FF28,SensorName - Use SensorName instead of DS18B20
   // Ds18Alias 430516707FA6FF28,0          - Disable alias (default)
-  char Argument1[XdrvMailbox.data_len];
-  char Argument2[XdrvMailbox.data_len];
+  char Argument1[XdrvMailbox.data_len +1];
+  char Argument2[XdrvMailbox.data_len +1];
   char address[17];
 
   if (ArgC() == 2) {

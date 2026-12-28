@@ -214,7 +214,8 @@ void CounterShow(bool json)
     if (PinUsed(GPIO_CNTR1, i)) {
       char counter[33];
       if (bitRead(Settings->pulse_counter_type, i)) {
-        dtostrfd((double)RtcSettings.pulse_counter[i] / 1000000, 6, counter);
+        uint32_t pulse_time = RtcSettings.pulse_counter[i];  // Read once as interrupt may change it
+        snprintf_P(counter, sizeof(counter), PSTR("%lu.%06lu"), pulse_time / 1000000, pulse_time % 1000000);
       } else {
         dsxflg++;
         snprintf_P(counter, sizeof(counter), PSTR("%lu"), RtcSettings.pulse_counter[i]);

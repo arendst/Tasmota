@@ -1,0 +1,20 @@
+# @desc Twinkle stars with parameters - using animation parameters
+
+# Parameters are declared with a default value. The unit of the default gives the type
+# of the parameter: a color, a level (%), a time (ms, s)...
+# Parameters can be changed while the animation runs.
+# A comment `# @param NAME MIN..MAX` above the animation is a hint for the simulator:
+# the range of the slider of that parameter. The transpiler ignores it.
+# @param density 0.5%..15%
+# @param speed 20ms..500ms
+# @param decay 0.5%..10%
+anim stars(color = 0xFFFFAA, density = 3%, speed = 100ms, decay = 2%) {
+  field glow
+  every speed {
+    glow = glow - decay
+    glow = max(glow, spark(density) * randx(12%, 100%))
+  }
+  draw color * glow
+}
+
+run stars

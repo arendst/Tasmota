@@ -88,11 +88,12 @@ uint8_t GetFanspeed(void) {
 /*********************************************************************************************/
 
 void SonoffIFanSetFanspeed(uint8_t fanspeed, bool sequence) {
+  if (sequence && Ifan.fanspeed_timer && (fanspeed == Ifan.fanspeed_goal)) { return; }  // Sequence to this speed is active
   Ifan.fanspeed_timer = 0;                         // Stop any sequence
   Ifan.fanspeed_goal = fanspeed;
 
   uint8_t fanspeed_now = GetFanspeed();
-  if (fanspeed == fanspeed_now) { return; }
+  if (sequence && (fanspeed == fanspeed_now)) { return; }  // Always finish a sequence as relays 2 and 4 on (101x) reads as speed 3 too
 
   uint8_t fans = kIFan02Speed[fanspeed];
   if (SONOFF_IFAN03 == TasmotaGlobal.module_type) {

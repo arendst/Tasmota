@@ -1,0 +1,8 @@
+# @desc Plasma: two sine waves of different lengths moving in opposite directions
+# @category Colors and gradients
+
+anim plasma {
+  draw rainbow[sin(x * 3 + saw(4s)) * 50% + sin(x * 5 - saw(7s)) * 50%]
+}
+
+run plasma

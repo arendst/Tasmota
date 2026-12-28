@@ -444,13 +444,13 @@ float TuyaAdjustedTemperature(int16_t packetValue, uint8_t res)
     switch (res)
     {
     case 1:
-        return (float)packetValue / 10.0;
+        return (float)packetValue / 10.0f;
         break;
     case 2:
-        return (float)packetValue / 100.0;
+        return (float)packetValue / 100.0f;
         break;
     case 3:
-        return (float)packetValue / 1000.0;
+        return (float)packetValue / 1000.0f;
         break;
     default:
         return (float)packetValue;
@@ -463,24 +463,25 @@ float TuyaAdjustedTemperature(int16_t packetValue, uint8_t res)
 \*********************************************************************************************/
 
 void TuyaAddMcuFunc(uint8_t fnId, uint8_t dpId) {
-  bool added = false;
-
   if (fnId == 0 || dpId == 0) { // Delete entry
     for (uint8_t i = 0; i < MAX_TUYA_FUNCTIONS; i++) {
-      if ((dpId > 0 && Settings->tuya_fnid_map[i].dpid == dpId) || (fnId > TUYA_MCU_FUNC_NONE && Settings->tuya_fnid_map[i].fnid == fnId)) {
+      if ((dpId > 0 && Settings->tuya_fnid_map[i].dpid == dpId) ||
+          (fnId > TUYA_MCU_FUNC_NONE && Settings->tuya_fnid_map[i].fnid == fnId)) {
         Settings->tuya_fnid_map[i].fnid = TUYA_MCU_FUNC_NONE;
         Settings->tuya_fnid_map[i].dpid = 0;
         break;
       }
     }
-  } else { // Add or update
+  } else {             // Add or update
+    bool added = false;
     for (uint8_t i = 0; i < MAX_TUYA_FUNCTIONS; i++) {
-      if (Settings->tuya_fnid_map[i].dpid == dpId || Settings->tuya_fnid_map[i].dpid == 0 || Settings->tuya_fnid_map[i].fnid == fnId || Settings->tuya_fnid_map[i].fnid == 0) {
-        if (!added) { // Update entry if exisiting entry or add
+      if (Settings->tuya_fnid_map[i].fnid == fnId || Settings->tuya_fnid_map[i].fnid == TUYA_MCU_FUNC_NONE) {
+        if (!added) {  // Update entry if exisiting entry or add
           Settings->tuya_fnid_map[i].fnid = fnId;
           Settings->tuya_fnid_map[i].dpid = dpId;
           added = true;
-        } else if (Settings->tuya_fnid_map[i].dpid == dpId || Settings->tuya_fnid_map[i].fnid == fnId) { // Remove existing entry if added to empty place
+        }
+        else {         // Remove existing entry if added to empty place
           Settings->tuya_fnid_map[i].fnid = TUYA_MCU_FUNC_NONE;
           Settings->tuya_fnid_map[i].dpid = 0;
         }
@@ -1062,7 +1063,7 @@ void TuyaProcessStatePacket(void) {
 
           if (RtcTime.valid) {
             if (Tuya.lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
-              Energy->kWhtoday[0] += Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0;
+              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0f);
               EnergyUpdateToday();
             }
             Tuya.lastPowerCheckTime = Rtc.utc_time;
@@ -1202,7 +1203,7 @@ void TuyaProcessStatePacket(void) {
 
           if (RtcTime.valid) {
             if (Tuya.lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
-              Energy->kWhtoday[0] += Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0;
+              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0f);
               EnergyUpdateToday();
             }
             Tuya.lastPowerCheckTime = Rtc.utc_time;
@@ -1353,7 +1354,9 @@ void TuyaNormalPowerModePacketProcess(void)
         // If LED_1 not yet configured
         if (!led1_set) {
           // Check is the GPIO is not already in use and if it is valid
-          if (!Settings->my_gp.io[led1_gpio] && ValidPin(led1_gpio,GPIO_LED1, true)) {
+          if ((led1_gpio < nitems(Settings->my_gp.io)) &&
+              !Settings->my_gp.io[led1_gpio] &&
+              ValidPin(led1_gpio,GPIO_LED1, true)) {
             Settings->my_gp.io[led1_gpio] = AGPIO(GPIO_LED1);
             TasmotaGlobal.restart_flag = 2;
             AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Set LED1 on gpio%d, will restart"), led1_gpio);
@@ -1364,7 +1367,9 @@ void TuyaNormalPowerModePacketProcess(void)
         // If KEY_1 not yet configured
         if (!key1_set) {
           // Check is the GPIO is not already in use and if it is valid
-          if (!Settings->my_gp.io[key1_gpio] && ValidPin(key1_gpio,GPIO_KEY1, true)) {
+          if ((key1_gpio < nitems(Settings->my_gp.io)) &&
+              !Settings->my_gp.io[key1_gpio] &&
+              ValidPin(key1_gpio,GPIO_KEY1, true)) {
             Settings->my_gp.io[key1_gpio] = AGPIO(GPIO_KEY1);
             TasmotaGlobal.restart_flag = 2;
             AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Set KEY1 on gpio%d, will restart"), key1_gpio);

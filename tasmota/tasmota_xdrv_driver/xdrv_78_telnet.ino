@@ -308,7 +308,7 @@ void CmndTelnet(void) {
       Telnet.port = XdrvMailbox.payload;
 
       if (ArgC() == 2) {
-        char sub_string[XdrvMailbox.data_len];
+        char sub_string[XdrvMailbox.data_len +1];
         Telnet.ip_filter.fromString(ArgV(sub_string, 2));
         Telnet.ip_filter_enabled = true;
       } else {

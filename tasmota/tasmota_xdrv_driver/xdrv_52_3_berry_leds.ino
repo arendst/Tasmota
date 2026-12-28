@@ -148,16 +148,13 @@ extern "C" {
                 break;
               }
             }
-            uint32_t pixels_size;       // number of bytes to push
-            bool update_completed = false;
+            // pixels_size/update_completed removed: leftovers of the busy wait dropped in #22617
             if (strip) {
               strip->Show();
-              pixels_size = strip->PixelCount() * strip->PixelSize();
-              update_completed = strip->CanShow();
+              strip->CanShow();         // keep call: recycles finished RMT transactions
             } else {
               Ws2812Show();
-              pixels_size = Ws2812PixelsSize();
-              update_completed =Ws2812CanShow();
+              Ws2812CanShow();
             }
             }
             break;

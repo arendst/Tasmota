@@ -1,0 +1,10 @@
+# @desc Color loop: the whole strip goes slowly through all the colors
+# @category Classics
+
+# @param period 5s..10m
+# @param saturation 0%..100%
+anim color_loop(period = 30s, saturation = 100%) {
+  draw hsv(saw(period), saturation, 100%)
+}
+
+run color_loop

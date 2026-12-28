@@ -111,7 +111,7 @@ void MS5837Show(bool json) {
 
 bool ms5837CommandSensor() {
   bool serviced = true;
-  char argument[XdrvMailbox.data_len];
+  char argument[XdrvMailbox.data_len +1];
   long value = 0;
 
   for (uint32_t ca = 0; ca < XdrvMailbox.data_len; ca++) {

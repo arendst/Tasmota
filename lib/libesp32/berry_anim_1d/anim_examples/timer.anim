@@ -1,0 +1,14 @@
+# @desc Timer: the strip fills up in a given time, then flashes. A kitchen timer
+# @category Home and status
+
+# @param duration 5s..1h
+anim timer(color = 0x00C0FF, alert = 0xFF2000, duration = 20s) {
+  if t < duration {
+    draw color * 8%                                          # what is left to fill
+    draw color * bar(0, scale(t, 0, duration, 0, len))
+  } else {
+    draw alert * sq(saw(600ms))                              # time is up
+  }
+}
+
+run timer

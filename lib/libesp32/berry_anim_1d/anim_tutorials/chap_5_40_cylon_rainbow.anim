@@ -1,0 +1,27 @@
+# @desc Moving rainbow beacon and stars
+
+# In this example we combine twinkling stars as background
+# and a moving beacon with a color that follows the rainbow palette
+
+palette rainbow_w2 = [0xFC0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0080FF, 0x8000FF, 0xCCCCCC, 0xFC0000]
+
+# @param density 0.5%..15%
+# @param speed 20ms..500ms
+# @param decay 0.5%..10%
+anim stars(color = 0xFFFFAA, density = 1%, speed = 100ms, decay = 3%) {
+  field glow
+  every speed {
+    glow = glow - decay
+    glow = max(glow, spark(density) * randx(12%, 100%))
+  }
+  draw color * glow
+}
+
+anim eye {
+  let pos = sin(saw(5s), 0.5px, len - 0.5px)
+  # the color and the position both change with time
+  draw rainbow_w2[saw(5s)] * blob(pos, 3px, 2px)
+}
+
+# `eye` is started last, so it is painted over the stars
+run stars, eye

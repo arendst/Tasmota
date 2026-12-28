@@ -62,6 +62,11 @@ int LoraSx127xV2Receive(char* data) {
     state = RADIOLIB_ERR_NONE;
     AddLog(LOG_LEVEL_DEBUG, PSTR("S7X: Ignoring CRC error"));
   }
+  if ((RADIOLIB_ERR_LORA_HEADER_DAMAGED == state) && bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ)) {
+    // LoRaWan downlinks (received with inverted IQ) carry no payload CRC: RadioLib reports a "damaged
+    // header" when CRC is enabled for sending; the data was read, the LoRaWan MIC checks it
+    state = RADIOLIB_ERR_NONE;
+  }
   if (RADIOLIB_ERR_NONE == state) { 
     Lora->rssi = LoRaRadio7x.getRSSI();
     Lora->snr = LoRaRadio7x.getSNR();
@@ -75,20 +80,28 @@ int LoraSx127xV2Receive(char* data) {
 bool LoraSx127xV2Send(uint8_t* data, uint32_t len, bool invert) {
   int state1 = RADIOLIB_ERR_NONE;
   int state2 = RADIOLIB_ERR_NONE;
-  if (invert) {
+  bool rx_invert = bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ);
+  if (invert != rx_invert) {
     LoRaRadio7x.standby();
-    state1 = LoRaRadio7x.invertIQ(true);
+    state1 = LoRaRadio7x.invertIQ(invert);
   }
   int state = LoRaRadio7x.transmit(data, len);
   Lora->send_flag = true;                  // Use this flag as LoRaRadio.transmit enable send interrupt
-  if (invert) {
-    state2 = LoRaRadio7x.invertIQ(false);
+  if (invert != rx_invert) {
+    state2 = LoRaRadio7x.invertIQ(rx_invert);
     LoRaRadio7x.standby();
   }
   if (state != RADIOLIB_ERR_NONE || state1 != RADIOLIB_ERR_NONE || state2 != RADIOLIB_ERR_NONE) {
     AddLog(LOG_LEVEL_DEBUG, PSTR("S7X: Send error %d %d %d"), state1, state, state2);
   }
   return (RADIOLIB_ERR_NONE == state);
+}
+
+void LoraSx127xV2Sleep(void) {
+  int sleep_state = LoRaRadio7x.sleep();
+  if (sleep_state != RADIOLIB_ERR_NONE) {
+    AddLog(LOG_LEVEL_DEBUG, PSTR("S7X: Sleep error %d"), sleep_state);
+  }
 }
 
 bool LoraSx127xV2Config(bool full) {
@@ -107,17 +120,22 @@ bool LoraSx127xV2Config(bool full) {
     } else { 
       LoRaRadio7x.explicitHeader();
     }
-    LoRaRadio7x.invertIQ(false);
+    LoRaRadio7x.invertIQ(bitRead(Lora->settings.flags, TAS_LORA_FLAG_RX_INVERT_IQ));
   }
   return true;
 }
 
 bool LoraSx127xV2Init(void) {
-  LoRaRadio7x = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI0), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_DI1));
+  static Module* lora_module = nullptr;      // Allocate once as LoRaWan re-inits the radio after every RX2 downlink
+  if (nullptr == lora_module) {
+    lora_module = new Module(Pin(GPIO_LORA_CS), Pin(GPIO_LORA_DI0), Pin(GPIO_LORA_RST), Pin(GPIO_LORA_DI1));
+  }
+  LoRaRadio7x = lora_module;
   if (RADIOLIB_ERR_NONE == LoRaRadio7x.begin(Lora->settings.frequency)) {
     LoraSx127xV2Config(true);
     LoRaRadio7x.setPacketReceivedAction(LoraSx127xV2OnReceive);
     if (RADIOLIB_ERR_NONE == LoRaRadio7x.startReceive()) {
+      Lora->Sleep = LoraSx127xV2Sleep;
       return true;
     }
   }

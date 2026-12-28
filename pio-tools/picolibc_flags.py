@@ -7,6 +7,9 @@
 # This drops the float/double formatting code path from the firmware and saves
 # a noticeable amount of flash.
 #
+# strftime() calls the double variant __d_snprintf directly and would pull the
+# float code back in. It only uses integer formats, so redirect it as well.
+#
 
 Import("env")
 
@@ -23,4 +26,5 @@ if _picolibc_in_use(env):
     env.Append(LINKFLAGS=[
         "-Wl,--defsym=vfprintf=__i_vfprintf",
         "-Wl,--defsym=vfscanf=__i_vfscanf",
+        "-Wl,--defsym=__d_snprintf=snprintf",
     ])

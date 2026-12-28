@@ -25,7 +25,7 @@ const char kTasmotaCommands[] PROGMEM = "|"  // No prefix
 #ifndef FIRMWARE_MINIMAL
   D_CMND_BACKLOG "|" D_CMND_DELAY "|" D_CMND_POWER "|" D_CMND_POWERLOCK "|" D_CMND_TIMEDPOWER "|" D_CMND_STATUS "|" D_CMND_STATE "|" D_CMND_SLEEP "|"
   D_CMND_POWERONSTATE "|" D_CMND_PULSETIME "|" D_CMND_BLINKTIME "|" D_CMND_BLINKCOUNT "|" D_CMND_STATETEXT "|" D_CMND_SAVEDATA "|"
-  D_CMND_SO "|" D_CMND_SETOPTION "|" D_CMND_TEMPERATURE_RESOLUTION "|" D_CMND_HUMIDITY_RESOLUTION "|" D_CMND_PRESSURE_RESOLUTION "|" D_CMND_POWER_RESOLUTION "|"
+  D_CMND_SO "|" D_CMND_SETOPTION "|" D_CMND_VRELAY "|" D_CMND_TEMPERATURE_RESOLUTION "|" D_CMND_HUMIDITY_RESOLUTION "|" D_CMND_PRESSURE_RESOLUTION "|" D_CMND_POWER_RESOLUTION "|"
   D_CMND_VOLTAGE_RESOLUTION "|" D_CMND_FREQUENCY_RESOLUTION "|" D_CMND_CURRENT_RESOLUTION "|" D_CMND_ENERGY_RESOLUTION "|" D_CMND_WEIGHT_RESOLUTION "|"
   D_CMND_MODULE "|" D_CMND_MODULES "|" D_CMND_GPIO "|" D_CMND_GPIOREAD "|" D_CMND_GPIOS "|" D_CMND_TEMPLATE "|" D_CMND_PWM "|" D_CMND_PWMFREQUENCY "|" D_CMND_PWMRANGE "|"
   D_CMND_BUTTONDEBOUNCE "|" D_CMND_SWITCHDEBOUNCE "|" D_CMND_SYSLOG "|" D_CMND_LOGHOST "|" D_CMND_LOGPORT "|"
@@ -77,7 +77,7 @@ void (* const TasmotaCommand[])(void) PROGMEM = {
 #ifndef FIRMWARE_MINIMAL
   &CmndBacklog, &CmndDelay, &CmndPower, &CmndPowerLock, &CmndTimedPower, &CmndStatus, &CmndState, &CmndSleep,
   &CmndPowerOnState, &CmndPulsetime, &CmndBlinktime, &CmndBlinkcount, &CmndStateText, &CmndSavedata,
-  &CmndSetoption, &CmndSetoption, &CmndTemperatureResolution, &CmndHumidityResolution, &CmndPressureResolution, &CmndPowerResolution,
+  &CmndSetoption, &CmndSetoption, &CmndVRelay, &CmndTemperatureResolution, &CmndHumidityResolution, &CmndPressureResolution, &CmndPowerResolution,
   &CmndVoltageResolution, &CmndFrequencyResolution, &CmndCurrentResolution, &CmndEnergyResolution, &CmndWeightResolution,
   &CmndModule, &CmndModules, &CmndGpio, &CmndGpioRead, &CmndGpios, &CmndTemplate, &CmndPwm, &CmndPwmfrequency, &CmndPwmrange,
   &CmndButtonDebounce, &CmndSwitchDebounce, &CmndSyslog, &CmndLoghost, &CmndLogport,
@@ -844,7 +844,7 @@ void CmndTimedPower(void) {
       uint32_t time = (XdrvMailbox.payload < 50) ? 50 : XdrvMailbox.payload;
       int start_state = POWER_ON;               // Default on
       if (ArgC() > 1) {
-        char state_text[XdrvMailbox.data_len];
+        char state_text[XdrvMailbox.data_len +1];
         ArgV(state_text, 2);
         start_state = GetStateNumber(Trim(state_text));
         if (start_state < 0) {
@@ -930,13 +930,15 @@ void CmndStatus(void)
 #ifdef USE_SONOFF_IFAN
     if (IsModuleIfan()) { maxfn = 1; }
 #endif  // USE_SONOFF_IFAN
+    uint32_t pos = 0;
     stemp[0] = '\0';
-    for (uint32_t i = 0; i < maxfn; i++) {
-      snprintf_P(stemp, sizeof(stemp), PSTR("%s%s\"%s\"" ), stemp, (i > 0 ? "," : ""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
+    for (uint32_t i = 0; (i < maxfn) && (pos < sizeof(stemp)); i++) {
+      pos += snprintf_P(stemp + pos, sizeof(stemp) - pos, PSTR("%s\"%s\""), (i > 0 ? "," : ""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
     }
+    pos = 0;
     stemp2[0] = '\0';
-    for (uint32_t i = 0; i < MAX_SWITCHES_SET; i++) {
-      snprintf_P(stemp2, sizeof(stemp2), PSTR("%s%s%d" ), stemp2, (i > 0 ? "," : ""), Settings->switchmode[i]);
+    for (uint32_t i = 0; (i < MAX_SWITCHES_SET) && (pos < sizeof(stemp2)); i++) {
+      pos += snprintf_P(stemp2 + pos, sizeof(stemp2) - pos, PSTR("%s%d"), (i > 0 ? "," : ""), Settings->switchmode[i]);
     }
     Response_P(PSTR("{\"" D_CMND_STATUS "\":{\"" D_CMND_MODULE "\":%d,\"" D_CMND_DEVICENAME "\":\"%s\",\"" D_CMND_FRIENDLYNAME "\":[%s],\""
                           D_CMND_TOPIC "\":\"%s\",\"" D_CMND_BUTTONTOPIC "\":\"%s\",\""
@@ -1781,7 +1783,11 @@ void CmndSetoptionBase(bool indexed) {
             }
           }
           else if (4 == ptype) {           // SetOption82 .. 113
-            bitWrite(Settings->flag4.data, pindex, XdrvMailbox.payload);
+            if (13 == pindex) {     // SetOption95 - network WiFi
+              WifiSetNetworkEnabled(XdrvMailbox.payload);
+            } else {
+              bitWrite(Settings->flag4.data, pindex, XdrvMailbox.payload);
+            }
             switch (pindex) {
 #ifdef USE_LIGHT
               case 0:                      // SetOption 82 - (Alexa) Reduced CT range for Alexa (1)
@@ -1863,6 +1869,20 @@ void CmndSetoptionBase(bool indexed) {
       }
     }
   }
+}
+
+void VRelayLog(void) {
+  AddLog(LOG_LEVEL_INFO, PSTR("VRL: Virtual POWER%d to POWER%d"), TasmotaGlobal.vrelay_first, TasmotaGlobal.vrelay_last);
+}  
+
+void CmndVRelay(void) {
+  if ((XdrvMailbox.payload >= 0) && (XdrvMailbox.payload <= MAX_RELAYS_SET) && (Settings->virtual_relays != XdrvMailbox.payload)) {
+    Settings->virtual_relays = XdrvMailbox.payload;
+    TasmotaGlobal.restart_flag = 2;  // Change in number of virtual relays needs a reboot
+  } else if (TasmotaGlobal.vrelay_first) {
+    VRelayLog();  
+  }
+  ResponseCmndNumber(Settings->virtual_relays);
 }
 
 void CmndTemperatureResolution(void)
@@ -3033,7 +3053,7 @@ void CmndWifi(void) {
     case 0:  // Wifi 0 = Off
     case 1:  // Wifi 1 = On
       {
-        Settings->flag4.network_wifi = XdrvMailbox.payload;
+        WifiSetNetworkEnabled(XdrvMailbox.payload);
         if (Settings->flag4.network_wifi) {
 //          TasmotaGlobal.wifi_state_flag = WIFI_RESTART;
 //          WifiConnect();

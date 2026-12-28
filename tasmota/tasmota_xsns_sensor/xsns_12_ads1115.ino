@@ -48,10 +48,10 @@
 #define ADS1115_ADDRESS_ADDR_SDA        0x4A      // address pin tied to SDA pin
 #define ADS1115_ADDRESS_ADDR_SCL        0x4B      // address pin tied to SCL pin
 
-#define ADS1115_CONVERSIONDELAY         (8)       // CONVERSION DELAY (in mS)
-
 #define ADS1115_SINGLE_CHANNELS         (4)
 #define ADS1115_DIFFERENTIAL_CHANNELS   (2)
+#define ADS1115_SINGLE_CHANNEL_MODE     (0)
+#define ADS1115_DIFF_CHANNEL_MODE       (1)
 
 /*======================================================================
 POINTER REGISTER
@@ -93,14 +93,14 @@ CONFIG REGISTER
 #define ADS1115_REG_CONFIG_MODE_SINGLE  (0x0100)  // Power-down single-shot mode (default)
 
 #define ADS1115_REG_CONFIG_DR_MASK      (0x00E0)
-#define ADS1115_REG_CONFIG_DR_128SPS    (0x0000)  // 128 samples per second
-#define ADS1115_REG_CONFIG_DR_250SPS    (0x0020)  // 250 samples per second
-#define ADS1115_REG_CONFIG_DR_490SPS    (0x0040)  // 490 samples per second
-#define ADS1115_REG_CONFIG_DR_920SPS    (0x0060)  // 920 samples per second
-#define ADS1115_REG_CONFIG_DR_1600SPS   (0x0080)  // 1600 samples per second (default)
-#define ADS1115_REG_CONFIG_DR_2400SPS   (0x00A0)  // 2400 samples per second
-#define ADS1115_REG_CONFIG_DR_3300SPS   (0x00C0)  // 3300 samples per second
-#define ADS1115_REG_CONFIG_DR_6000SPS   (0x00E0)  // 6000 samples per second
+#define ADS1115_REG_CONFIG_DR_8SPS      (0x0000)  // 8 samples per second
+#define ADS1115_REG_CONFIG_DR_16SPS     (0x0020)  // 16 samples per second
+#define ADS1115_REG_CONFIG_DR_32SPS     (0x0040)  // 32 samples per second
+#define ADS1115_REG_CONFIG_DR_64SPS     (0x0060)  // 64 samples per second
+#define ADS1115_REG_CONFIG_DR_128SPS    (0x0080)  // 128 samples per second (default)
+#define ADS1115_REG_CONFIG_DR_250SPS    (0x00A0)  // 250 samples per second
+#define ADS1115_REG_CONFIG_DR_475SPS    (0x00C0)  // 475 samples per second
+#define ADS1115_REG_CONFIG_DR_860SPS    (0x00E0)  // 860 samples per second
 
 #define ADS1115_REG_CONFIG_CMODE_MASK   (0x0010)
 #define ADS1115_REG_CONFIG_CMODE_TRAD   (0x0000)  // Traditional comparator with hysteresis (default)
@@ -125,15 +125,17 @@ uint8_t ads1115_addresses[] = { ADS1115_ADDRESS_ADDR_GND, ADS1115_ADDRESS_ADDR_V
 uint8_t ads1115_count = 0;
 uint16_t ads1115_range;
 uint8_t ads1115_channels;
+uint8_t ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
+uint8_t ads1115_cStateChannel = 0;
 
 struct ADS1115 {
   int16_t last_values[4] = { 0,0,0,0 };
+  int16_t values[4] = { 0,0,0,0 };
   uint8_t address; 
   uint8_t bus;
 } Ads1115[4];
 
-//Ads1115StartComparator(channel, ADS1115_REG_CONFIG_MODE_SINGLE);
-//Ads1115StartComparator(channel, ADS1115_REG_CONFIG_MODE_CONTIN);
+
 void Ads1115StartComparator(uint32_t device, uint8_t channel, uint16_t mode) {
   // Start with default values
   uint16_t config = mode |
@@ -142,10 +144,10 @@ void Ads1115StartComparator(uint32_t device, uint8_t channel, uint16_t mode) {
                     ads1115_range                   | // ADC Input voltage range (Gain)
                     ADS1115_REG_CONFIG_CPOL_ACTVLOW | // Alert/Rdy active low   (default val)
                     ADS1115_REG_CONFIG_CMODE_TRAD   | // Traditional comparator (default val)
-                    ADS1115_REG_CONFIG_DR_6000SPS;    // 6000 samples per second
+                    ADS1115_REG_CONFIG_DR_16SPS;
 
   // Set single-ended or differential input channel
-  if (ads1115_channels == ADS1115_SINGLE_CHANNELS) {
+  if (ads1115_channelMode == ADS1115_SINGLE_CHANNEL_MODE) {
     config |= (ADS1115_REG_CONFIG_MUX_SINGLE_0 + (0x1000 * channel));
   } else {
     config |= (ADS1115_REG_CONFIG_MUX_DIFF_0_1 + (0x3000 * channel));
@@ -155,26 +157,53 @@ void Ads1115StartComparator(uint32_t device, uint8_t channel, uint16_t mode) {
   I2cWrite16(Ads1115[device].address, ADS1115_REG_POINTER_CONFIG, config, Ads1115[device].bus);
 }
 
-int16_t Ads1115GetConversion(uint32_t device, uint8_t channel) {
-  Ads1115StartComparator(device, channel, ADS1115_REG_CONFIG_MODE_SINGLE);
-  // Wait for the conversion to complete
-  delay(ADS1115_CONVERSIONDELAY);
-  // Read the conversion results
-  I2cRead16(Ads1115[device].address, ADS1115_REG_POINTER_CONVERT, Ads1115[device].bus);
+void Ads1115ConversionCycle()
+{
+  uint32_t i;
+  
+  // Read conversion result from last cycle.
+  for (i = 0; i < ads1115_count; i++)
+  {
+    // First check if previous conversion is already finished. May be pending due to task jitter.
+    uint16_t flag = I2cRead16(Ads1115[i].address, ADS1115_REG_POINTER_CONFIG, Ads1115[i].bus);
+    if ((flag & ADS1115_REG_CONFIG_OS_MASK) == ADS1115_REG_CONFIG_OS_BUSY)
+    {
+      // If no, do nothing and wait for the next cycle.
+      return;
+    }
+    // If yes, copy the result to a internal variable.
+    uint16_t res = I2cRead16(Ads1115[i].address, ADS1115_REG_POINTER_CONVERT, Ads1115[i].bus);
+    Ads1115[i].values[ads1115_cStateChannel] = (int16_t)res;
+  }
 
-  Ads1115StartComparator(device, channel, ADS1115_REG_CONFIG_MODE_CONTIN);
-  delay(ADS1115_CONVERSIONDELAY);
-  // Read the conversion results
-  uint16_t res = I2cRead16(Ads1115[device].address, ADS1115_REG_POINTER_CONVERT, Ads1115[device].bus);
-  return (int16_t)res;
+  // Switch to next channel.
+  ads1115_cStateChannel++;
+  if (ads1115_cStateChannel >= ads1115_channels)
+  {
+    ads1115_cStateChannel = 0;
+  }
+
+  // Trigger conversion on next channel/device.
+  for (i = 0; i < ads1115_count; i++)
+  {
+    Ads1115StartComparator(i, ads1115_cStateChannel, ADS1115_REG_CONFIG_MODE_SINGLE | ADS1115_REG_CONFIG_OS_SINGLE);
+  }
 }
+
+inline int16_t Ads1115GetConversion(uint32_t device, uint8_t channel)
+{
+  return (Ads1115[device].values[channel]);
+}
+
 
 /********************************************************************************************/
 
 void Ads1115Detect(void) {
   // Set default mode and range
   ads1115_channels = ADS1115_SINGLE_CHANNELS;
-  ads1115_range = ADS1115_REG_CONFIG_PGA_6_144V;
+  ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
+  ads1115_range = ADS1115_REG_CONFIG_PGA_1_024V;
+  ads1115_cStateChannel = 0;
   for (uint32_t bus = 0; bus < MAX_I2C; bus++) {
     for (uint32_t i = 0; i < sizeof(ads1115_addresses); i++) {
       if (!I2cSetDevice(ads1115_addresses[i], bus)) { continue; }
@@ -183,7 +212,7 @@ void Ads1115Detect(void) {
           I2cValidRead16(&buffer, ads1115_addresses[i], ADS1115_REG_POINTER_CONFIG, bus)) {
         Ads1115[ads1115_count].address = ads1115_addresses[i];
         Ads1115[ads1115_count].bus = bus;
-        Ads1115StartComparator(ads1115_count, 0, ADS1115_REG_CONFIG_MODE_CONTIN);
+        Ads1115StartComparator(ads1115_count, 0, ADS1115_REG_CONFIG_MODE_SINGLE | ADS1115_REG_CONFIG_OS_SINGLE);
         I2cSetActiveFound(Ads1115[ads1115_count].address, "ADS1115", Ads1115[ads1115_count].bus);
         ads1115_count++;
         if (4 == ads1115_count) { return; }
@@ -285,20 +314,21 @@ bool ADS1115_Command(void) {
     switch (XdrvMailbox.data[0]) {
       case 'D':
         ads1115_channels = ADS1115_DIFFERENTIAL_CHANNELS;
+        ads1115_channelMode = ADS1115_DIFF_CHANNEL_MODE;
         break;
       case 'S':
         ads1115_channels = ADS1115_SINGLE_CHANNELS;
+        ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
     }
-//    uint32_t range_index = atoi((const char*)XdrvMailbox.data[1]);    
-    uint32_t range_index = atoi((const char*)XdrvMailbox.data +1);    
+    uint32_t range_index = atoi((const char*)&XdrvMailbox.data[1]);    
     if ((range_index >= 0) && (range_index <= 5)) {
       ads1115_range = ads1115_ranges[range_index];
     }
   }
-  const char ds[2][13] = { "Differential", "Single ended" };
+  const char ds[2][13] = { "Single ended", "Differential" };
   const uint16_t r[6] = { 6144, 4096, 2048, 1024, 512, 256 };
   Response_P("{\"ADS1115\":{\"Settings\":\"%c%u\",\"Mode\":\"%s\",\"Range\":%u,\"Unit\":\"mV\"}}",
-    ds[(ads1115_channels>>1)-1][0], ads1115_range>>9, ds[(ads1115_channels>>1)-1], r[ads1115_range>>9]);
+    ds[ads1115_channelMode][0], ads1115_range>>9, ds[ads1115_channelMode], r[ads1115_range>>9]);
   return true;
 }
 
@@ -317,11 +347,12 @@ bool Xsns12(uint32_t function)
   }
   else if (ads1115_count) {
     switch (function) {
-#ifdef USE_RULES
       case FUNC_EVERY_250_MSECOND:
+        Ads1115ConversionCycle();  
+#ifdef USE_RULES
         AdsEvery250ms();
-        break;
 #endif  // USE_RULES
+        break;
       case FUNC_JSON_APPEND:
         Ads1115Show(1);
         break;

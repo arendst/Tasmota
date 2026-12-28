@@ -288,7 +288,7 @@ void WindMeterShow(bool json)
 bool Xsns68Cmnd(void)
 {
   if (ArgC() > 1) {
-    char argument[XdrvMailbox.data_len];
+    char argument[XdrvMailbox.data_len +1];
     switch (XdrvMailbox.payload) {
       case 1:
         Settings->windmeter_radius = (uint16_t)strtol(ArgV(argument, 2), nullptr, 10);

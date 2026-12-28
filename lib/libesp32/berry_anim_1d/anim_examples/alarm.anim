@@ -1,0 +1,11 @@
+# @desc Alarm: red stripes run from the middle to both ends, over a red that pulses
+# @category Home and status
+
+# @param period 200ms..3s
+anim alarm(color = 0xFF0000, period = 600ms) {
+  draw color * sin(saw(period), 10%, 40%)
+  draw color * sq(tile(6px) + saw(period)) * bar(0, len / 2)         # toward the start
+  draw color * sq(tile(6px) - saw(period)) * bar(len / 2, len)       # toward the end
+}
+
+run alarm

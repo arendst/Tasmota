@@ -623,24 +623,25 @@ float TuyaAdjustedTemperature(int16_t packetValue, uint8_t res)
 \*********************************************************************************************/
 
 void TuyaAddMcuFunc(uint8_t fnId, uint8_t dpId) {
-  bool added = false;
-
   if (fnId == 0 || dpId == 0) { // Delete entry
     for (uint8_t i = 0; i < MAX_TUYA_FUNCTIONS; i++) {
-      if ((dpId > 0 && Settings->tuya_fnid_map[i].dpid == dpId) || (fnId > TUYA_MCU_FUNC_NONE && Settings->tuya_fnid_map[i].fnid == fnId)) {
+      if ((dpId > 0 && Settings->tuya_fnid_map[i].dpid == dpId) ||
+          (fnId > TUYA_MCU_FUNC_NONE && Settings->tuya_fnid_map[i].fnid == fnId)) {
         Settings->tuya_fnid_map[i].fnid = TUYA_MCU_FUNC_NONE;
         Settings->tuya_fnid_map[i].dpid = 0;
         break;
       }
     }
-  } else { // Add or update
+  } else {             // Add or update
+    bool added = false;
     for (uint8_t i = 0; i < MAX_TUYA_FUNCTIONS; i++) {
-      if (Settings->tuya_fnid_map[i].dpid == dpId || Settings->tuya_fnid_map[i].dpid == 0 || Settings->tuya_fnid_map[i].fnid == fnId || Settings->tuya_fnid_map[i].fnid == 0) {
-        if (!added) { // Update entry if exisiting entry or add
+      if (Settings->tuya_fnid_map[i].fnid == fnId || Settings->tuya_fnid_map[i].fnid == TUYA_MCU_FUNC_NONE) {
+        if (!added) {  // Update entry if exisiting entry or add
           Settings->tuya_fnid_map[i].fnid = fnId;
           Settings->tuya_fnid_map[i].dpid = dpId;
           added = true;
-        } else if (Settings->tuya_fnid_map[i].dpid == dpId || Settings->tuya_fnid_map[i].fnid == fnId) { // Remove existing entry if added to empty place
+        }
+        else {         // Remove existing entry if added to empty place
           Settings->tuya_fnid_map[i].fnid = TUYA_MCU_FUNC_NONE;
           Settings->tuya_fnid_map[i].dpid = 0;
         }
@@ -1922,17 +1923,20 @@ void TuyaNormalPowerModePacketProcess(void)
         uint8_t key1_gpio = pTuya->buffer[7];
         bool key1_set = false;
         bool led1_set = false;
-        for (uint32_t i = 0; i < nitems(Settings->my_gp.io); i++) {
-          if (Settings->my_gp.io[i] == AGPIO(GPIO_LED1)) led1_set = true;
-          else if (Settings->my_gp.io[i] == AGPIO(GPIO_KEY1)) key1_set = true;
-        }
-        if (!Settings->my_gp.io[led1_gpio] && !led1_set) {
-          Settings->my_gp.io[led1_gpio] = AGPIO(GPIO_LED1);
-          TasmotaGlobal.restart_flag = 2;
-        }
-        if (!Settings->my_gp.io[key1_gpio] && !key1_set) {
-          Settings->my_gp.io[key1_gpio] = AGPIO(GPIO_KEY1);
-          TasmotaGlobal.restart_flag = 2;
+        if ((led1_gpio < nitems(Settings->my_gp.io)) &&
+            (key1_gpio < nitems(Settings->my_gp.io))) {
+          for (uint32_t i = 0; i < nitems(Settings->my_gp.io); i++) {
+            if (Settings->my_gp.io[i] == AGPIO(GPIO_LED1)) led1_set = true;
+            else if (Settings->my_gp.io[i] == AGPIO(GPIO_KEY1)) key1_set = true;
+          }
+          if (!Settings->my_gp.io[led1_gpio] && !led1_set) {
+            Settings->my_gp.io[led1_gpio] = AGPIO(GPIO_LED1);
+            TasmotaGlobal.restart_flag = 2;
+          }
+          if (!Settings->my_gp.io[key1_gpio] && !key1_set) {
+            Settings->my_gp.io[key1_gpio] = AGPIO(GPIO_KEY1);
+            TasmotaGlobal.restart_flag = 2;
+          }
         }
       }
       // next send now done as part of startup state machine

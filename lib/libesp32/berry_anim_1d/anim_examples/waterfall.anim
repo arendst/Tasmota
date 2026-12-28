@@ -1,0 +1,14 @@
+# @desc Waterfall: water rushing to the end of the strip, where it lands in a spray
+# @category Water, sky and nature
+
+palette falls = [0x003080, 0x0070D0, 0x60C0FF, 0xFFFFFF, 0x0070D0, 0x003080]
+
+# @param speed 30%..400%
+anim waterfall(speed = 100%) {
+  field mist
+  every 40ms { mist = max(mist * 70%, spark(30%) * bar(len - 5px, len, 3px)) }
+  draw falls[noise(tile(9px), 2s, 900ms / speed)]
+  draw 0xFFFFFF * mist * 80% add
+}
+
+run waterfall

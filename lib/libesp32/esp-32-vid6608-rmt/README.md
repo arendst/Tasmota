@@ -1,5 +1,7 @@
 # ESP-IDF library to drive Automotive gauge drivers using HW RMT driver
 
+![Moving example](doc/output.gif)
+
 This library implements driver for native ESP-IDF framework
 for following driver chips for analog automotive gauges (Switec X25.168, X27.168 and clones) with microstepping support:
 
@@ -25,7 +27,7 @@ Only the ESP-32 is supported. All chips has minimum 2 RMT channels.
 
 This library has following features:
 
-* More precise Datasheet complaince
+* More precise Datasheet compliance
 * Another smoothing method (requires less calculations)
 * Optimized homing
 * Extended API's

@@ -1214,7 +1214,7 @@ void CmndModbusTCPStart(void)
 
   if (ArgC() == 2)
   {
-    char sub_string[XdrvMailbox.data_len];
+    char sub_string[XdrvMailbox.data_len +1];
     modbusBridgeTCP.ip_filter.fromString(ArgV(sub_string, 2));
   }
   else
@@ -1261,7 +1261,7 @@ void CmndModbusTCPConnect(void)
 
   if (ArgC() == 2)
   {
-    char sub_string[XdrvMailbox.data_len];
+    char sub_string[XdrvMailbox.data_len +1];
     WiFiClient new_client;
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_TCP "MBS: MBRTCP Connecting to %s on port %d"), ArgV(sub_string, 2), tcp_port);
     if (new_client.connect(ArgV(sub_string, 2), tcp_port))

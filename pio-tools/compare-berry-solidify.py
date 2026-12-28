@@ -61,6 +61,7 @@ MODULES = [
     join("lib", "libesp32", "berry_tasmota"),
     join("lib", "libesp32", "berry_matter"),
     join("lib", "libesp32", "berry_animation"),
+    join("lib", "libesp32", "berry_anim_1d"),
     join("lib", "libesp32", "berry_custom"),
     join("lib", "libesp32_lvgl", "lv_binding_berry"),
     join("lib", "libesp32_lvgl", "lv_haspmota"),

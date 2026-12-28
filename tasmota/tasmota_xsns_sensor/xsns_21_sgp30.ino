@@ -58,7 +58,7 @@ void sgp30_Init(void) {
 }
 
 //#define POW_FUNC pow
-#define POW_FUNC FastPrecisePow
+#define POW_FUNC FastPrecisePowf
 
 float sgp30_AbsoluteHumidity(float temperature, float humidity) {
   //taken from https://carnotcycle.wordpress.com/2012/08/04/how-to-convert-relative-humidity-to-absolute-humidity/

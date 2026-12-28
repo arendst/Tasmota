@@ -1,0 +1,10 @@
+# @desc Running lights: smooth waves of light running to the end of the strip
+# @category Comets and chases
+
+# @param size 3px..40px
+# @param period 200ms..5s
+anim running_lights(color = 0x40A0FF, size = 8px, period = 1200ms) {
+  draw color * sin(tile(size) - saw(period))
+}
+
+run running_lights

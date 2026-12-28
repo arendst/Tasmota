@@ -77,6 +77,29 @@ void uDisplay::pushColors(uint16_t *data, uint32_t len, boolean not_swapped) {  
     }
 }
 
+// Block until all queued SPI DMA transfers are complete (no-op without DMA or nothing pending).
+// With async DMA, pushColors() returns before the transfer ends: Tasmota calls this before any
+// Arduino SPI transaction on the same bus (registered with SpiSetPendingWait() by xdsp_17_universal).
+void uDisplay::dmaWait(void) {
+#ifdef ESP32
+    if (spiController) {
+        spiController->dmaWait();
+    }
+#endif
+}
+
+// SPI bus number (1 or 2) if the display uses async DMA, i.e. may leave transfers running
+// in background after returning; 0 otherwise
+uint8_t uDisplay::asyncDmaBus(void) {
+#ifdef ESP32
+    if (spiController && lvgl_param.use_dma && lvgl_param.async_dma) {
+        uint8_t bus = spiController->spi_config.bus_nr;
+        if ((1 == bus) || (2 == bus)) { return bus; }
+    }
+#endif
+    return 0;
+}
+
 // convert to mono, these are framebuffer based
 void uDisplay::pushColorsMono(uint16_t *data, uint32_t len, bool rgb16_swap) {
   // pixel is white if at least one of the 3 components is above 50%

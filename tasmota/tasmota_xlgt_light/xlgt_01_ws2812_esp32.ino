@@ -50,6 +50,7 @@ void (* const Ws2812Command[])(void) PROGMEM = {
   &CmndLed, &CmndPixels, &CmndRotation, &CmndWidth, &CmndStepPixels, &CmndPixelType };
 
 #include <TasmotaLED.h>
+#include <TasmotaLEDPusher.h>
 
 const uint16_t kLedType = 0;
 // select the right pixel size
@@ -299,8 +300,8 @@ void Ws2812Gradient(uint32_t schemenr)
   if (scheme.count < 2) { return; }
 
   uint32_t repeat = kWsRepeat[Settings->light_width];  // number of scheme.count per ledcount
-  uint32_t range = (uint32_t)ceil((float)Settings->light_pixels / (float)repeat);
-  uint32_t gradRange = (uint32_t)ceil((float)range / (float)(scheme.count - 1));
+  uint32_t range = (Settings->light_pixels + repeat - 1) / repeat;
+  uint32_t gradRange = (range + (scheme.count - 1) - 1) / (scheme.count - 1);
   uint32_t speed = ((Settings->light_speed * 2) -1) * (STATES / 10);
   uint32_t offset = speed > 0 ? Light.strip_timer_counter / speed : 0;
 
@@ -698,6 +699,14 @@ void Ws2812ModuleSelected(void)
   }
 }
 
+void Ws2812CanShowWait(void) {
+  if (strip) {
+    while (!strip->CanShow()) {
+      yield();
+    }
+  }
+}
+
 #ifdef ESP32
 #ifdef USE_BERRY
 /********************************************************************************************/
@@ -726,14 +735,6 @@ uint32_t Ws2812PixelsSize(void) {
 bool Ws2812CanShow(void) {
   if (strip) { return strip->CanShow(); }
   return false;
-}
-
-void Ws2812CanShowWait(void) {
-  if (strip) {
-    while (!strip->CanShow()) {
-      yield();
-    }
-  }
 }
 
 bool Ws2812IsDirty(void) {

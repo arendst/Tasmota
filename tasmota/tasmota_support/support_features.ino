@@ -393,7 +393,7 @@ constexpr uint32_t feature[] = {
 #if defined(USE_ENERGY_SENSOR) && defined(USE_ADE7953)
   0x01000000 |  // xnrg_07_ade7953.ino
 #endif
-#if defined(USE_I2C) && defined(USE_SPS30)
+#if defined(USE_SPS30_SHDLC) || (defined(USE_I2C) && defined(USE_SPS30))
   0x02000000 |  // xsns_44_sps30.ino
 #endif
 #if defined(USE_I2C) && defined(USE_VL53L0X)
@@ -873,7 +873,7 @@ constexpr uint32_t feature[] = {
 #if defined(USE_I2C) && defined(USE_TC74)
   0x00400000 |  // xsns_108_tc74.ino
 #endif
-#if defined(USE_I2C) && defined(USE_PCA9557)
+#if defined(USE_I2C) && (defined(USE_PCA9557) || defined(USE_TCA9554) || defined(USE_PCA9538))
   0x00800000 |  // xdrv_69_pca9557.ino
 #endif
 #if defined(USE_I2C) && defined(USE_SGP4X)
@@ -982,7 +982,9 @@ constexpr uint32_t feature[] = {
 #ifdef USE_LOCATION
   0x04000000 |  // xdrv_95_location
 #endif
-//  0x08000000 |  // 
+#if defined(USE_I2C) && defined(USE_MCP41U83)
+  0x08000000 |  // xdrv_96_mcp41u83
+#endif
 //  0x10000000 |  // 
 //  0x20000000 |  //
 //  0x40000000 |  //

@@ -1,0 +1,33 @@
+# @desc Night train: white headlights and amber windows glide into a station, the doors light up, then the red tail lamp slips away
+# @category Comets and chases
+
+# @param period 7s..28s
+anim night_train(period = 13s, windows = 0xFFB048) {
+  let cars = max(3, min(7, len / 16px))
+  let car = len * 72% / cars
+  let clock = t % period
+  let arrival = period * 38%
+  let departure = period * 61%
+  let platform = len * 91%
+  # The remaining braking distance falls as time squared. The departure is its mirror.
+  let brake = scale(clock, 0, arrival, platform + 2px, 0px)
+  let exit_run = scale(clock, departure, period, 0px, len - platform + (cars + 1) * car + 2px)
+  let nose = platform - scale(clock, 0, arrival, brake, 0px) + scale(clock, departure, period, 0px, exit_run)
+  let first = nose - car * 45%
+  let tail = first - cars * car
+  let doors = scale(clock, arrival, arrival + period / 22, 0%, 100%) - scale(clock, departure - period / 22, departure, 0%, 100%)
+  draw 0x01030A
+  draw 0x0A1628 * bar(len * 28%, platform, 1px)              # moonlit platform
+  draw 0x102034 * bar(tail, nose, 0.4px)                     # blue coachwork
+  for i in cars {
+    let front = first - i * car
+    draw windows * bar(front - car * 32%, front - car * 12%)
+    draw windows * bar(front - car * 67%, front - car * 46%) * 75%
+    draw 0xCAFFF0 * blob(front - car * 85%, car / 8, 0.4px) * doors
+  }
+  draw 0xFF2414 * blob(tail, max(0.8px, car / 9), 0.5px)    # the last coach
+  draw 0xFFF3DC * blob(nose, max(0.7px, car / 9), 0.6px)
+  draw 0xD6E9FF * blob(nose - car / 4, max(0.7px, car / 9), 0.4px)
+}
+
+run night_train

@@ -1,0 +1,11 @@
+# @desc Ocean: slow blue noise with a layer of white foam
+# @category Water, sky and nature
+
+palette ocean = [0x000820, 0x003060, 0x0080A0, 0x40C0C0, 0x003060, 0x000820]
+
+anim waves {
+  draw ocean[noise(x * 3, 9s, 40s)]
+  draw 0xFFFFFF * noise(x * 6, 4s, -25s) * 20% add
+}
+
+run waves

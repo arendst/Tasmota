@@ -1254,7 +1254,7 @@ uint32_t IRrecv::ticksLow(const uint32_t usecs, const uint8_t tolerance,
                           const uint16_t delta) {
   // max() used to ensure the result can't drop below 0 before the cast.
   return (static_cast<uint32_t>(std::max(
-      static_cast<int32_t>(usecs * (1.0 - _validTolerance(tolerance) / 100.0) -
+      static_cast<int32_t>(usecs * (100 - _validTolerance(tolerance)) / 100 -
           delta),
       static_cast<int32_t>(0))));
 }
@@ -1266,8 +1266,7 @@ uint32_t IRrecv::ticksLow(const uint32_t usecs, const uint8_t tolerance,
 /// @return Nr. of ticks.
 uint32_t IRrecv::ticksHigh(const uint32_t usecs, const uint8_t tolerance,
                            const uint16_t delta) {
-  return (static_cast<uint32_t>(usecs * (1.0 + _validTolerance(tolerance) /
-                                100.0)) + 1 + delta);
+  return (usecs * (100 + _validTolerance(tolerance)) / 100 + 1 + delta);
 }
 
 /// Check if we match a pulse(measured) with the desired within
@@ -1430,9 +1429,10 @@ bool IRrecv::matchSpaceRange(const uint32_t measured, const uint32_t desired,
 /// @return 0 if newval is shorter, 1 if it is equal, & 2 if it is longer.
 /// @note Use a tolerance of 20%
 uint16_t IRrecv::compare(const uint16_t oldval, const uint16_t newval) {
-  if (newval < oldval * 0.8)
+  // Integer version of "newval < oldval * 0.8"
+  if (newval * 5 < oldval * 4)
     return 0;
-  else if (oldval < newval * 0.8)
+  else if (oldval * 5 < newval * 4)
     return 2;
   else
     return 1;

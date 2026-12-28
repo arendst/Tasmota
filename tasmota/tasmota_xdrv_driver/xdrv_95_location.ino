@@ -325,12 +325,18 @@ void LocationAppendFixed(const char* key, int32_t value, uint32_t decimals) {
 }
 #endif  // LOCATION_HAS_POSE
 
+// Print micro degrees as degrees with 6 decimals
+void LocationMicroDegreeToStr(int32_t value, char* str, size_t size) {
+  uint32_t abs_value = (value < 0) ? -(uint32_t)value : value;
+  snprintf_P(str, size, PSTR("%s%u.%06u"), (value < 0) ? "-" : "", abs_value / 1000000, abs_value % 1000000);
+}
+
 // Append "Location":{...} without leading comma
 void LocationResponseAppend(void) {
   char lat[16];
   char lon[16];
-  dtostrfd((double)Settings->latitude / 1000000, 6, lat);
-  dtostrfd((double)Settings->longitude / 1000000, 6, lon);
+  LocationMicroDegreeToStr(Settings->latitude, lat, sizeof(lat));
+  LocationMicroDegreeToStr(Settings->longitude, lon, sizeof(lon));
   ResponseAppend_P(PSTR("\"" D_JSON_LOCATION "\":{\"Lat\":%s,\"Lon\":%s,\"Alt\":%d"),
     lat, lon, Settings->altitude);
 #ifdef LOCATION_HAS_POSE

@@ -1,0 +1,19 @@
+# @desc Northern lights: slow green curtains with violet edges, and now and then a brighter streak
+# @category Water, sky and nature
+# @featured 3
+
+# other colors for the palette below, which the simulator offers in a list
+# @palette Green and violet = [0x002818, 0x00C060, 0x40FFB0, 0x8040FF, 0x002818]
+# @palette Rose = [0x200818, 0xC02050, 0xFF70A0, 0x8040FF, 0x200818]
+# @palette Ice blue = [0x001028, 0x0060C0, 0x40D0FF, 0x80FFE0, 0x001028]
+palette aurora = [0x002818, 0x00C060, 0x40FFB0, 0x8040FF, 0x002818]
+
+# @param speed 30%..400%
+anim northern_lights(speed = 100%) {
+  # curtains: the palette indexed by slow noise, with an uneven brightness
+  draw aurora[noise(x * 2, 12s / speed, 60s / speed)] * noise(x * 3, 7s / speed)
+  # a pale streak that wanders and comes and goes
+  draw 0xC0FFE0 * blob(drift(9s / speed, 0, len), 2px, 10px) * drift(5s / speed, 0%, 50%) add
+}
+
+run northern_lights

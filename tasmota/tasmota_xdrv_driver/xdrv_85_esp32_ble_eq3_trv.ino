@@ -327,6 +327,7 @@ struct eq3_device_t {
   uint32_t cryptState       : 1;  // Bit 12
   uint32_t BTHomeAdvert     : 1;  // Bit 13
   uint32_t Changed          : 1;  // Bit 14
+  int16_t wheelEvent;        // 2 Bytes
   union {                    // 1 Byte
     uint8_t Status2;
     struct {
@@ -340,7 +341,9 @@ struct eq3_device_t {
     };
   };
   int8_t RSSI;               // 1 Byte
+#ifdef USE_HOME_ASSISTANT
   uint8_t nextDiscoveryData; // 1 Byte
+#endif //USE_HOME_ASSISTANT
   uint8_t ValvePos;          // 1 Byte
   uint8_t Firmware;          // 1 Byte
   uint8_t battPercent;       // 1 Byte
@@ -349,6 +352,9 @@ struct eq3_device_t {
   uint8_t holidayEndDay;     // 1 Byte
   uint8_t holidayEndHour;    // 1 Byte
   uint8_t holidayEndMinute;  // 1 Byte
+  uint8_t lastEventPktID;    // 1 Byte
+  uint8_t sentEventPktID;    // 1 Byte
+  uint8_t buttonEvent[3];    // 3 Bytes
   uint8_t addr[6];           // 6 Bytes
 };
 
@@ -368,7 +374,10 @@ uint8_t EQ3Retries = 4;
 uint8_t EQ3OnlyAliased = 0;
 bool opInProgress = false;
 bool EQ3AliasAsTopic = true;
+#ifdef USE_HOME_ASSISTANT
 int EQ3CurrentSingleSlot = 0;
+#endif //USE_HOME_ASSISTANT
+
 
 uint8_t EQ3TopicStyle = 1;
 bool EQ3HideFailedPoll = true;
@@ -462,7 +471,6 @@ bool EQ3Operation(const uint8_t* MAC, const uint8_t* data, int datalen, int cmdt
   NimBLEAddress addr((uint8_t*)MAC, 0); //type 0 is public
   op->addr = addr;
 
-  bool havechar = false;
   op->serviceUUID = NimBLEUUID(EQ3_Svc);
   op->characteristicUUID = NimBLEUUID(EQ3_rw_Char);
   op->notificationCharacteristicUUID = NimBLEUUID(EQ3_notify_Char);
@@ -803,7 +811,9 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
 
   uint32_t pos = 1;
   bool firstTemp = true;
+  uint8_t buttonIdx = 0;
   float floatVal;
+  uint16_t uint16Val;
   while (pos < ServiceDataLength) {
     switch (ServiceData[pos]) {
       case 0x02: // Temp
@@ -826,10 +836,11 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
       case 0x0C: // Voltage
         pos += 3;
         if (pos > ServiceDataLength) break;
-        floatVal = (ServiceData[pos - 2] | ServiceData[pos - 1] << 8) * 0.001f;
+        uint16Val = ServiceData[pos - 2] | (ServiceData[pos - 1] << 8);
+        floatVal = uint16Val * 0.001f;
         eq3->Changed |= (eq3->battVolt != floatVal);
         eq3->battVolt = floatVal;
-        eq3->battPercent = changeUIntScale(floatVal * 1000, 2200, 3000, 0, 100); // Map 2.2V-3.0V to 0%-100%
+        eq3->battPercent = changeUIntScale(uint16Val, 2200, 3000, 0, 100); // Map 2.2V-3.0V to 0%-100%
         eq3->battVoltValid = true;
         AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec ADV Batt: %3_f (%u%%)", addrStr(addr), &eq3->battVolt, eq3->battPercent);
         break;
@@ -850,7 +861,7 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
           // Force poll if mode changed to HOLIDAY to get holiday end
           if (eq3->Mode == 2) {
             eq3->holidayEndValid = false;
-            EQ3Send(eq3->addr, TRV_POLL, nullptr, nullptr, 1);
+            eq3->lastStatusTime = 1;
           }
         }
         eq3->modeValid = true;
@@ -896,17 +907,21 @@ void TaskEQ3ParseBTHome(BLE_ESP32::ble_advertisment_t* pStruct) {
       case 0x00: // Event packet ID
         pos += 2;
         if (pos > ServiceDataLength) break;
-        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Event packet ID: 0x%02X", addrStr(addr), ServiceData[pos - 1]);
+        eq3->lastEventPktID = ServiceData[pos - 1];
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Event packet ID: 0x%02X", addrStr(addr), eq3->lastEventPktID);
         break;
       case 0x3A: // Button event
         pos += 2;
         if (pos > ServiceDataLength) break;
-        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Button event: 0x%02X", addrStr(addr), ServiceData[pos - 1]);
+        if (buttonIdx > 2) break;
+        eq3->buttonEvent[buttonIdx++] = ServiceData[pos - 1];
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Button event: 0x%02X", addrStr(addr), eq3->buttonEvent[buttonIdx - 1]);
         break;
       case 0x3C: // Wheel event
         pos += 3;
         if (pos > ServiceDataLength) break;
-        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Wheel event: 0x%02X 0x%02X", addrStr(addr), ServiceData[pos - 2], ServiceData[pos - 1]);
+        eq3->wheelEvent = (int16_t)ServiceData[pos - 1] * (ServiceData[pos - 2] * 2 - 3);
+        AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Rec Wheel event: %d", addrStr(addr), eq3->wheelEvent);
         break;
       default:
         AddLog(LOG_LEVEL_INFO, "EQ3: %s: Rec unhandled ADV 0x%02X", addrStr(addr), ServiceData[pos]);
@@ -923,7 +938,6 @@ int TaskEQ3advertismentCallback(BLE_ESP32::ble_advertisment_t* pStruct)
 
   int8_t RSSI = pStruct->RSSI;
   const uint8_t* addr = pStruct->addr;
-  std::string sname = advertisedDevice->getName();
 
   // Filter devices by alias
   const char* alias = BLE_ESP32::getAlias(addr);
@@ -937,7 +951,8 @@ int TaskEQ3advertismentCallback(BLE_ESP32::ble_advertisment_t* pStruct)
   bool found = matchPrefix(addr);
 
   // Identify device by device name; active scan needed
-  if (!found) {
+  if (!found && advertisedDevice->haveName()) {
+    const std::string& sname = advertisedDevice->getName();
     for (const char* eq3Name : EQ3Names) {
       if (sname.starts_with(eq3Name)) {
         found = true;
@@ -1011,10 +1026,18 @@ void EQ3EverySecond(void) {
       AddLog(LOG_LEVEL_INFO, "EQ3: %s: Timed out -> removed", addrStr(device.addr));
       device = eq3_device_t{};
     }
-    if (device.Changed) {
+    if (device.Changed || device.lastEventPktID != device.sentEventPktID) {
       AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: Value changed -> publish update", addrStr(device.addr));
       Response_P("{");
       EQ3publishMain(&device);
+      if (device.sentEventPktID != device.lastEventPktID) {
+        uint8_t i = 0;
+        for (auto button : device.buttonEvent) {
+          ResponseAppend_P(",\"Btn%d\":%d", ++i, button);
+        }
+        ResponseAppend_P(",\"Wheel\":%d", device.wheelEvent);
+        device.sentEventPktID = device.lastEventPktID;
+      }
       ResponseJsonEnd();
       MqttPublish(topicPrefix((int)STAT, device.addr, BLE_ESP32::getAlias(device.addr)), false);
       device.Changed = false;
@@ -1158,9 +1181,15 @@ void EQ3Show(void)
         }
         WSContentSend_P(HTTP_EQ3_STATUS2, modeTitle, web_mode_icons[device.Mode]);
       }
-      if (device.batteryValid) WSContentSend_P(HTTP_EQ3_STATUS2,
-          (device.battPercent && device.battVoltValid) ? (String(device.battPercent) + "%") : (device.Battery ? D_LOW : D_OK),
-          device.Battery ? "🪫" : "🔋");
+      if (device.batteryValid) {
+        char battStr[5];
+        const char* battTitle = device.Battery ? D_LOW : D_OK;
+        if (device.battVoltValid) {
+          snprintf(battStr, sizeof(battStr), "%u%%", device.battPercent);
+          battTitle = battStr;
+        }
+        WSContentSend_P(HTTP_EQ3_STATUS2, battTitle, device.Battery ? "🪫" : "🔋");
+      }
     }
 
     WSContentSend_P(" <span title='" D_RSSI " %s' class='si'>", rssi);
@@ -1208,7 +1237,7 @@ void EQ3publishMain(eq3_device_t* eq3) {
     if (eq3->Mode == 1) {
       // If in manual mode (1), report "heat" only if temperature is above 4.5°C (op->dataNotify[5] > 9)
       // and the valve is actually open (op->dataNotify[3] > 0). Otherwise, report "off".
-      hass_mode = (eq3->TargetTemp > 4.5 && eq3->ValvePos) ? "heat" : "off";
+      hass_mode = (eq3->TargetTemp > 4.5f && eq3->ValvePos) ? "heat" : "off";
     }
     ResponseAppend_P(",\"hassmode\":\"%s\"", hass_mode);
   }
@@ -1288,8 +1317,8 @@ int EQ3Send(const uint8_t* addr, uint8_t CmdIdx, const char* param1, const char*
     case TRV_SETTEMP: {
       if (!*param1) return -1;
 
-      float ftemp = atof(param1);
-      if (ftemp < 4.5) ftemp = 4.5;
+      float ftemp = strtof(param1, nullptr);
+      if (ftemp < 4.5f) ftemp = 4.5f;
       if (ftemp > 30) ftemp = 30;
 
       d[0] = 0x41;
@@ -1301,9 +1330,9 @@ int EQ3Send(const uint8_t* addr, uint8_t CmdIdx, const char* param1, const char*
     case TRV_OFFSET: {
       if (!*param1) return -1;
 
-      float ftemp = atof(param1);
-      if (ftemp < -3.5) ftemp = -3.5;
-      if (ftemp > 3.5) ftemp = 3.5;
+      float ftemp = strtof(param1, nullptr);
+      if (ftemp < -3.5f) ftemp = -3.5f;
+      if (ftemp > 3.5f) ftemp = 3.5f;
 
       d[0] = 0x13;
       d[1] = (int8_t)(ftemp * 2 + 7);
@@ -1316,13 +1345,13 @@ int EQ3Send(const uint8_t* addr, uint8_t CmdIdx, const char* param1, const char*
 
       d[0] = 0x11;
 
-      float ftemp = atof(param1);
-      if (ftemp < 4.5) ftemp = 4.5;
+      float ftemp = strtof(param1, nullptr);
+      if (ftemp < 4.5f) ftemp = 4.5f;
       if (ftemp > 30)  ftemp = 30;
       d[1] = (uint8_t)(ftemp * 2);
 
-      ftemp = atof(param2);
-      if (ftemp < 4.5) ftemp = 4.5;
+      ftemp = strtof(param2, nullptr);
+      if (ftemp < 4.5f) ftemp = 4.5f;
       if (ftemp > 30)  ftemp = 30;
       d[2] = (uint8_t)(ftemp * 2);
 
@@ -1333,8 +1362,8 @@ int EQ3Send(const uint8_t* addr, uint8_t CmdIdx, const char* param1, const char*
     case TRV_SETWINDOWTEMPDUR: {
       if (!*param1 || !*param2) return -1;
 
-      float ftemp = atof(param1);
-      if (ftemp < 4.5) ftemp = 4.5;
+      float ftemp = strtof(param1, nullptr);
+      if (ftemp < 4.5f) ftemp = 4.5f;
       if (ftemp > 30)  ftemp = 30;
 
       uint8_t dur = atoi(param2);
@@ -1358,14 +1387,14 @@ int EQ3Send(const uint8_t* addr, uint8_t CmdIdx, const char* param1, const char*
       uint8_t dd   = (p2 && p2[0] == '-') ? (int)strtol(p2 + 1, &p3, 10) : 255;
       uint8_t hour = (p3 && p3[0] == ',') ? (int)strtol(p3 + 1, &p4, 10) : 255;
       uint8_t min  = (p4 && p4[0] == ':') ? (int)strtol(p4 + 1, &p5, 10) : 255;
-      float ftemp = atof(param2);
+      float ftemp = strtof(param2, nullptr);
 
       AddLog(BLE_ESP32::BLELogLevel[LOG_LEVEL_DEBUG], "EQ3: %s: setholiday: %02d-%02d-%02d,%02d:%02d %1_f", addrStr(addr), yy, mm, dd, hour, min, &ftemp);
 
       if (yy > 99 || !mm || mm > 12 || !dd || dd > 31 || hour > 23 || min > 59) return -1;
 
-      if (ftemp < 4.5)  ftemp = 4.5;
-      if (ftemp > 29.5) ftemp = 29.5; // Cannot be set to more than 29.5 in this command
+      if (ftemp < 4.5f)  ftemp = 4.5f;
+      if (ftemp > 29.5f) ftemp = 29.5f; // Cannot be set to more than 29.5 in this command
 
       d[0] = 0x40;
       d[1] = (uint8_t)(ftemp * 2 + 128);
@@ -1501,7 +1530,7 @@ int EQ3Send(const uint8_t* addr, uint8_t CmdIdx, const char* param1, const char*
 
         if (hh > 24 || mm > 59) return -1;
 
-        if (ftemp < 4.5) ftemp = 4.5;
+        if (ftemp < 4.5f) ftemp = 4.5f;
         if (ftemp > 30)  ftemp = 30;
 
         temps[i] = (uint8_t)(ftemp * 2);
@@ -1675,8 +1704,7 @@ static char tmp[120];
 
 bool mqtt_direct() {
   char stopic[TOPSZ];
-  strncpy(stopic, XdrvMailbox.topic, TOPSZ);
-  XdrvMailbox.topic[TOPSZ-1] = 0;
+  strlcpy(stopic, XdrvMailbox.topic, sizeof(stopic));
 
   AddLog(LOG_LEVEL_DEBUG, "EQ3: mqtt: %s:%s", stopic, XdrvMailbox.data);
 
@@ -1695,11 +1723,12 @@ bool mqtt_direct() {
     return false;
   }
 
+/*
   for (int i = 0; i < cnt; i++) {
-    //AddLog(LOG_LEVEL_INFO, PSTR("cnt %d:%s"), i, items[i]);
+    AddLog(LOG_LEVEL_INFO, PSTR("cnt %d:%s"), i, items[i]);
   }
+*/
 
-  int EQ3index = 0;
   int MACindex = 0;
   int CMDindex = 0;
   if (strcasecmp(items[cnt-3], EQ3_TOPIC)) {
@@ -1708,11 +1737,9 @@ bool mqtt_direct() {
       //AddLog(LOG_LEVEL_INFO, PSTR("cnt-2 not %s"), PSTR(EQ3_TOPIC));
       return false; // not for us
     } else {
-      EQ3index = cnt - 2;
       MACindex = cnt - 1;
     }
   } else {
-    EQ3index = cnt - 3;
     MACindex = cnt - 2;
     CMDindex = cnt - 1;
   }
@@ -1753,7 +1780,7 @@ bool mqtt_direct() {
   return true;
 }
 
-
+#ifdef USE_HOME_ASSISTANT
 ///////////////////////////////////////////////
 // starts a completely fresh MQTT message.
 // sends ONE sensor's worth of HA discovery msg
@@ -1782,7 +1809,6 @@ void EQ3DiscoveryOneEQ3() {
     return;
   }
 
-#ifdef USE_HOME_ASSISTANT
   if(Settings->flag.hass_discovery) {
     eq3_device_t* p;
     do {
@@ -1884,9 +1910,8 @@ void EQ3DiscoveryOneEQ3() {
     }
   } // end if hass discovery
   //AddLog_P(LOG_LEVEL_DEBUG, PSTR("M32: %s: show some %d %s"), D_CMND_MI32, MI32.mqttCurrentSlot, TasmotaGlobal.mqtt_data);
-#endif //USE_HOME_ASSISTANT
-
 }
+#endif //USE_HOME_ASSISTANT
 
 } // end namespace EQ3_ESP32
 
@@ -1896,37 +1921,29 @@ void EQ3DiscoveryOneEQ3() {
 
 bool Xdrv85(uint32_t function)
 {
-  bool result = false;
-
   switch (function) {
     case FUNC_INIT:
       EQ3_ESP32::EQ3Init();
-      break;
+      return false;
     case FUNC_EVERY_SECOND:
       EQ3_ESP32::EQ3EverySecond();
-      break;
+      return false;
     case FUNC_COMMAND:
-      result = DecodeCommand(EQ3_ESP32::kEQ3_Commands, EQ3_ESP32::EQ3_Commands);
-      break;
+      return DecodeCommand(EQ3_ESP32::kEQ3_Commands, EQ3_ESP32::EQ3_Commands);
     case FUNC_MQTT_DATA:
-      //AddLog(LOG_LEVEL_INFO, PSTR("topic %s"), XdrvMailbox.topic);
-      result = EQ3_ESP32::mqtt_direct();
-      break;
+      return EQ3_ESP32::mqtt_direct();
     case FUNC_AFTER_TELEPERIOD:
       EQ3_ESP32::EQ3publishUpdate();
-      break;
-    case FUNC_JSON_APPEND:
-      break;
+      return false;
 #ifdef USE_WEBSERVER
     case FUNC_WEB_SENSOR:
       EQ3_ESP32::EQ3Show();
-      break;
+      return false;
 #endif  // USE_WEBSERVER
     case FUNC_ACTIVE:
-      result = true;
-      break;
-    }
-  return result;
+      return true;
+  }
+  return false;
 }
 #endif  //
 #endif  // ESP32

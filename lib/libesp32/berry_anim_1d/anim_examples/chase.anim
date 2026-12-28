@@ -1,0 +1,9 @@
+# @desc Theater chase: 3 LEDs on, 3 off, moving to the end
+# @category Classics
+
+# @param period 100ms..3s
+anim chase(color = 0xFFAA00, period = 600ms) {
+  draw color * sq(tile(6px) - saw(period))
+}
+
+run chase

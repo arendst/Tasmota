@@ -1,0 +1,71 @@
+# @desc Collision: two comets of random colors run at each other and meet somewhere. It ends in a flash, a shower of sparks, a bounce, a fusion or a crossing
+# @category Comets and chases
+
+# other colors for the palette below, which the simulator offers in a list
+# @palette Bright = [0xFF3000, 0xFFB000, 0x30FF40, 0x00C0FF, 0x4040FF, 0xC030FF, 0xFF2080]
+# @palette Fire and ice = [0xFF2000, 0x00A0FF, 0xFF8000, 0x2040FF, 0xFFD000, 0x00FFE0]
+# @palette Neon = [0xFF00A0, 0x00FFF0, 0xA0FF00, 0xFF6000, 0x9000FF]
+# @palette Warm = [0xFF0000, 0xFF5000, 0xFFA000, 0xFFE000, 0xFF2060]
+palette comets = [0xFF3000, 0xFFB000, 0x30FF40, 0x00C0FF, 0x4040FF, 0xC030FF, 0xFF2080]
+
+# @param period 1s..10s
+anim collision(period = 3s) {
+  field trail1, trail2
+  var color1 = 0xFF3000, color2 = 0x00C0FF      # the colors of the two comets
+  var meet = 0px, ending = 0, turn = -1          # where they meet, how it ends, the number of the round
+  var pos1 = 0px, pos2 = 0px                     # where they are,
+  var was1 = 0px, was2 = 0px                     # and where they were at the frame before
+  if t / period != turn {                        # a new round: other colors, another place, another ending
+    turn = t / period
+    let first = rand(comets.count)
+    color1 = pick(comets, first)
+    color2 = pick(comets, first + 1 + rand(comets.count - 1))      # never the color of the first one
+    meet = rand(len * 30%, len * 70%)
+    ending = (ending + 1 + rand(4)) % 5          # never the same ending twice in a row
+    pos1 = 0
+    pos2 = len
+    was1 = 0
+    was2 = len
+  }
+  let p = saw(period)
+  let go = scale(p, 0%, 55%, 0%, 100%)           # the run takes 55% of the time,
+  let after = scale(p, 55%, 100%, 0%, 100%)      # the ending takes the rest
+  let dim = 100% - after
+  every 20ms {
+    trail1 = trail1 * 85%
+    trail2 = trail2 * 85%
+  }
+  if p < 55% {                                   # the run, faster and faster
+    pos1 = meet * (go * go)
+    pos2 = len - (len - meet) * (go * go)
+  } else if ending == 2 {                        # bounce: each one goes back the way it came, and fades
+    pos1 = meet - meet * after * 60%
+    pos2 = meet + (len - meet) * after * 60%
+  } else if ending == 4 {                        # crossing: each one goes on to the other end, and fades
+    pos1 = meet + (len - meet) * after
+    pos2 = meet - meet * after
+  }
+  if p < 55% || ending == 2 || ending == 4 {     # in the other endings the comets are gone
+    # light all the way from the place of the frame before: no gap in the trail on a long strip
+    trail1 = max(trail1, bar(min(was1, pos1) - 0.5px, max(was1, pos1) + 0.5px, 1px) * dim)
+    trail2 = max(trail2, bar(min(was2, pos2) - 0.5px, max(was2, pos2) + 0.5px, 1px) * dim)
+  }
+  was1 = pos1
+  was2 = pos2
+  draw color1 * trail1 add
+  draw color2 * trail2 add
+  if p >= 55% {
+    draw 0xFFFFFF * blob(meet, 2px, 3px) * max(100% - after * 5, 0%) add      # the impact: a short white flash
+    if ending == 0 {                             # flash: a white light that opens and fades
+      draw 0xFFFFFF * blob(meet, len * after * 50%, 3px) * dim add
+    } else if ending == 1 {                      # sparks: a shower in the two colors, flickering LED by LED
+      let zone = blob(meet, len * after * 60%, 2px)
+      draw color1 * zone * randx(100%) * dim add
+      draw color2 * zone * randx(100%) * dim add
+    } else if ending == 3 {                      # fusion: one ball of the mixed color swells and shrinks
+      draw blend(color1, color2, 50%) * blob(meet, len * sin(after) * 25%, 4px) * sin(after) add
+    }
+  }
+}
+
+run collision
