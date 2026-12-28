@@ -1470,13 +1470,22 @@ const char UFS_FORM_FILE_UPGc1[] PROGMEM =
 const char UFS_FORM_FILE_UPGc2[] PROGMEM =
   "</div>";
 
+#ifdef USE_UFILESYS_ZIP
 const char UFS_FORM_FILE_UPG[] PROGMEM =
   "<form method='post' action='ufsu?fsz=' enctype='multipart/form-data'>"
   "<br><input type='file' name='ufsu'><br>"
+  "<br><label><input type='checkbox' id='rz'>Restore ZIP</label><br>"
   "<br><button type='submit' "
-  "onclick='eb(\"f1\").style.display=\"none\";eb(\"but6\").style.display=\"none\";eb(\"f2\").style.display=\"block\";this.form.action+=this.form[\"ufsu\"].files[0].size;this.form.submit();'"
+  "onclick='eb(\"f1\").style.display=\"none\";eb(\"but6\").style.display=\"none\";eb(\"f2\").style.display=\"block\";this.form.action=eb(\"rz\").checked?\"ufsu?restore=1\":\"ufsu?fsz=\"+this.form[\"ufsu\"].files[0].size;this.form.submit();'"
   ">" D_UPLOAD "</button></form>"
+  "<form action='ufsd' method='get'><input type='hidden' name='backup' value='1'><button type='submit'>Backup ZIP</button></form>"
   "<br><hr>";
+#else
+const char UFS_FORM_FILE_UPG[] PROGMEM =
+  "<form method='post' action='ufsu?fsz=' enctype='multipart/form-data'>"
+  "<br><input type='file' name='ufsu'><br>"
+  "<br><button type='submit' onclick='eb(\"f1\").style.display=\"none\";eb(\"but6\").style.display=\"none\";eb(\"f2\").style.display=\"block\";this.form.action=\"ufsu?fsz=\"+this.form[\"ufsu\"].files[0].size;this.form.submit();'>" D_UPLOAD "</button></form><br><hr>";
+#endif  // USE_UFILESYS_ZIP
 const char UFS_FORM_SDC_DIRa[] PROGMEM =
   "<div style='text-align:left;overflow:auto;height:250px;'>";
 const char UFS_FORM_SDC_DIRc[] PROGMEM =
@@ -1616,6 +1625,13 @@ void UfsDirectory(void) {
       }
     }
   }
+
+#ifdef USE_UFILESYS_ZIP
+  if (Webserver->hasArg(F("backup"))) {
+    UfsDownloadZipBackup();
+    return;
+  }
+#endif  // USE_UFILESYS_ZIP
 
   if (Webserver->hasArg(F("download"))) {
     String stmp = Webserver->arg(F("download"));
@@ -1915,7 +1931,88 @@ void download_task(void *path) {
 #endif //  ESP32_DOWNLOAD_TASK
 
 
+void UfsMakeParentDirs(const char *path) {
+  char tmp[UFS_FILENAME_SIZE];
+  char folder[UFS_FILENAME_SIZE] = "";
+  strlcpy(tmp, path, sizeof(tmp));
+  folderOnly(tmp);
+  char *tf = strtok(tmp, "/");
+  while (tf) {
+    if (*tf) {
+      strlcat(folder, "/", sizeof(folder));
+      strlcat(folder, tf, sizeof(folder));
+      dfsp->mkdir(folder);
+    }
+    tf = strtok(nullptr, "/");
+  }
+}
+
+#ifdef USE_UFILESYS_ZIP
+
+#include "ZipStream.h"
+
+static ZipStreamRestore ufs_zip_restore;
+
+static void UfsZipYieldLoop(void) {
+  delay(0);
+  OsWatchLoop();
+}
+
+static void UfsUnixToDosTime(uint32_t ts, uint16_t *mtime, uint16_t *mdate) {
+  if (ts < 315532800) {  // Before 1980-01-01
+    *mtime = 0;
+    *mdate = 0x0021;
+    return;
+  }
+  TIME_T tm;
+  BreakTime(ts, tm);
+  uint16_t yr = (tm.year >= 10) ? (tm.year - 10) : 0;
+  *mtime = (uint16_t)((tm.hour << 11) | (tm.minute << 5) | (tm.second >> 1));
+  *mdate = (uint16_t)((yr << 9) | (tm.month << 5) | tm.day_of_month);
+}
+
+static bool UfsZipSkipFile(const char *fs_path, void *ctx) {
+  (void)ctx;
+  // Skip Tasmota rotating FileLog files (/log01 .. /log16) which can fill UFS and change mid-stream
+  if ((strlen(fs_path) == 6) && !strncmp_P(fs_path, PSTR("/log"), 4) &&
+      isdigit((unsigned char)fs_path[4]) && isdigit((unsigned char)fs_path[5])) {
+    int idx = (fs_path[4] - '0') * 10 + (fs_path[5] - '0');
+    if ((idx >= 1) && (idx <= FILE_LOG_COUNT)) { return true; }
+  }
+  return false;
+}
+
+static bool UfsZipHttpWriteCb(const uint8_t *buf, size_t len, void *ctx) {
+  WiFiClient *client = (WiFiClient*)ctx;
+  return WSClientWrite(*client, (uint8_t*)buf, len);
+}
+
+void UfsDownloadZipBackup(void) {
+  if (!dfsp) { return; }
+  uint32_t total_len = ZipStreamWriter::measureSize(dfsp, UfsZipSkipFile, nullptr, UfsZipYieldLoop);
+  WiFiClient download_Client = Webserver->client();
+  Webserver->setContentLength(total_len);
+
+  char attachment[100];
+  snprintf_P(attachment, sizeof(attachment), PSTR("attachment; filename=%s-ufs.zip"), TasmotaGlobal.hostname);
+  Webserver->sendHeader(F("Content-Disposition"), attachment);
+  WSSend(200, CT_APP_STREAM, "");
+
+  if (!ZipStreamWriter::writeStream(dfsp, UfsZipHttpWriteCb, &download_Client, UfsZipSkipFile, nullptr, UfsUnixToDosTime, UfsZipYieldLoop)) {
+    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "ZIP backup incomplete"));
+  }
+  download_Client.stop();
+}
+
+#endif  // USE_UFILESYS_ZIP
+
 bool UfsUploadFileOpen(const char* upload_filename) {
+#ifdef USE_UFILESYS_ZIP
+  ufs_zip_restore.reset();
+  if (Webserver->hasArg(F("restore"))) {
+    return ufs_zip_restore.begin(dfsp, UfsZipYieldLoop);
+  }
+#endif  // USE_UFILESYS_ZIP
   char npath[UFS_FILENAME_SIZE];
   snprintf_P(npath, sizeof(npath), PSTR("%s/%s"), ufs_path, upload_filename);
   dfsp->remove(npath);
@@ -1924,6 +2021,11 @@ bool UfsUploadFileOpen(const char* upload_filename) {
 }
 
 bool UfsUploadFileWrite(uint8_t *upload_buf, size_t current_size) {
+#ifdef USE_UFILESYS_ZIP
+  if (ufs_zip_restore.isActive()) {
+    return ufs_zip_restore.write(upload_buf, current_size);
+  }
+#endif  // USE_UFILESYS_ZIP
   if (ufs_upload_file) {
     ufs_upload_file.write(upload_buf, current_size);
   } else {
@@ -1933,6 +2035,18 @@ bool UfsUploadFileWrite(uint8_t *upload_buf, size_t current_size) {
 }
 
 void UfsUploadFileClose(void) {
+#ifdef USE_UFILESYS_ZIP
+  if (ufs_zip_restore.isActive()) {
+    uint16_t files_restored = 0;
+    if (ufs_zip_restore.finish(&files_restored)) {
+      AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "Restored %d files from ZIP"), files_restored);
+    } else {
+      Web.upload_error = 8;  // Invalid file
+      AddLog(LOG_LEVEL_ERROR, PSTR(D_LOG_UFS "ZIP restore failed"));
+    }
+    return;
+  }
+#endif  // USE_UFILESYS_ZIP
   ufs_upload_file.close();
 }
 
@@ -2027,21 +2141,7 @@ void UfsEditorUpload(void) {
   }
 
   // recursively create folder(s)
-  char tmp[UFS_FILENAME_SIZE];
-  char folder[UFS_FILENAME_SIZE] = "";
-  strlcpy(tmp, fname, sizeof(tmp));
-  // zap file name off the end
-  folderOnly(tmp);
-  char *tf = strtok(tmp, "/");
-  while(tf){
-    if (*tf){
-      strlcat(folder, "/", sizeof(folder));
-      strlcat(folder, tf, sizeof(folder));
-    }
-    // we don;t care if it fails - it may already exist.
-    dfsp->mkdir(folder);
-    tf = strtok(nullptr, "/");
-  }
+  UfsMakeParentDirs(fname);
 
   File fp = dfsp->open(fname, "w");
   if (!fp) {
