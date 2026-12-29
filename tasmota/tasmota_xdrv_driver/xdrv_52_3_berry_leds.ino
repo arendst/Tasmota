@@ -398,6 +398,8 @@ extern "C" {
           w10 = changeUIntScale(min_rgb, 0, 1023, 0, white_corr_10);
           if (w10 > 1023) { w10 = 1023; }    // max 1023
         }
+        // keep the values before gamma, to find the strongest channels
+        uint16_t r_lin = r10, g_lin = g10, b_lin = b10, w_lin = w10;
         // apply gamma
         if (gamma) {
           r10 = ledGamma10_10(r10);
@@ -405,11 +407,31 @@ extern "C" {
           b10 = ledGamma10_10(b10);
           if (white_blend) { w10 = ledGamma10_10(w10); }
         }
+        // Round to 8 bits. Don't use change10to8(): it keeps any non-zero value at 1 or more,
+        // so faint channels stay lit while the bright ones are dimmed, and colors turn grey
+        uint8_t r = changeUIntScale(r10, 0, 1023, 0, 255);
+        uint8_t g = changeUIntScale(g10, 0, 1023, 0, 255);
+        uint8_t b = changeUIntScale(b10, 0, 1023, 0, 255);
+        uint8_t w = changeUIntScale(w10, 0, 1023, 0, 255);
+        // A bright color (a channel at 50% or more) never disappears: at very low brightness
+        // the channels at least half as strong as the strongest one stay at 1
+        if (0 == (r | g | b | w) && (argb & 0x00808080)) {
+          uint16_t peak = r_lin;
+          if (g_lin > peak) { peak = g_lin; }
+          if (b_lin > peak) { peak = b_lin; }
+          if (w_lin > peak) { peak = w_lin; }
+          if (peak > 0) {
+            r = (2 * r_lin >= peak);
+            g = (2 * g_lin >= peak);
+            b = (2 * b_lin >= peak);
+            w = (2 * w_lin >= peak);
+          }
+        }
         // set pixel in strip
-        if (pixel_size == 4) { *p++ = change10to8(w10); }
-        *p++ = change10to8(r10);
-        *p++ = change10to8(g10);
-        *p++ = change10to8(b10);
+        if (pixel_size == 4) { *p++ = w; }
+        *p++ = r;
+        *p++ = g;
+        *p++ = b;
       }
       
       be_return_nil(vm);

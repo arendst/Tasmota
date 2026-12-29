@@ -64,6 +64,7 @@ All notable changes to this project will be documented in this file.
 - TuyaMCU `TuyaEnumList 1,1` overwrites Relay1 mapping (fnId 11/dpId 1), regression from v16.0.0.2 (#25490)
 - WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports (#25514)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer (#25515)
+- Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness
 
 ### Removed
 
