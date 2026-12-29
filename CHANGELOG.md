@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - Command `DisplayChar` for HD44780 LCD and MAX7219 8x8 matrix custom characters (#25497, #25502)
 - Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf (#25493)
 - Berry `light.scheme()` to get or set the light scheme (#25503)
+- Berry `crypto.AES_GCM` AAD support for tag verification
 
 ### Breaking Changed
 
