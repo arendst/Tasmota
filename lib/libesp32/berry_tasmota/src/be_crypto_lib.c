@@ -23,6 +23,7 @@ extern int m_aes_ccm_tag(bvm *vm);
 extern int m_aes_gcm_init(bvm *vm);
 extern int m_aes_gcm_encryt(bvm *vm);
 extern int m_aes_gcm_decryt(bvm *vm);
+extern int m_aes_gcm_aad(bvm *vm);
 extern int m_aes_gcm_tag(bvm *vm);
 
 extern int m_aes_ctr_init(bvm *vm);
@@ -179,10 +180,12 @@ class be_class_aes_ccm (scope: global, name: AES_CCM) {
 class be_class_aes_gcm (scope: global, name: AES_GCM) {
     .p1, var
     .p2, var
+    .p3, var             // 0 = still accepting AAD, 1 = GCM flipped
 
     init, func(m_aes_gcm_init)
     encrypt, func(m_aes_gcm_encryt)
     decrypt, func(m_aes_gcm_decryt)
+    aad, func(m_aes_gcm_aad)
     tag, func(m_aes_gcm_tag)
 }
 

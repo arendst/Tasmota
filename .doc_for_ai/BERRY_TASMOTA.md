@@ -393,9 +393,10 @@ import crypto
 crypto.AES_CTR(key:bytes(32)).encrypt(data:bytes, iv:bytes(12), cc:int) -> bytes
 crypto.AES_CTR(key:bytes(32)).decrypt(data:bytes, iv:bytes(12), cc:int) -> bytes
 
-crypto.AES_GCM(key:bytes(32), iv:bytes(12)).encrypt(data:bytes) -> bytes
-crypto.AES_GCM(key:bytes(32), iv:bytes(12)).decrypt(data:bytes) -> bytes
-crypto.AES_GCM(key:bytes(32), iv:bytes(12)).tag() -> bytes(16)
+crypto.AES_GCM(key:bytes(32), iv:bytes(12), aad:bytes).encrypt(data:bytes) -> bytes  # aad optional or nil
+crypto.AES_GCM(key:bytes(32), iv:bytes(12), aad:bytes).decrypt(data:bytes) -> bytes
+crypto.AES_GCM(key:bytes(32), iv:bytes(12)).aad(aad:bytes) -> nil  # alternative to constructor AAD, before encrypt/decrypt/tag
+crypto.AES_GCM(key:bytes(32), iv:bytes(12)).tag() -> bytes(16)  # tag includes AAD, compare with received tag to verify
 
 crypto.AES_CCM(key:bytes(16|32), iv:bytes(7..13), aad:bytes, data_len:int, tag_len:int)
 crypto.AES_CCM.encrypt1/decrypt1(...) -> bool  # Single-call variants
