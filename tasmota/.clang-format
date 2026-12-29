@@ -70,8 +70,9 @@ FixNamespaceComments: false
 #   declaration, as PlatformIO needs identical formatting of declaration and definition
 # - Hand-aligned members of Settings and bitfields. Recognized by their comment "// 3A0" or "// bit 1"
 # - GPIO lists in templates. Recognized by their comment "// GPIO06"
-# - Lines with the strings "|", "\x00", "\n" or "...{e}", keeps the line breaks in lists like D_CMND_A "|" D_CMND_B "|"
-OneLineFormatOffRegex: '^"(\||\\x00|\\n|.*\{e\})"$|^//((([^ ]|  ).*[;{}]|.*(\)|=.*);|.*\) *\{| *\}.*) *(//.*)?| *#.*| +([0-9A-F]{3}|bit [0-9]+|GPIO[0-9]+)( .*)?)$'
+# - Lines with the string "|", keeps the line breaks in lists like D_CMND_A "|" D_CMND_B "|"
+# - Lines with a string ending in ; { } > , \n or \x00, keeps the layout of HTML, JavaScript, JSON and binary data
+OneLineFormatOffRegex: '^"(\||.*([;{}>,]|\\n|\\x[0-9A-Fa-f]{2}))"$|^//((([^ ]|  ).*[;{}]|.*(\)|=.*);|.*\) *\{| *\}.*) *(//.*)?| *#.*| +([0-9A-F]{3}|bit [0-9]+|GPIO[0-9]+)( .*)?)$'
 
 # Leave hand-aligned #define values alone
 SkipMacroDefinitionBody: true
