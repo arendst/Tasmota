@@ -28,8 +28,9 @@ All notable changes to this project will be documented in this file.
 - ESP32 use integer math for the WS2812 gradient range (#25479)
 - ESP32 reduce flash and IRAM usage (#25501)
 - Allocate shutter data only if enabled and fix saved relay of shutter 1 (#25500)
-- Skip WiFi restart on failure while Ethernet has link and IP
-- Add optional `WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working
+- Skip WiFi restart on failure while Ethernet has link and IP (#25522)
+- Optional `#define WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working (#25522)
+- Streaming STORE-only UFS ZIP backup and restore (#25452)
 
 ### Fixed
 - HRG15 stops reporting data some minutes after a restart (#25422)
@@ -66,7 +67,7 @@ All notable changes to this project will be documented in this file.
 - TuyaMCU `TuyaEnumList 1,1` overwrites Relay1 mapping (fnId 11/dpId 1), regression from v16.0.0.2 (#25490)
 - WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports (#25514)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer (#25515)
-- Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness
+- Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness (#25526)
 
 ### Removed
 

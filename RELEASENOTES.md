@@ -136,7 +136,10 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT [#25436](https://github.com/arendst/Tasmota/issues/25436)
 - LVGL library from v9.6.0 to v9.6.1 [#25444](https://github.com/arendst/Tasmota/issues/25444)
 - JsonParser safely handle malformed and deeply nested JSON [#25473](https://github.com/arendst/Tasmota/issues/25473)
+- Skip WiFi restart on failure while Ethernet has link and IP [#25522](https://github.com/arendst/Tasmota/issues/25522)
+- Optional `#define WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working [#25522](https://github.com/arendst/Tasmota/issues/25522)
 - Allocate shutter data only if enabled and fix saved relay of shutter 1 [#25500](https://github.com/arendst/Tasmota/issues/25500)
+- Streaming STORE-only UFS ZIP backup and restore [#25452](https://github.com/arendst/Tasmota/issues/25452)
 - ESP8266 reduce flash and IRAM usage [#25474](https://github.com/arendst/Tasmota/issues/25474)
 - ESP8266 double to float math [#25478](https://github.com/arendst/Tasmota/issues/25478)
 - ESP32 use integer math for the WS2812 gradient range [#25479](https://github.com/arendst/Tasmota/issues/25479)
@@ -178,5 +181,6 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) [#25475](https://github.com/arendst/Tasmota/issues/25475)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer [#25515](https://github.com/arendst/Tasmota/issues/25515)
 - Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index [#25410](https://github.com/arendst/Tasmota/issues/25410)
+- Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness [#25526](https://github.com/arendst/Tasmota/issues/25526)
 
 ### Removed
