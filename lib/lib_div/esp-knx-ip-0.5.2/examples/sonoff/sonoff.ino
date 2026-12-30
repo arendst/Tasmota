@@ -1,5 +1,7 @@
 #include <esp-knx-ip.h>
 
+ESPKNXIP knx;
+
 // WiFi config here
 const char* ssid = "ssid";
 const char* pass = "pass";
