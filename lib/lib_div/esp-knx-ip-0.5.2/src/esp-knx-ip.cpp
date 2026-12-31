@@ -28,7 +28,7 @@ ESPKNXIP::ESPKNXIP() : server(nullptr),
   physaddr.bytes.high = (/*area*/1 << 4) | /*line*/1;
   physaddr.bytes.low = /*member*/0;
   memset(callback_assignments, 0, MAX_CALLBACK_ASSIGNMENTS * sizeof(callback_assignment_t));
-  memset(callbacks, 0, MAX_CALLBACKS * sizeof(callback_fptr_t));
+  memset(callbacks, 0, MAX_CALLBACKS * sizeof(callback_t));
   memset(custom_config_data, 0, MAX_CONFIG_SPACE * sizeof(uint8_t));
   memset(custom_config_default_data, 0, MAX_CONFIG_SPACE * sizeof(uint8_t));
   memset(custom_configs, 0, MAX_CONFIGS * sizeof(config_t));
@@ -669,6 +669,3 @@ void ESPKNXIP::__loop_knx()
 
   return;
 }
-
-// Global "singleton" object
-ESPKNXIP knx;

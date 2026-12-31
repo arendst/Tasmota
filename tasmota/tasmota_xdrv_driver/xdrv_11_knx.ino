@@ -276,58 +276,66 @@ struct Knx_t {
   bool started = false;
 } Knx;
 
+ESPKNXIP *knx = nullptr;     // Allocated on first use with KNX enabled
+
 /*********************************************************************************************/
 
 void KNX_Send_1bit(address_t const &receiver, uint8_t value, knx_command_type_t ct) 
 {
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send_1bit(receiver, ct, value);
+    knx->send_1bit(receiver, ct, value);
 }
 #define KNX_WRITE_1BIT(r,v) KNX_Send_1bit((r),(v),KNX_CT_WRITE)
 #define KNX_ANSWER_1BIT(r,v) KNX_Send_1bit((r),(v),KNX_CT_ANSWER)
 
 void KNX_Send_1byte_uint(address_t const &receiver, uint8_t value, knx_command_type_t ct) 
 {
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send_1byte_uint(receiver, ct, value);
+    knx->send_1byte_uint(receiver, ct, value);
 }
 #define KNX_WRITE_1BYTE_UINT(r,v) KNX_Send_1byte_uint((r),(v),KNX_CT_WRITE)
 #define KNX_ANSWER_1BYTE_UINT(r,v) KNX_Send_1byte_uint((r),(v),KNX_CT_ANSWER)
 
 void KNX_Send_2byte_float(address_t const &receiver, float value, knx_command_type_t ct) 
 {
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send_2byte_float(receiver, ct, value);
+    knx->send_2byte_float(receiver, ct, value);
 }
 #define KNX_WRITE_2BYTE_FLOAT(r,v) KNX_Send_2byte_float((r),(v),KNX_CT_WRITE)
 #define KNX_ANSWER_2BYTE_FLOAT(r,v) KNX_Send_2byte_float((r),(v),KNX_CT_ANSWER)
 
 void KNX_Send_4byte_float(address_t const &receiver, float value, knx_command_type_t ct) 
 {
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send_4byte_float(receiver, ct, value);
+    knx->send_4byte_float(receiver, ct, value);
 }
 #define KNX_WRITE_4BYTE_FLOAT(r,v) KNX_Send_4byte_float((r),(v),KNX_CT_WRITE)
 #define KNX_ANSWER_4BYTE_FLOAT(r,v) KNX_Send_4byte_float((r),(v),KNX_CT_ANSWER)
 
 void KNX_Send_4byte_int(address_t const &receiver, int32_t value, knx_command_type_t ct) 
 {
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send_4byte_int(receiver, ct, value);
+    knx->send_4byte_int(receiver, ct, value);
 }
 #define KNX_WRITE_4BYTE_INT(r,v) KNX_Send_4byte_int((r),(v),KNX_CT_WRITE)
 #define KNX_ANSWER_4BYTE_INT(r,v) KNX_Send_4byte_int((r),(v),KNX_CT_ANSWER)
 
 void KNX_Send_4byte_uint(address_t const &receiver, uint32_t value, knx_command_type_t ct) 
 {
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send_4byte_uint(receiver, ct, value);
+    knx->send_4byte_uint(receiver, ct, value);
 }
 #define KNX_WRITE_4BYTE_UINT(r,v) KNX_Send_4byte_uint((r),(v),KNX_CT_WRITE)
 #define KNX_ANSWER_4BYTE_UINT(r,v) KNX_Send_4byte_uint((r),(v),KNX_CT_ANSWER)
@@ -335,9 +343,10 @@ void KNX_Send_4byte_uint(address_t const &receiver, uint32_t value, knx_command_
 void KNX_Send_3byte_color(address_t const &receiver, uint8_t* color, knx_command_type_t ct) 
 {
   uint8_t buf[] = {0x00, color[0], color[1], color[2]};
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send(receiver, ct, 4, buf);
+    knx->send(receiver, ct, 4, buf);
 }
 #define KNX_WRITE_3BYTE_COLOR(r,rgb) KNX_Send_3byte_color((r),(rgb),KNX_CT_WRITE)
 #define KNX_ANSWER_3BYTE_COLOR(r,rgb) KNX_Send_3byte_color((r),(rgb),KNX_CT_ANSWER)
@@ -345,9 +354,10 @@ void KNX_Send_3byte_color(address_t const &receiver, uint8_t* color, knx_command
 void KNX_Send_6byte_color(address_t const &receiver, uint8_t* color, knx_command_type_t ct) 
 {
   uint8_t buf[] = {0x00, color[0], color[1], color[2], color[3], 0x00, 0x0F};
+  if (!KNX_Create()) { return; }
   uint8_t repeat = Settings->flag.knx_enable_enhancement ? KNX_ENHANCEMENT_REPEAT : 1;
   while ( repeat-- )
-    knx.send(receiver, ct, 7, buf);
+    knx->send(receiver, ct, 7, buf);
 }
 #define KNX_WRITE_6BYTE_COLOR(r,rgbw) KNX_Send_6byte_color((r),(rgbw),KNX_CT_WRITE)
 #define KNX_ANSWER_6BYTE_COLOR(r,rgbw) KNX_Send_6byte_color((r),(rgbw),KNX_CT_ANSWER)
@@ -502,10 +512,10 @@ void KNX_ADD_CB( uint8_t CBop, uint8_t CB_FNUM, uint8_t CB_AREA, uint8_t CB_FDEF
   if ( CB_FNUM == 0 && CB_AREA == 0 && CB_FDEF == 0 ) { return; }
 
   // Check if a CB for CBop was registered on the ESP-KNX-IP Library
-  if ( device_param[CBop-1].CB_id == KNX_Empty )
+  if ( knx && device_param[CBop-1].CB_id == KNX_Empty )
   {
     // if no, register the CB for CBop
-    device_param[CBop-1].CB_id = knx.callback_register("", KNX_CB_Action, &device_param[CBop-1]);
+    device_param[CBop-1].CB_id = knx->callback_register("", KNX_CB_Action, &device_param[CBop-1]);
       // KNX IP Library requires a parameter
       // to identify which action was requested on the KNX network
       // to be performed on this device (set relay, etc.)
@@ -518,7 +528,7 @@ void KNX_ADD_CB( uint8_t CBop, uint8_t CB_FNUM, uint8_t CB_AREA, uint8_t CB_FDEF
   KNX_addr.ga.member = CB_FDEF;
   Settings->knx_CB_addr[Settings->knx_CB_registered] = KNX_addr.value;
 
-  knx.callback_assign( device_param[CBop-1].CB_id, KNX_addr );
+  if (knx) { knx->callback_assign( device_param[CBop-1].CB_id, KNX_addr ); }
 
   Settings->knx_CB_registered++;
 
@@ -537,7 +547,7 @@ void KNX_DEL_CB( uint8_t CBnum )
   uint8_t len = 0;
 
   // Delete assigment
-  knx.callback_unassign(CBnum-1);
+  if (knx) { knx->callback_unassign(CBnum-1); }
   Settings->knx_CB_param[CBnum-1] = 0;
 
   if (CBnum == 1)
@@ -574,7 +584,7 @@ void KNX_DEL_CB( uint8_t CBnum )
 
   // Check if there is no other assigment to that callback. If there is not. delete that callback register
   if ( KNX_CB_Search( oldparam ) == KNX_Empty ) {
-    knx.callback_deregister( device_param[oldparam-1].CB_id );
+    if (knx) { knx->callback_deregister( device_param[oldparam-1].CB_id ); }
     device_param[oldparam-1].CB_id =  KNX_Empty;
   }
 
@@ -633,10 +643,12 @@ bool KNX_CONFIG_NOT_MATCH(void)
 
 /*********************************************************************************************/
 
-void KNXStart(void)
+bool KNXStart(void)
 {
-  knx.start(nullptr);
+  if (!KNX_Create()) { return false; }
+  knx->start(nullptr);
   AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_KNX D_START));
+  return true;
 }
 
 
@@ -662,13 +674,46 @@ void KNX_RegisterRelayStatus(void)
     const uint8_t relay = Settings->knx_GA_param[i];
     address_t addr;
     addr.value = Settings->knx_GA_addr[i];
-    callback_id_t id = knx.callback_register("", KNX_ReadRelayStatus, &device_param[relay - 1]);
-    if (id == KNX_Empty || knx.callback_assign(id, addr) == KNX_Empty) {
-      if (id != KNX_Empty) { knx.callback_deregister(id); }
+    callback_id_t id = knx->callback_register("", KNX_ReadRelayStatus, &device_param[relay - 1]);
+    if (id == KNX_Empty || knx->callback_assign(id, addr) == KNX_Empty) {
+      if (id != KNX_Empty) { knx->callback_deregister(id); }
       AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_KNX "No free slot for relay status reads"));
       break;
     }
   }
+}
+
+// Allocate the KNX object on first use and register the configured addresses
+bool KNX_Create(void)
+{
+  if (knx) { return true; }
+  knx = new (std::nothrow) ESPKNXIP();
+  if (!knx) { return false; }
+
+  // Set Physical KNX Address of the device
+  KNX_physs_addr.value = Settings->knx_physsical_addr;
+  knx->physical_address_set( KNX_physs_addr );
+
+  // Register Group Addresses to listen to
+  //     Search on the settings if there is a group address set for receive KNX messages for the type: device_param[j].type
+  //     If there is, register the group address on the KNX_IP Library to Receive data for Executing Callbacks
+  uint8_t j;
+  for (uint32_t i = 0; i < Settings->knx_CB_registered; ++i)
+  {
+    j = Settings->knx_CB_param[i];
+    if ( j > 0 )
+    {
+      device_param[j-1].CB_id = knx->callback_register("", KNX_CB_Action, &device_param[j-1]); // KNX IP Library requires a parameter
+                                                                                              // to identify which action was requested on the KNX network
+                                                                                              // to be performed on this device (set relay, etc.)
+                                                                                              // Is going to be used device_param[j].type that stores the type number (1: relay 1, etc)
+      address_t addr;   // Not KNX_addr as callers may pass that as reference to the send functions
+      addr.value = Settings->knx_CB_addr[i];
+      knx->callback_assign( device_param[j-1].CB_id, addr );
+    }
+  }
+  KNX_RegisterRelayStatus();
+  return true;
 }
 
 void KNX_INIT(void)
@@ -676,10 +721,6 @@ void KNX_INIT(void)
   // Check for incompatible config
   if (Settings->knx_GA_registered > MAX_KNX_GA) { Settings->knx_GA_registered = MAX_KNX_GA; }
   if (Settings->knx_CB_registered > MAX_KNX_CB) { Settings->knx_CB_registered = MAX_KNX_CB; }
-
-  // Set Physical KNX Address of the device
-  KNX_physs_addr.value = Settings->knx_physsical_addr;
-  knx.physical_address_set( KNX_physs_addr );
 
   // Read Configuration
   //   Check which relays, buttons and sensors where configured for this device
@@ -762,24 +803,7 @@ void KNX_INIT(void)
     AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_KNX D_DELETE " " D_KNX_PARAMETERS));
   }
 
-  // Register Group Addresses to listen to
-  //     Search on the settings if there is a group address set for receive KNX messages for the type: device_param[j].type
-  //     If there is, register the group address on the KNX_IP Library to Receive data for Executing Callbacks
-  uint8_t j;
-  for (uint32_t i = 0; i < Settings->knx_CB_registered; ++i)
-  {
-    j = Settings->knx_CB_param[i];
-    if ( j > 0 )
-    {
-      device_param[j-1].CB_id = knx.callback_register("", KNX_CB_Action, &device_param[j-1]); // KNX IP Library requires a parameter
-                                                                                              // to identify which action was requested on the KNX network
-                                                                                              // to be performed on this device (set relay, etc.)
-                                                                                              // Is going to be used device_param[j].type that stores the type number (1: relay 1, etc)
-      KNX_addr.value = Settings->knx_CB_addr[i];
-      knx.callback_assign( device_param[j-1].CB_id, KNX_addr );
-    }
-  }
-  KNX_RegisterRelayStatus();
+  if (Settings->flag.knx_enabled) { KNX_Create(); }
 }
 
 
@@ -795,12 +819,12 @@ void KNX_CB_Action(message_t const &msg, void *arg)
     sprintf(tempchar,"%d",msg.data[0]);
   } else if (chan->type == KNX_SCENE) {
     // VALUE
-    uint8_t tempvar = knx.data_to_1byte_uint(msg.data);
+    uint8_t tempvar = knx->data_to_1byte_uint(msg.data);
     dtostrfd(tempvar,0,tempchar);
 #ifdef USE_LIGHT
   } else if (chan->type == KNX_DIMMER) {
     // VALUE
-    uint8_t tempvar = changeUIntScale(knx.data_to_1byte_uint(msg.data),0, 255, 0, 100);
+    uint8_t tempvar = changeUIntScale(knx->data_to_1byte_uint(msg.data),0, 255, 0, 100);
     dtostrfd(tempvar,0,tempchar);
   } else if (chan->type == KNX_COLOUR) {
     // VALUE
@@ -808,7 +832,7 @@ void KNX_CB_Action(message_t const &msg, void *arg)
 #endif // USE_LIGHT
   } else {
     // VALUE
-    float tempvar = knx.data_to_4byte_float(msg.data);
+    float tempvar = knx->data_to_4byte_float(msg.data);
     dtostrfd(tempvar,2,tempchar);
   }
   AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_KNX D_RECEIVED_FROM " %d/%d/%d " D_COMMAND " %s: %s " D_TO " %s"),
@@ -1370,7 +1394,7 @@ void KNX_Save_Settings(void)
   stmp = Webserver->arg("member");
   KNX_addr.pa.member = stmp.toInt();
   Settings->knx_physsical_addr = KNX_addr.value;
-  knx.physical_address_set( KNX_addr ); // Set Physical KNX Address of the device
+  if (knx) { knx->physical_address_set( KNX_addr ); } // Set Physical KNX Address of the device
   AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_KNX D_KNX_PHYSICAL_ADDRESS ": %d.%d.%d"),
    KNX_addr.pa.area, KNX_addr.pa.line, KNX_addr.pa.member );
 
@@ -1671,7 +1695,7 @@ bool Xdrv11(uint32_t function)
   bool result = false;
     switch (function) {
       case FUNC_LOOP:
-        if (!TasmotaGlobal.global_state.network_down) { knx.loop(); }  // Process knx events
+        if (!TasmotaGlobal.global_state.network_down && knx) { knx->loop(); }  // Process knx events
         break;
       case FUNC_EVERY_50_MSECOND:
         if (Knx.toggle_inhibit) {
@@ -1699,8 +1723,7 @@ bool Xdrv11(uint32_t function)
         break;
       case FUNC_NETWORK_UP:
         if (!Knx.started && Settings->flag.knx_enabled) {  // CMND_KNX_ENABLED
-          KNXStart();
-          Knx.started = true;
+          Knx.started = KNXStart();
         }
         break;
       case FUNC_NETWORK_DOWN:

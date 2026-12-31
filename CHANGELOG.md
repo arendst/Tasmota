@@ -3,7 +3,24 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - Development
 
-## [16.1.0.1]
+## [16.1.0.2]
+### Added
+- Show AP number and SSID in WiFi connect failure messages (#25530)
+
+### Breaking Changed
+
+### Changed
+- RTC wrong `#define USE_RX8030` into `#define USE_RX8130`
+
+### Fixed
+- RX8010/RX8130 RTC register order (#25531)
+- ESP32 USB CDC/JTAG serial port missing after power on until several resets (#25507)
+- TLS ESP8266 crash on `br_ec_keygen()`
+
+### Removed
+
+
+## [16.1.0.1] 20261231
 ### Added
 - LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` (#25447)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz (#25449)
@@ -15,8 +32,7 @@ All notable changes to this project will be documented in this file.
 - Command `DisplayChar` for HD44780 LCD and MAX7219 8x8 matrix custom characters (#25497, #25502)
 - Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf (#25493)
 - Berry `light.scheme()` to get or set the light scheme (#25503)
-
-### Breaking Changed
+- Berry `crypto.AES_GCM` AAD support for tag verification (#25528)
 
 ### Changed
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT (#25436)
@@ -31,6 +47,8 @@ All notable changes to this project will be documented in this file.
 - Skip WiFi restart on failure while Ethernet has link and IP (#25522)
 - Optional `#define WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working (#25522)
 - Streaming STORE-only UFS ZIP backup and restore (#25452)
+- Allocate TuyaMCU data only when used and fix level index (#25512)
+- Allocate KNX data only when used (#25511)
 
 ### Fixed
 - HRG15 stops reporting data some minutes after a restart (#25422)
@@ -68,10 +86,9 @@ All notable changes to this project will be documented in this file.
 - WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports (#25514)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer (#25515)
 - Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness (#25526)
-- TLS ESP8266 crash on `br_ec_keygen()`
+- ADS1115 minor optimization and issue fix (#25527)
 
 ### Removed
-
 
 ## [Released]
 

@@ -2,6 +2,7 @@
   xsns_12_ads1115_ada.ino - ADS1115 A/D Converter support for Tasmota
 
   Copyright (C) 2021  Syssi, stefanbode
+  Copyright (C) 2026  sparcisgone
 
   This program is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
@@ -48,10 +49,18 @@
 #define ADS1115_ADDRESS_ADDR_SDA        0x4A      // address pin tied to SDA pin
 #define ADS1115_ADDRESS_ADDR_SCL        0x4B      // address pin tied to SCL pin
 
-#define ADS1115_SINGLE_CHANNELS         (4)
-#define ADS1115_DIFFERENTIAL_CHANNELS   (2)
+#if !defined (ADS1115_SINGLE_CHANNELS) || (ADS1115_SINGLE_CHANNELS > 4)  || (ADS1115_SINGLE_CHANNELS <= 0)
+# define ADS1115_SINGLE_CHANNELS         (4)
+#endif
+#if !defined (ADS1115_DIFFERENTIAL_CHANNELS) || (ADS1115_DIFFERENTIAL_CHANNELS > 2) || (ADS1115_DIFFERENTIAL_CHANNELS <= 0)
+# define ADS1115_DIFFERENTIAL_CHANNELS   ((ADS1115_SINGLE_CHANNELS + 1) / 2)
+#endif
 #define ADS1115_SINGLE_CHANNEL_MODE     (0)
 #define ADS1115_DIFF_CHANNEL_MODE       (1)
+
+#if !defined (ADS1115_RULES_THRESHOLD)
+# define ADS1115_RULES_THRESHOLD        (165)  // Absolute change in reading to trigger update
+#endif
 
 /*======================================================================
 POINTER REGISTER
@@ -120,26 +129,33 @@ CONFIG REGISTER
 #define ADS1115_REG_CONFIG_CQUE_4CONV   (0x0002)  // Assert ALERT/RDY after four conversions
 #define ADS1115_REG_CONFIG_CQUE_NONE    (0x0003)  // Disable the comparator and put ALERT/RDY in high state (default)
 
-uint16_t ads1115_ranges[] = { ADS1115_REG_CONFIG_PGA_6_144V, ADS1115_REG_CONFIG_PGA_4_096V, ADS1115_REG_CONFIG_PGA_2_048V, ADS1115_REG_CONFIG_PGA_1_024V, ADS1115_REG_CONFIG_PGA_0_512V, ADS1115_REG_CONFIG_PGA_0_256V };
-uint8_t ads1115_addresses[] = { ADS1115_ADDRESS_ADDR_GND, ADS1115_ADDRESS_ADDR_VDD, ADS1115_ADDRESS_ADDR_SDA, ADS1115_ADDRESS_ADDR_SCL };
-uint8_t ads1115_count = 0;
+#define ADS1115_MAX(a, b) ((a)>(b)?(a):(b))
+
+const uint16_t ads1115_ranges[] = { ADS1115_REG_CONFIG_PGA_6_144V, ADS1115_REG_CONFIG_PGA_4_096V, ADS1115_REG_CONFIG_PGA_2_048V, ADS1115_REG_CONFIG_PGA_1_024V, ADS1115_REG_CONFIG_PGA_0_512V, ADS1115_REG_CONFIG_PGA_0_256V };
+const uint8_t ads1115_addresses[] = { ADS1115_ADDRESS_ADDR_GND, ADS1115_ADDRESS_ADDR_VDD, ADS1115_ADDRESS_ADDR_SDA, ADS1115_ADDRESS_ADDR_SCL };
 uint16_t ads1115_range;
+uint8_t ads1115_count = 0;
 uint8_t ads1115_channels;
-uint8_t ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
-uint8_t ads1115_cStateChannel = 0;
+uint8_t ads1115_channelMode;
+uint8_t ads1115_cStateChannel;
+#if MAX_I2C > 1
+bool    ads1115_multiBus;
+#endif  // MAX_I2C
 
 struct ADS1115 {
-  int16_t last_values[4] = { 0,0,0,0 };
-  int16_t values[4] = { 0,0,0,0 };
+#ifdef USE_RULES
+  int16_t last_values[ADS1115_MAX(ADS1115_SINGLE_CHANNELS, ADS1115_DIFFERENTIAL_CHANNELS)];
+#endif  // USE_RULES
+  int16_t values[ADS1115_MAX(ADS1115_SINGLE_CHANNELS, ADS1115_DIFFERENTIAL_CHANNELS)];
   uint8_t address; 
   uint8_t bus;
 } Ads1115[4];
 
 
-void Ads1115StartComparator(uint32_t device, uint8_t channel, uint16_t mode) {
+void Ads1115StartSingleConversion(uint32_t device, uint8_t channel) {
   // Start with default values
-  uint16_t config = mode |
-                    ADS1115_REG_CONFIG_CQUE_NONE    | // Comparator enabled and asserts on 1 match
+  uint16_t config = ADS1115_REG_CONFIG_MODE_SINGLE | ADS1115_REG_CONFIG_OS_SINGLE | // Start a single conversion
+                    ADS1115_REG_CONFIG_CQUE_NONE    | // Comparator disabled, ALERT/RDY pin in high state
                     ADS1115_REG_CONFIG_CLAT_NONLAT  | // Non Latching mode
                     ads1115_range                   | // ADC Input voltage range (Gain)
                     ADS1115_REG_CONFIG_CPOL_ACTVLOW | // Alert/Rdy active low   (default val)
@@ -186,11 +202,11 @@ void Ads1115ConversionCycle()
   // Trigger conversion on next channel/device.
   for (i = 0; i < ads1115_count; i++)
   {
-    Ads1115StartComparator(i, ads1115_cStateChannel, ADS1115_REG_CONFIG_MODE_SINGLE | ADS1115_REG_CONFIG_OS_SINGLE);
+    Ads1115StartSingleConversion(i, ads1115_cStateChannel);
   }
 }
 
-inline int16_t Ads1115GetConversion(uint32_t device, uint8_t channel)
+int16_t Ads1115GetConversion(uint32_t device, uint8_t channel)
 {
   return (Ads1115[device].values[channel]);
 }
@@ -204,6 +220,11 @@ void Ads1115Detect(void) {
   ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
   ads1115_range = ADS1115_REG_CONFIG_PGA_1_024V;
   ads1115_cStateChannel = 0;
+  ads1115_count = 0;
+#if MAX_I2C > 1
+  ads1115_multiBus = false;
+#endif  // MAX_I2C
+
   for (uint32_t bus = 0; bus < MAX_I2C; bus++) {
     for (uint32_t i = 0; i < sizeof(ads1115_addresses); i++) {
       if (!I2cSetDevice(ads1115_addresses[i], bus)) { continue; }
@@ -212,14 +233,20 @@ void Ads1115Detect(void) {
           I2cValidRead16(&buffer, ads1115_addresses[i], ADS1115_REG_POINTER_CONFIG, bus)) {
         Ads1115[ads1115_count].address = ads1115_addresses[i];
         Ads1115[ads1115_count].bus = bus;
-        Ads1115StartComparator(ads1115_count, 0, ADS1115_REG_CONFIG_MODE_SINGLE | ADS1115_REG_CONFIG_OS_SINGLE);
+#if MAX_I2C > 1
+        if (bus != Ads1115[0].bus) {
+            ads1115_multiBus = true;
+        }
+#endif  // MAX_I2C
+        Ads1115StartSingleConversion(ads1115_count, 0);
         I2cSetActiveFound(Ads1115[ads1115_count].address, "ADS1115", Ads1115[ads1115_count].bus);
         ads1115_count++;
-        if (4 == ads1115_count) { return; }
+        if (ads1115_count >= 4) { return; }
       }
     }
   }
 }
+
 
 void Ads1115Label(char* label, uint32_t maxsize, uint32_t device) {
   // Create the identifier of the the selected sensor
@@ -227,16 +254,23 @@ void Ads1115Label(char* label, uint32_t maxsize, uint32_t device) {
   snprintf_P(label, maxsize, PSTR("ADS1115"));
   if (ads1115_count > 1) {
     // "ADS1115-48":{"A0":3240,"A1":3235,"A2":3269,"A3":3269},"ADS1115-49":{"A0":3240,"A1":3235,"A2":3269,"A3":3269}
-    snprintf_P(label, maxsize, PSTR("%s%c%02X"), label, IndexSeparator(), Ads1115[device].address);
+    uint32_t label_length = strlen(label);
+    if (label_length < maxsize) {
+      snprintf_P(label + label_length, maxsize - label_length, PSTR("%c%02X"), IndexSeparator(), Ads1115[device].address);
+    }
 #if MAX_I2C > 1
-    if (TasmotaGlobal.i2c_enabled[1] &&                       // Second bus enabled
-        (Ads1115[0].bus != Ads1115[ads1115_count -1].bus)) {  // Different busses
+    if (TasmotaGlobal.i2c_enabled[1] && ads1115_multiBus)                       // Second bus enabled and used?
+    {
       // "ADS1115-48-1":{"A0":3240,"A1":3235,"A2":3269,"A3":3269},"ADS1115-48-2":{"A0":3240,"A1":3235,"A2":3269,"A3":3269}
-      snprintf_P(label, maxsize, PSTR("%s%c%d"), label, IndexSeparator(), Ads1115[device].bus +1);
+      label_length = strlen(label);
+      if (label_length < maxsize) {
+        snprintf_P(label + label_length, maxsize - label_length, PSTR("%c%d"), IndexSeparator(), Ads1115[device].bus +1);
+      }
     }
 #endif  // MAX_I2C
   }
 }
+
 
 #ifdef USE_RULES
 // Check every 250ms if there are relevant changes in any of the analog inputs
@@ -250,9 +284,10 @@ void AdsEvery250ms(void) {
     for (uint32_t i = 0; i < ads1115_channels; i++) {
       value = Ads1115GetConversion(t, i);
 
-      // Check if value has changed more than 1 percent from last stored value
-      // we assume that gain is set up correctly, and we could use the whole 16bit result space
-      if (value >= Ads1115[t].last_values[i] + 327 || value <= Ads1115[t].last_values[i] - 327) {
+      // Check if value has changed more than ADS1115_RULES_THRESHOLD from last stored value.
+      // we assume that gain is set up correctly.
+      int32_t diff = (int32_t)value - Ads1115[t].last_values[i];
+      if ((diff >= ADS1115_RULES_THRESHOLD) || (diff <= -ADS1115_RULES_THRESHOLD)) {
         Ads1115[t].last_values[i] = value;
         bitSet(changed, i);
       }
@@ -278,28 +313,22 @@ void AdsEvery250ms(void) {
 #endif  // USE_RULES
 
 void Ads1115Show(bool json) {
-  int16_t values[4];
-
   for (uint32_t t = 0; t < ads1115_count; t++) {
 //    AddLog(LOG_LEVEL_INFO, "Logging ADS1115 %02x", Ads1115[t].address);
-    for (uint32_t i = 0; i < ads1115_channels; i++) {
-      values[i] = Ads1115GetConversion(t, i);
-//      AddLog(LOG_LEVEL_INFO, "Logging ADS1115 %02x (%i) = %i", Ads1115[t].address, i, values[i] );
-    }
 
     char label[16];
     Ads1115Label(label, sizeof(label), t);
     if (json) {
       ResponseAppend_P(PSTR(",\"%s\":{"), label);
       for (uint32_t i = 0; i < ads1115_channels; i++) {
-        ResponseAppend_P(PSTR("%s\"A%d\":%d"), (0 == i) ? "" : ",", i, values[i]);
+        ResponseAppend_P(PSTR("%s\"A%d\":%d"), (0 == i) ? "" : ",", i, Ads1115GetConversion(t, i));
       }
       ResponseJsonEnd();
     }
 #ifdef USE_WEBSERVER
     else {
       for (uint32_t i = 0; i < ads1115_channels; i++) {
-        WSContentSend_PD(HTTP_SNS_ANALOG, label, i, values[i]);
+        WSContentSend_PD(HTTP_SNS_ANALOG, label, i, Ads1115GetConversion(t, i));
       }
     }
 #endif  // USE_WEBSERVER
@@ -321,7 +350,7 @@ bool ADS1115_Command(void) {
         ads1115_channelMode = ADS1115_SINGLE_CHANNEL_MODE;
     }
     uint32_t range_index = atoi((const char*)&XdrvMailbox.data[1]);    
-    if ((range_index >= 0) && (range_index <= 5)) {
+    if (range_index <= ((sizeof(ads1115_ranges) / sizeof(ads1115_ranges[0])) - 1)) {
       ads1115_range = ads1115_ranges[range_index];
     }
   }
