@@ -41,14 +41,14 @@ br_ec_keygen(const br_prng_class **rng_ctx,
 		return 0;
 	}
 	order = impl->order(curve, &len);
-	while (len > 0 && *order == 0) {
+	while (len > 0 && pgm_read_byte(order) == 0) {
 		order ++;
 		len --;
 	}
 	if (kbuf == NULL || len == 0) {
 		return len;
 	}
-	mask = order[0];
+	mask = pgm_read_byte(order);
 	mask |= (mask >> 1);
 	mask |= (mask >> 2);
 	mask |= (mask >> 4);
@@ -69,7 +69,7 @@ br_ec_keygen(const br_prng_class **rng_ctx,
 		u = len;
 		zz = 0;
 		while (u -- > 0) {
-			cc = ((unsigned)(buf[u] - order[u] - cc) >> 8) & 1;
+			cc = ((unsigned)(buf[u] - pgm_read_byte(&order[u]) - cc) >> 8) & 1;
 			zz |= buf[u];
 		}
 		if (cc != 0 && zz != 0) {
