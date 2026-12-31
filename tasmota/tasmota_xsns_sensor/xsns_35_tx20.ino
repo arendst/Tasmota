@@ -65,6 +65,21 @@
 #warning **** use USE_WS2300_WIND_SENSOR or USE_TX20_WIND_SENSOR but not both together, WS2300 disabled ****
 #endif // USE_TX20_WIND_SENSOR && USE_TX23_WIND_SENSOR
 
+// Wind direction offset in 22.5 degree steps (0..15, clockwise)
+// Use this if the sensor cannot be mounted pointing North (e.g. wall-mounted).
+// Set to the actual compass direction the sensor's North mark/arrow is pointing to:
+// 0=N (0°), 1=NNE (22.5°), 2=NE (45°), 3=ENE (67.5°), 4=E (90°), 5=ESE (112.5°), 6=SE (135°), 7=SSE (157.5°),
+// 8=S (180°), 9=SSW (202.5°), 10=SW (225°), 11=WSW (247.5°), 12=W (270°), 13=WNW (292.5°), 14=NW (315°), 15=NNW (337.5°)
+#ifndef TX2X_DIR_OFFSET
+#define TX2X_DIR_OFFSET          0
+#endif
+
+#if (TX2X_DIR_OFFSET < 0) || (TX2X_DIR_OFFSET > 15)
+#undef TX2X_DIR_OFFSET
+#define TX2X_DIR_OFFSET          0
+#warning **** TX2X_DIR_OFFSET must be between 0 and 15, reset to 0 ****
+#endif
+
 // #define USE_TX2X_WIND_SENSOR_NOSTATISTICS        // suppress statistics (speed/dir avg/min/max/range)
 #define TX2X_BIT_TIME          1220  // microseconds
 #define TX2X_WEIGHT_AVG_SAMPLE  150  // seconds
@@ -262,7 +277,7 @@ static void IRAM_ATTR TX2xStartRead(void) {
         tx2x_last_available = TasmotaGlobal.uptime;
         // Wind speed spec: 0 to 180 km/h (0 to 50 m/s)
         tx2x_wind_speed = tx2x_sc;
-        tx2x_wind_direction = tx2x_sb;
+        tx2x_wind_direction = (tx2x_sb + TX2X_DIR_OFFSET) % 16;
 #ifndef USE_TX2X_WIND_SENSOR_NOSTATISTICS
         if (!tx2x_valuesread) {
           tx2x_wind_direction_min = tx2x_wind_direction;
