@@ -184,6 +184,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink) [#25450](https://github.com/arendst/Tasmota/issues/25450)
 - LoRa RadioLib SX127x driver dropping LoRaWan downlinks (no payload CRC) when receiving with inverted IQ [#25448](https://github.com/arendst/Tasmota/issues/25448)
 - ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
+- ESP32 USB CDC/JTAG serial port missing after power on until several resets [#25507](https://github.com/arendst/Tasmota/issues/25507)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) [#25475](https://github.com/arendst/Tasmota/issues/25475)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer [#25515](https://github.com/arendst/Tasmota/issues/25515)
