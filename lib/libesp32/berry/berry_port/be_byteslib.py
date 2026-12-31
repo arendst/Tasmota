@@ -633,7 +633,10 @@ def m_write_attributes(vm, rel_idx, attr):
 # {
 #     m_assert_not_readlonly(vm, attr);
 #     if (!attr->fixed && size < 4) { size = 4; }
-#     if (size > vm->bytesmaxsize) { size = vm->bytesmaxsize; }
+#     /* never cap silently: callers write up to the size they asked for */
+#     if (size > vm->bytesmaxsize) {
+#         be_raise(vm, "memory_error", "bytes object too large");
+#     }
 #     size_t oldsize = attr->bufptr ? attr->size : 0;
 #     attr->bufptr = (uint8_t*) be_realloc(vm, attr->bufptr, oldsize, size);
 #     attr->size = size;
@@ -645,7 +648,7 @@ def bytes_realloc(vm, attr, size):
     if not attr.fixed and size < 4:
         size = 4
     if size > vm.bytesmaxsize:
-        size = vm.bytesmaxsize
+        _lazy_be_api().be_raise(vm, "memory_error", "bytes object too large")
     oldsize = attr.size if attr.bufptr is not None else 0
     # In Python, we just create a new bytearray of the right size
     if attr.bufptr is None:
@@ -677,6 +680,13 @@ def bytes_new_object(vm, size):
 # void _bytes_resize(bvm *vm, buf_impl * attr, size_t new_size) {
 #     bytes_realloc(vm, attr, new_size);
 #     if (!attr->bufptr) { be_throw(vm, BE_MALLOC_FAIL); }
+#     /* store the new buffer in the instance now, so that an exception raised
+#      * later in the calling method can't leave `.p` pointing to freed memory */
+#     m_write_attributes(vm, 1, attr);
+#     attr->prev_bufptr = attr->bufptr;
+#     attr->prev_len = attr->len;
+#     attr->prev_size = attr->mapped ? BYTES_SIZE_MAPPED :
+#                       attr->fixed ? BYTES_SIZE_FIXED : attr->size;
 # }
 def _bytes_resize(vm, attr, new_size):
     be_exec = _lazy_be_exec()
@@ -684,12 +694,22 @@ def _bytes_resize(vm, attr, new_size):
     bytes_realloc(vm, attr, new_size)
     if attr.bufptr is None:
         be_exec.be_throw(vm, BE_MALLOC_FAIL)
+    # Python keeps the old bytearray alive, so this is for parity with C
+    m_write_attributes(vm, 1, attr)
+    attr.prev_bufptr = attr.bufptr
+    attr.prev_len = attr.len
+    if attr.mapped:
+        attr.prev_size = BYTES_SIZE_MAPPED
+    elif attr.fixed:
+        attr.prev_size = BYTES_SIZE_FIXED
+    else:
+        attr.prev_size = attr.size
 
 # void bytes_resize(bvm *vm, buf_impl * attr, size_t new_size) {
 #     if (attr->mapped) { return; }
-#     if (attr->size >= (int32_t)new_size) {
+#     if ((size_t)attr->size >= new_size) {
 #         if (attr->size <= 64) { return; }
-#         if (attr->size < (int32_t)new_size * 2) { return; }
+#         if ((size_t)attr->size < new_size * 2) { return; }
 #     }
 #     _bytes_resize(vm, attr, new_size);
 # }
@@ -1517,7 +1537,10 @@ def m_connect(vm):
         else:
             attr2 = m_read_attributes(vm, 2)
             check_ptr(vm, attr2)
+            old_ptr = attr.bufptr
             bytes_resize(vm, attr, attr.len + attr2.len)
+            if attr2.bufptr is old_ptr:  # `b .. b`: source moved with the resize
+                attr2.bufptr = attr.bufptr
             buf_add_buf(attr, attr2)
             m_write_attributes(vm, 1, attr)
         be_api.be_pushvalue(vm, 1)
@@ -1536,7 +1559,10 @@ def m_appendhex(vm):
     if argc >= 2 and be_isbytes(vm, 2):
         attr2 = m_read_attributes(vm, 2)
         check_ptr(vm, attr2)
+        old_ptr = attr.bufptr
         bytes_resize(vm, attr, attr.len + attr2.len * 2)
+        if attr2.bufptr is old_ptr:  # b.appendhex(b): source moved with the resize
+            attr2.bufptr = attr.bufptr
         for i in range(attr2.len):
             b = attr2.bufptr[i]
             buf_add1(attr, ord(_hex[(b >> 4) & 0xF]))
@@ -1568,10 +1594,15 @@ def m_appendb64(vm):
             if argc >= 4 and be_api.be_isint(vm, 4):
                 length = be_api.be_toint(vm, 4)
                 if length < 0: length = 0
-            if idx + length >= attr2.len:
+            if length > attr2.len - idx:  # no `idx + len`: it can overflow in C
                 length = attr2.len - idx
         if length > 0:
+            old_ptr = attr.bufptr
             bytes_resize(vm, attr, attr.len + encode_base64_length(length) + 1)
+            if attr2.bufptr is old_ptr:  # b.appendb64(b): source moved with the resize
+                attr2.bufptr = attr.bufptr
+            if attr.len + encode_base64_length(length) + 1 > attr.size:
+                be_api.be_raise(vm, "memory_error", "bytes object too large")
             encoded = encode_base64(attr2.bufptr[idx:idx+length], length)
             for b in encoded:
                 buf_add1(attr, b)

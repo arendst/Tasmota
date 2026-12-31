@@ -378,31 +378,35 @@ static void connect(bvm *vm, bvalue *begin, bvalue *end, const char * delimiter,
     be_pop(vm, 2);
 }
 
+/* Walk the list by index: be_val2str() can run a script tostring() that
+ * resizes the list and frees its data, so no pointer into the data is kept
+ * across that call, and data and count are read again after it. */
 static void list_concat(bvm *vm, blist *list, const char * delimiter)
 {
-    bvalue *it, *begin = be_list_data(list);
-    bvalue *end = be_list_end(list);
+    int i = 0;
     be_pushstring(vm, ""); /* push a empty string */
     bbool first_element = btrue;
-    for (it = begin; it < end;) {
-        for (; it < end && var_isstr(it); ++it);
-        if (begin < it) {
-            connect(vm, begin, it, delimiter, first_element); /* connect string list */
+    while (i < be_list_count(list)) {
+        int start = i;
+        while (i < be_list_count(list) && var_isstr(be_list_at(list, i))) { ++i; }
+        if (start < i) {
+            /* connect string list; it runs no script code, so the list can't change */
+            connect(vm, be_list_at(list, start), be_list_at(list, i), delimiter, first_element);
             first_element = bfalse;
         }
-        if (it < end) {
+        if (i < be_list_count(list)) {
             if (delimiter && !first_element) {
                 be_pushstring(vm, delimiter);
                 be_strconcat(vm, -2);
                 be_pop(vm, 1);
             }
             /* connect other value */
-            var_setval(vm->top, it);
+            var_setval(vm->top, be_list_at(list, i));
             be_incrtop(vm);
-            be_val2str(vm, -1);
+            be_val2str(vm, -1);     /* may run tostring() and change the list */
             be_strconcat(vm, -2);
             be_pop(vm, 1);
-            begin = ++it;
+            ++i;
             first_element = bfalse;
         }
     }

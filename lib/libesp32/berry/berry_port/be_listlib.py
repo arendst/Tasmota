@@ -827,30 +827,33 @@ def _connect(vm, begin_idx, end_idx, lst_data, delimiter, first_element):
 # list_concat — helper for m_concat
 # ============================================================================
 
+# /* Walk the list by index: be_val2str() can run a script tostring() that
+#  * resizes the list and frees its data, so no pointer into the data is kept
+#  * across that call, and data and count are read again after it. */
 # static void list_concat(bvm *vm, blist *list, const char * delimiter)
 # {
-#     bvalue *it, *begin = be_list_data(list);
-#     bvalue *end = be_list_end(list);
+#     int i = 0;
 #     be_pushstring(vm, "");
 #     bbool first_element = btrue;
-#     for (it = begin; it < end;) {
-#         for (; it < end && var_isstr(it); ++it);
-#         if (begin < it) {
-#             connect(vm, begin, it, delimiter, first_element);
+#     while (i < be_list_count(list)) {
+#         int start = i;
+#         while (i < be_list_count(list) && var_isstr(be_list_at(list, i))) { ++i; }
+#         if (start < i) {
+#             connect(vm, be_list_at(list, start), be_list_at(list, i), delimiter, first_element);
 #             first_element = bfalse;
 #         }
-#         if (it < end) {
+#         if (i < be_list_count(list)) {
 #             if (delimiter && !first_element) {
 #                 be_pushstring(vm, delimiter);
 #                 be_strconcat(vm, -2);
 #                 be_pop(vm, 1);
 #             }
-#             var_setval(vm->top, it);
+#             var_setval(vm->top, be_list_at(list, i));
 #             be_incrtop(vm);
-#             be_val2str(vm, -1);
+#             be_val2str(vm, -1);     /* may run tostring() and change the list */
 #             be_strconcat(vm, -2);
 #             be_pop(vm, 1);
-#             begin = ++it;
+#             ++i;
 #             first_element = bfalse;
 #         }
 #     }
@@ -860,32 +863,31 @@ def _list_concat(vm, lst, delimiter):
     be_obj = _lazy_be_object()
     be_strlib = _lazy_be_strlib()
 
-    data = lst.data
-    count = lst.count
+    # lst.data and lst.count are read on every use: tostring() can change them
     be_api.be_pushstring(vm, "")  # accumulator string
     first_element = True
-    begin = 0
-    it = 0
-    while it < count:
+    i = 0
+    while i < lst.count:
+        start = i
         # scan forward over consecutive string values
-        while it < count and be_obj.var_isstr(data[it]):
-            it += 1
-        if begin < it:
-            _connect(vm, begin, it, data, delimiter, first_element)
+        while i < lst.count and be_obj.var_isstr(lst.data[i]):
+            i += 1
+        if start < i:
+            # runs no script code, so the list can't change
+            _connect(vm, start, i, lst.data, delimiter, first_element)
             first_element = False
-        if it < count:
+        if i < lst.count:
             if delimiter is not None and not first_element:
                 be_api.be_pushstring(vm, delimiter)
                 be_api.be_strconcat(vm, -2)
                 be_api.be_pop(vm, 1)
             # push the non-string value and convert to string
-            be_obj.var_setval(vm.stack[vm.top_idx], data[it])
+            be_obj.var_setval(vm.stack[vm.top_idx], lst.data[i])
             be_api.be_incrtop(vm)
-            be_strlib.be_val2str(vm, -1)
+            be_strlib.be_val2str(vm, -1)  # may run tostring() and change the list
             be_api.be_strconcat(vm, -2)
             be_api.be_pop(vm, 1)
-            it += 1
-            begin = it
+            i += 1
             first_element = False
 
 

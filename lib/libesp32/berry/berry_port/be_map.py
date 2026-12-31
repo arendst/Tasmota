@@ -803,14 +803,23 @@ def be_map_removestr(vm, map_, key):
 # be_map_next (from be_map.c)
 # ============================================================================
 
+# /* A bmapiter is an opaque cursor that holds the index of the next slot to
+#  * visit, not a node pointer, so it stays valid when the map resizes. */
 # bmapnode* be_map_next(bmap *map, bmapiter *iter)
 # {
-#     bmapnode *end = map->slots + map->size;
-#     *iter = *iter ? *iter + 1 : map->slots;
-#     while (*iter < end && isnil(*iter)) {
-#         ++(*iter);
+#     /* re-read slots and size on every call: they change when the map resizes */
+#     bmapnode *slots = map->slots;
+#     size_t size = (size_t)map->size;
+#     size_t i = iter_get(iter);
+#     while (i < size && isnil(&slots[i])) {
+#         ++i;
 #     }
-#     return *iter < end ? *iter : NULL;
+#     if (i < size) {
+#         iter_set(iter, i + 1);  /* resume after this slot on the next call */
+#         return &slots[i];
+#     }
+#     iter_set(iter, size);
+#     return NULL;
 # }
 def be_map_next(map_, iter_ref):
     """Advance the map iterator to the next non-nil node.
@@ -818,6 +827,10 @@ def be_map_next(map_, iter_ref):
     iter_ref is a list containing a single integer (the current index),
     or [None] for the initial call. Returns (node, updated_iter_ref)
     or (None, iter_ref) when exhausted.
+
+    The C version stores "next index to visit" (i + 1) where this one stores
+    "last index returned" (i); both re-read map_.slots and map_.size on every
+    call, so they behave the same when the map resizes during iteration.
 
     Usage:
         it = [None]
