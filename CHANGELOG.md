@@ -68,6 +68,7 @@ All notable changes to this project will be documented in this file.
 - WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports (#25514)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer (#25515)
 - Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness (#25526)
+- TLS ESP8266 crash on `br_ec_keygen()`
 
 ### Removed
 
