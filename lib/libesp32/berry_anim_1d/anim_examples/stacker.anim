@@ -1,0 +1,39 @@
+# @desc Stacker: blocks slide down the strip and pile up; a full pile slides out as a whole (after WLED Tetrix)
+# @category Comets and chases
+# @featured 13
+
+# @param size 1px..8px
+anim stacker(size = 3px) {
+  field hue, lit                         # the pile: the color and the presence of a block on each LED
+  var pos = len, top = 0px, color = rand(100%), clearing = 0
+  let jump = (len / 1px + 29) / 30       # 1 LED on a strip of 30: the pile is out in a good second, whatever the strip
+  let slide = (len / 1px / jump + 1) * 2 # the number of steps that it takes
+  every 20ms {
+    if clearing > 0 {                    # the pile is full: after half a second it slides out
+      clearing -= 1
+      if clearing < slide && clearing % 2 == 0 {     # by `jump` LEDs every other step, through the start of the strip
+        hue = shift(hue, -jump)
+        lit = shift(lit, -jump)
+      }
+      if clearing == 0 {                 # all gone: start again
+        top = 0
+        pos = len
+      }
+    } else {
+      pos -= len / 60                    # the whole strip in about a second
+      if pos <= top {                    # landed: the block becomes part of the pile
+        let block = bar(top, top + size)
+        lit = max(lit, block)
+        hue = hue * (100% - block) + block * color
+        top += size
+        pos = len
+        color = rand(100%)
+        if top + size > len { clearing = slide + 25 }
+      }
+    }
+  }
+  draw rainbow[hue] * lit
+  if clearing == 0 { draw rainbow[color] * bar(pos, pos + size) }
+}
+
+run stacker

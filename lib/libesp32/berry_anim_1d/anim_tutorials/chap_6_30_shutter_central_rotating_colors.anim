@@ -1,0 +1,17 @@
+# @desc Shutter central inout with rotating colors, using sequence
+
+palette rainbow_w = [0xFC0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0080FF, 0x8000FF, 0xCCCCCC]
+
+# `blob` is centered: with the middle of the strip as center, the shutter opens to both sides
+# @param period 300ms..5s
+anim shutter(period = 1.5s, step = 0) {
+  draw pick(rainbow_w, step)
+  draw pick(rainbow_w, step + 1) * blob(len / 2, saw(period, len), 0)
+}
+
+seq shutter_seq loop {
+  play shutter shutter.period
+  set shutter.step += 1
+}
+
+run shutter_seq

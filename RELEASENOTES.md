@@ -117,17 +117,20 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 
 [Complete list](BUILDS.md) of available feature and sensors.
 
-## Changelog v16.1.0.1
+## Changelog v16.1.0.2
 ### Added
 - Command `TCPStatus` to report TCP bridge listener and client state [#25492](https://github.com/arendst/Tasmota/issues/25492)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz [#25449](https://github.com/arendst/Tasmota/issues/25449)
-- Command `DisplayChar` for HD44780 LCD custom characters [#25497](https://github.com/arendst/Tasmota/issues/25497)
+- Command `DisplayChar` for HD44780 LCD and MAX7219 8x8 matrix custom characters [#25497](https://github.com/arendst/Tasmota/issues/25497) and [#25502](https://github.com/arendst/Tasmota/issues/25502)
 - Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf [#25493](https://github.com/arendst/Tasmota/issues/25493)
 - Support for PCA9538 8-bit I/O expander to xdrv_69 [#25426](https://github.com/arendst/Tasmota/issues/25426)
+- Show AP number and SSID in WiFi connect failure messages [#25530](https://github.com/arendst/Tasmota/issues/25530)
 - KNX an optional Read flag for relay status group addresses [#25481](https://github.com/arendst/Tasmota/issues/25481)
 - LoRa command `LoRaOption6 1` to receive with inverted IQ (LoRaWan end device downlinks) [#25448](https://github.com/arendst/Tasmota/issues/25448)
 - LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` [#25447](https://github.com/arendst/Tasmota/issues/25447)
 - Berry `spi` module [#25359](https://github.com/arendst/Tasmota/issues/25359)
+- Berry `light.scheme()` to get or set the light scheme [#25503](https://github.com/arendst/Tasmota/issues/25503)
+- Berry `crypto.AES_GCM` AAD support for tag verification [#25528](https://github.com/arendst/Tasmota/issues/25528)
 
 ### Breaking Changed
 
@@ -135,9 +138,17 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT [#25436](https://github.com/arendst/Tasmota/issues/25436)
 - LVGL library from v9.6.0 to v9.6.1 [#25444](https://github.com/arendst/Tasmota/issues/25444)
 - JsonParser safely handle malformed and deeply nested JSON [#25473](https://github.com/arendst/Tasmota/issues/25473)
+- Skip WiFi restart on failure while Ethernet has link and IP [#25522](https://github.com/arendst/Tasmota/issues/25522)
+- RTC wrong `#define USE_RX8030` into `#define USE_RX8130`
+- Optional `#define WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working [#25522](https://github.com/arendst/Tasmota/issues/25522)
+- Allocate shutter data only if enabled and fix saved relay of shutter 1 [#25500](https://github.com/arendst/Tasmota/issues/25500)
+- Allocate TuyaMCU data only when used and fix level index [#25512](https://github.com/arendst/Tasmota/issues/25512)
+- Allocate KNX data only when used [#25511](https://github.com/arendst/Tasmota/issues/25511)
+- Streaming STORE-only UFS ZIP backup and restore [#25452](https://github.com/arendst/Tasmota/issues/25452)
 - ESP8266 reduce flash and IRAM usage [#25474](https://github.com/arendst/Tasmota/issues/25474)
 - ESP8266 double to float math [#25478](https://github.com/arendst/Tasmota/issues/25478)
 - ESP32 use integer math for the WS2812 gradient range [#25479](https://github.com/arendst/Tasmota/issues/25479)
+- ESP32 reduce flash and IRAM usage [#25501](https://github.com/arendst/Tasmota/issues/25501)
 - EQ3-TRV reduce RAM/heap usage and improve bounds safety [#25477](https://github.com/arendst/Tasmota/issues/25477)
 
 ### Fixed
@@ -149,6 +160,8 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Buffers for `ArgV()` one byte too small [#25466](https://github.com/arendst/Tasmota/issues/25466)
 - Too small command buffers in INA219, TM1650 and LD2402 [#25470](https://github.com/arendst/Tasmota/issues/25470)
 - ADC joystick divide by zero [#25459](https://github.com/arendst/Tasmota/issues/25459)
+- WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports [#25514](https://github.com/arendst/Tasmota/issues/25514)
+- RX8010/RX8130 RTC register order [#25531](https://github.com/arendst/Tasmota/issues/25531)
 - DS18x20 alias storage after sensor reconfiguration [#25465](https://github.com/arendst/Tasmota/issues/25465)
 - DS18x20 initialization with non-contiguous bus indices [#25467](https://github.com/arendst/Tasmota/issues/25467)
 - DS18x20 handling of failed bus resets and invalid scratchpads [#25469](https://github.com/arendst/Tasmota/issues/25469)
@@ -158,6 +171,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - MCP23xxx device detection and input polarity initialization [#25454](https://github.com/arendst/Tasmota/issues/25454)
 - MCP23xxx prevent false input states on I2C read failure [#25456](https://github.com/arendst/Tasmota/issues/25456)
 - MCP23xxx GPIO validation, register updates and SPI device detection [#25461](https://github.com/arendst/Tasmota/issues/25461)
+- ADS1115 minor optimization and issue fix [#25527](https://github.com/arendst/Tasmota/issues/25527)
 - Shutter command lost while another one waits for the motor to stop [25486](https://github.com/arendst/Tasmota/issues/25486)
 - Hue crash in `HueNotImplemented()` [#25445](https://github.com/arendst/Tasmota/issues/25445)
 - Hue emulation for split RGB/white lights (SetOption37 128) [#25471](https://github.com/arendst/Tasmota/issues/25471)
@@ -172,6 +186,8 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) [#25475](https://github.com/arendst/Tasmota/issues/25475)
+- ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer [#25515](https://github.com/arendst/Tasmota/issues/25515)
 - Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index [#25410](https://github.com/arendst/Tasmota/issues/25410)
+- Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness [#25526](https://github.com/arendst/Tasmota/issues/25526)
 
 ### Removed

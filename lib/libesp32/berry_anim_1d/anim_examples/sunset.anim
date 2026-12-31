@@ -1,0 +1,14 @@
+# @desc Sunset: daylight turns orange, then red, night falls and the first stars come out
+# @category Water, sky and nature
+
+palette dusk = [0xFFF0D0 @ 0%, 0xFFB050 @ 25%, 0xFF5010 @ 50%, 0x901040 @ 70%, 0x200840 @ 85%, 0x020210 @ 100%]
+
+# @param duration 10s..30m
+anim sunset(duration = 30s) {
+  field stars
+  every 60ms { stars = max(stars * 95%, spark(0.4%)) }
+  draw dusk[scale(t, 0, duration, 0%, 100%)]
+  draw 0xFFFFFF * stars * scale(t, duration * 70%, duration, 0%, 100%)      # stars only show in the last third
+}
+
+run sunset

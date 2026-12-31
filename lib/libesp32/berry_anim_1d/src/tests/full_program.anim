@@ -1,0 +1,60 @@
+palette lava = [0xD03C1A, 0xF57A2C, 0xFF9030, 0xEC6432, 0xB02E14, 0xD03C1A]
+palette heat_pal = [0x000000 @ 0%, 0x800000 @ 30%, 0xFF4500 @ 60%, 0xFFFF00 @ 100%]
+
+anim dinner(period = 20s, glow = 0xFFE4BC) {
+  draw lava[x + drift(period)] * drift(period / 2, 80%, 100%)
+  draw glow * blob(drift(11s, 5px, len - 3px), 1px, 8px) * drift(12s, 45%, 90%)
+}
+
+anim fire(cooling = 20%, sparking = 50%) {
+  field heat
+  every 30ms {
+    heat = blur(shift(heat, 1), 50%) - randx(cooling)
+    if rand(100%) < sparking { heat[rand(5)] += rand(60%, 100%) }
+  }
+  draw heat_pal[heat]
+}
+
+anim balls(count = 3, color = 0xFF4000) {
+  var pos[count] = 0px
+  var vel[count] = 0px
+  every 20ms {
+    for i in count {
+      vel[i] -= 0.1px
+      pos[i] += vel[i]
+      if pos[i] <= 0 {
+        pos[i] = 0
+        vel[i] = rand(2px, 4px)
+      }
+    }
+  }
+  for i in count { draw color * blob(pos[i], 2px, 1px) }
+}
+
+anim ring {
+  field trail
+  every 20ms {
+    trail = rotate(trail, 1)
+    trail[0] = 100%
+  }
+  draw 0x0080FF * trail
+}
+
+anim cool = fire(cooling = 60%)
+
+seq evening loop {
+  play dinner 10m fade 3s
+  play fire, balls 5m fade 3s
+  repeat 2 {
+    play cool 1s
+    wait 500ms
+  }
+  if input("party") > 0 { wait event "go" }
+}
+
+on rule "Button1#State=10" { play fire fade 1s }
+on rule "ANALOG#Temperature" { set fire.sparking = scale(value, 15, 30, 20%, 80%) }
+on cron "0 0 23 * * *" { stop fade 5s }
+on event "party" { set dinner.glow = 0xFF00FF }
+
+run evening, ring

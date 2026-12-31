@@ -1,0 +1,14 @@
+# @desc Twinkle stars - an animation that keeps state between frames
+
+# There is no built-in twinkle effect: it is written with a few statements.
+# A `field` holds one level (0% to 100%) for each LED and is kept from frame to frame.
+anim stars {
+  field glow
+  every 100ms {                                        # 10 times per second:
+    glow = glow - 5%                                   #   every star fades a little
+    glow = max(glow, spark(15%) * randx(12%, 100%))    #   15% of the LEDs get a new star of random brightness
+  }
+  draw 0xFFFFBB * glow                                 # light yellow, with the field as opacity
+}
+
+run stars

@@ -1,0 +1,10 @@
+# @desc Rainbow chase: a theater chase in the colors of a scrolling rainbow
+# @category Comets and chases
+
+# @param period 100ms..3s
+# @param colors 2s..1m
+anim rainbow_chase(period = 600ms, colors = 8s) {
+  draw rainbow[x - saw(colors)] * sq(tile(6px) - saw(period))
+}
+
+run rainbow_chase

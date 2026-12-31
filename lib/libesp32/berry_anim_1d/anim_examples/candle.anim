@@ -1,0 +1,8 @@
+# @desc Candle: warm color with a random flicker
+# @category Fire and warm light
+
+anim candle(color = 0xFF9329) {
+  draw color * drift(150ms, 55%, 100%)
+}
+
+run candle

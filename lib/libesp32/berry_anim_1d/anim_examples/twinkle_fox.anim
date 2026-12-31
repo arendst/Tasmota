@@ -1,0 +1,29 @@
+# @desc Twinkle fox: colored lights that swell and fade, each at its own moment, in jewel colors or warmer ones (after FastLED TwinkleFox)
+# @category Sparkles
+# @featured 8
+
+# other colors for the palette below, which the simulator offers in a list
+# @palette Jewels = [0x3050FF, 0x00C0FF, 0xFFFFFF, 0xA040FF, 0xFF4080, 0x3050FF]
+# @palette Candlelight = [0xFF6000, 0xFFA030, 0xFFD890, 0xFF8010, 0xE04000, 0xFF6000]
+# @palette Embers = [0xFF2000, 0xFF6000, 0xFFB000, 0xC01000, 0xFF2000]
+# @palette Sunset = [0xFF3060, 0xFF8030, 0xFFD060, 0xC040C0, 0xFF3060]
+# @palette Snow = [0xFFFFFF, 0xC0E0FF, 0x80B0FF, 0xE0F0FF, 0xFFFFFF]
+# @palette Forest = [0x20C040, 0xA0E020, 0x008060, 0xE0FFA0, 0x20C040]
+# @palette Holly = [0xFF0000, 0x00A020, 0xFFFFFF, 0x00A020, 0xFF0000]
+# @palette Party = [0xFF0000, 0xFFC000, 0x00FF40, 0x00C0FF, 0x8000FF, 0xFF00A0, 0xFF0000]
+palette lights = [0x3050FF, 0x00C0FF, 0xFFFFFF, 0xA040FF, 0xFF4080, 0x3050FF]
+
+# @param density 0.5%..20%
+# @param speed 0.5%..10%
+anim twinkle_fox(density = 5%, speed = 2.5%) {
+  field hue, phase                            # the color of each LED, and how far it is in its twinkle
+  every 40ms {
+    let fresh = spark(density) * (phase <= 0%)            # dark LEDs that start a twinkle at this step
+    hue = hue * (100% - fresh) + randx(100%) * fresh      # they get a random color of the palette
+    phase = phase + (phase > 0%) * speed + fresh * 2%     # the running ones go on
+    phase = phase * (phase < 99%)                         # at the end of the turn: dark again
+  }
+  draw lights[hue] * sin(phase)               # brightness: up during half of the turn, then down
+}
+
+run twinkle_fox

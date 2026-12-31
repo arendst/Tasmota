@@ -1,11 +1,11 @@
 {
     "name": "Zip-readonly-FS",
-    "version": "1.0",
-    "description": "Simple filesystem to open an uncompressed ZIP file and read-only",
+    "version": "1.1",
+    "description": "Simple filesystem to open an uncompressed ZIP file (ESP32 VFS) and stream STORE-only ZIP backup/restore",
     "license": "MIT",
     "homepage": "https://github.com/arendst/Tasmota",
     "frameworks": "arduino",
-    "platforms": "espressif32",
+    "platforms": ["espressif8266", "espressif32"],
     "authors":
     {
       "name": "Stephan Hadinger",

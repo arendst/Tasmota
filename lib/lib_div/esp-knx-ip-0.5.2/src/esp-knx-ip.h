@@ -594,7 +594,4 @@ class ESPKNXIP {
     uint16_t __ntohs(uint16_t);
 };
 
-// Global "singleton" object
-extern ESPKNXIP knx;
-
 #endif

@@ -1,0 +1,19 @@
+# @desc Tide: the sea runs up the sand and back, leaving it wet
+# @category Water, sky and nature
+# @featured 12
+
+palette sea = [0x0050A0, 0x00A0C0, 0x40D0D0]
+
+# @param period 3s..30s
+anim tide(period = 9s) {
+  field wet
+  let edge = sin(saw(period), len * 35%, len * 85%)      # the water line
+  every 100ms { wet = wet * 98% }                        # the sand dries slowly
+  wet = max(wet, bar(0, edge))
+  draw 0xC09848 * (noise(tile(3px), 60s) * 30% + 55%)    # sand, slightly uneven
+  draw 0x000000 * wet * 45%                              # wet sand is darker
+  draw sea[x] * bar(0, edge, 2px)
+  draw 0xFFFFFF * blob(edge, 1px, 2px) * 70% add         # foam on the edge
+}
+
+run tide

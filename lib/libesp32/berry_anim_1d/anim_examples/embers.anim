@@ -1,0 +1,16 @@
+# @desc Embers: a bed of coals that glows unevenly, with a spark now and then
+# @category Fire and warm light
+
+palette ember_colors = [0x000000, 0x3A0000, 0xA01800, 0xFF5A00, 0xFFC040]
+
+# @param glow 20%..100%
+# @param sparks 0%..3%
+anim embers(glow = 80%, sparks = 0.4%) {
+  field pop
+  every 40ms { pop = max(pop * 80%, spark(sparks)) }              # a spark pops and fades quickly
+  # two layers of slow noise multiplied: mostly dark red, with hot spots that come and go
+  draw ember_colors[noise(tile(7px), 5s) * (noise(tile(4px), 1700ms) * 50% + 50%)] * glow
+  draw 0xFFD060 * pop add
+}
+
+run embers

@@ -1,0 +1,19 @@
+# @desc Blue fire: the Fire2012 simulation with the colors of a gas flame
+# @category Fire and warm light
+
+palette gas_colors = [0x000000, 0x0000B0, 0x0070FF, 0x90E8FF, 0xFFFFFF]
+
+# @param cooling 20..100
+# @param sparking 50..200
+anim blue_fire(cooling = 55, sparking = 120) {
+  field heat
+  every 16ms {
+    heat = heat - randx(cooling * 10 / (len / 1px) + 2)             # cool down
+    let base = bar(0, 2px)
+    heat = (shift(heat, 1) * 33.5% + shift(heat, 2) * 67%) * (100% - base) + max(heat, 20%) * base    # rise
+    if rand(255) < sparking { heat[rand(7)] += rand(160, 255) }     # new spark near the base
+  }
+  draw gas_colors[heat]
+}
+
+run blue_fire

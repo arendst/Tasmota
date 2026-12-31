@@ -185,12 +185,12 @@ const char kDisplayCommands[] PROGMEM = D_PRFX_DISPLAY "|"  // Prefix
 #ifdef USE_UFILESYS
   D_CMND_DISP_BATCH "|"
 #endif
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+  D_CMND_DISP_CHAR "|"
+#endif
   D_CMND_DISP_CLEAR "|" D_CMND_DISP_NUMBER "|" D_CMND_DISP_FLOAT "|" D_CMND_DISP_NUMBERNC "|" D_CMND_DISP_FLOATNC "|"
   D_CMND_DISP_RAW "|" D_CMND_DISP_LEVEL "|" D_CMND_DISP_SEVENSEG_TEXT "|" D_CMND_DISP_SEVENSEG_TEXTNC "|"
   D_CMND_DISP_SCROLLDELAY "|" D_CMND_DISP_CLOCK "|" D_CMND_DISP_TEXTNC "|" D_CMND_DISP_SCROLLTEXT "|" D_CMND_DISP_REINIT
-#ifdef USE_DISPLAY_LCD
-  "|" D_CMND_DISP_CHAR
-#endif
   ;
 
 void (* const DisplayCommand[])(void) PROGMEM = {
@@ -200,13 +200,12 @@ void (* const DisplayCommand[])(void) PROGMEM = {
 #ifdef USE_UFILESYS
   &CmndDisplayBatch,
 #endif
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
+  &CmndDisplayChar,
+#endif
   &CmndDisplayClear, &CmndDisplayNumber, &CmndDisplayFloat, &CmndDisplayNumberNC, &CmndDisplayFloatNC,
   &CmndDisplayRaw, &CmndDisplayLevel, &CmndDisplaySevensegText, &CmndDisplaySevensegTextNC,
-  &CmndDisplayScrollDelay, &CmndDisplayClock, &CmndDisplayTextNC, &CmndDisplayScrollText,&DisplayReInitDriver
-#ifdef USE_DISPLAY_LCD
-  , &CmndDisplayChar
-#endif
-
+  &CmndDisplayScrollDelay, &CmndDisplayClock, &CmndDisplayTextNC, &CmndDisplayScrollText, &DisplayReInitDriver
 };
 
 #ifdef USE_GRAPH
@@ -273,11 +272,12 @@ uint8_t disp_device = 0;
 uint8_t disp_refresh = 1;
 uint8_t disp_autodraw = 1;
 uint8_t dsp_init;
-#ifdef USE_DISPLAY_LCD
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
 uint8_t dsp_char_slot = 0;       // 1..N (validated by the active display driver)
-uint8_t dsp_char_data[7] = { 0 };
+uint8_t dsp_char_data[8] = { 0 };
+uint8_t dsp_char_len = 7;        // Number of bitmap rows used by active driver (7 for HD44780, 8 for MAX7219)
 bool dsp_char_read = false;      // false = write custom char, true = read slot
-#endif  // USE_DISPLAY_LCD
+#endif
 uint8_t dsp_font;
 uint8_t dsp_flag;
 uint8_t dsp_on;
@@ -2293,7 +2293,7 @@ void CmndDisplayText(void) {
   }
 }
 
-#ifdef USE_DISPLAY_LCD
+#if defined(USE_DISPLAY_LCD) || defined(USE_DISPLAY_MAX7219_MATRIX)
 void CmndDisplayChar(void) {
   char *p = XdrvMailbox.data;
   while (*p == ' ') p++;
@@ -2312,15 +2312,15 @@ void CmndDisplayChar(void) {
   while (*p == ' ' || *p == ',' || *p == ';') p++;
   if (*p != '\0') {
     dsp_char_read = false;
-    for (uint8_t r = 0; r < 7; r++) {
+    for (uint8_t r = 0; r < 8; r++) {
       while (*p == ' ' || *p == ',' || *p == ';') p++;
       if (*p == '\0') { break; }
-      dsp_char_data[r] = (uint8_t)strtol(p, &p, 16) & 0x1F;
+      dsp_char_data[r] = (uint8_t)strtol(p, &p, 16);  // Full 8-bit width (5-bit limit validated by HD44780 driver)
     }
   } else {
     dsp_char_read = true;
   }
-
+  dsp_char_len = 7;  // Default to 7 bytes (HD44780); 8x8 drivers override to 8
   dsp_init = DISPLAY_INIT_PARTIAL;
   XdspCall(FUNC_DISPLAY_INIT);
 
@@ -2330,18 +2330,14 @@ void CmndDisplayChar(void) {
     return;
   }
 
-  char idx_str[4] = { 0 };
-  if (XdrvMailbox.index > 1) {
-    snprintf_P(idx_str, sizeof(idx_str), PSTR("%d"), XdrvMailbox.index);
-  }
-  Response_P(PSTR("{\"DisplayChar%s\":{\"Slot\":%d,\"Data\":\"%02X,%02X,%02X,%02X,%02X,%02X,%02X\"}}"),
-    idx_str, dsp_char_slot, dsp_char_data[0], dsp_char_data[1], dsp_char_data[2],
-    dsp_char_data[3], dsp_char_data[4], dsp_char_data[5], dsp_char_data[6]);
+  char chr_str[24];
+  Response_P(PSTR("{\"DisplayChar\":{\"Slot\":%d,\"Data\":\"%s\"}}"),
+    dsp_char_slot, ToHex_P(dsp_char_data, dsp_char_len, chr_str, sizeof(chr_str), ','));
 
   dsp_char_slot = 0;
   dsp_char_read = false;
 }
-#endif  // USE_DISPLAY_LCD
+#endif  // USE_DISPLAY_LCD || USE_DISPLAY_MAX7219_MATRIX
 
 /*********************************************************************************************\
  * Currently 7-segement specific - should have been handled by (extended) DisplayText command

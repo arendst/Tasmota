@@ -1,0 +1,10 @@
+# @desc White: a steady light, from cool daylight to warm white
+# @category Home and status
+
+# @param warmth 0%..100%
+# @param level 5%..100%
+anim white(warmth = 60%, level = 100%) {
+  draw blend(0xD0E4FF, 0xFFB060, warmth) * level
+}
+
+run white

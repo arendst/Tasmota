@@ -1,0 +1,12 @@
+# @desc Lava flow: molten rock creeping along the strip under a dark crust
+# @category Fire and warm light
+
+palette molten = [0x180000, 0x700000, 0xE02000, 0xFF7000, 0xFFD040]
+
+# @param speed 30%..400%
+anim lava_flow(speed = 100%) {
+  draw molten[noise(tile(16px), 9s / speed, 24s / speed)]                           # wide zones, sliding to the end
+  draw 0xFFE080 * (noise(tile(5px), 3s / speed, 14s / speed) - 70%) add             # bright veins, sliding faster
+}
+
+run lava_flow

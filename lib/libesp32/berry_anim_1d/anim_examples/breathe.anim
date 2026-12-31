@@ -1,0 +1,9 @@
+# @desc Breathe: one color, brighter and dimmer like a slow breath
+# @category Classics
+
+# @param period 1s..15s
+anim breathe(color = 0xFF2000, period = 4s) {
+  draw color * sin(saw(period), 15%, 100%)
+}
+
+run breathe

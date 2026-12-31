@@ -7,6 +7,8 @@
 #include <Adafruit_BME280.h>
 #include <esp-knx-ip.h>
 
+ESPKNXIP knx;
+
 // WiFi config here
 const char* ssid = "myssid";
 const char* pass = "mypassword";

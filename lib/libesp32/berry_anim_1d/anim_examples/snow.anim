@@ -1,0 +1,12 @@
+# @desc Snow: flakes drift slowly along the strip, the near ones faster than the far ones
+# @category Water, sky and nature
+
+# @param wind 30%..400%
+anim snow(wind = 100%) {
+  draw 0x040810
+  # only the tops of the bumps of a sliding noise show: these are the flakes
+  draw 0x506080 * ((noise(tile(3px), 40s, 7s / wind) - 68%) * 300%)
+  draw 0xFFFFFF * ((noise(tile(5px), 40s, 3s / wind) - 66%) * 400%)
+}
+
+run snow

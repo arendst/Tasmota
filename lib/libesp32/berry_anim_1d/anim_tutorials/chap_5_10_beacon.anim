@@ -1,0 +1,10 @@
+# @desc Static beacon
+
+# A beacon is a `bar` of color over a background.
+# Positions are written in LEDs with the unit `px`. LED 0 goes from position 0 to 1px.
+anim back {
+  draw 0x0000FF                        # blue background
+  draw 0xFF0000 * bar(5px, 12px)       # red from position 5 to 12: the 7 LEDs number 5 to 11
+}
+
+run back

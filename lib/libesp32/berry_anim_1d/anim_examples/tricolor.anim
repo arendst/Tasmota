@@ -1,0 +1,12 @@
+# @desc Tricolor: three colors of your choice side by side, waving gently
+# @category Party and seasons
+
+# @param period 1s..20s
+anim tricolor(color1 = 0x0050C8, color2 = 0xFFFFFF, color3 = 0xF02030, period = 3s) {
+  let wave = sin(x * 2 - saw(period)) * 35% + 65%
+  draw color1 * bar(0, len / 3) * wave
+  draw color2 * bar(len / 3, len * 2 / 3) * wave
+  draw color3 * bar(len * 2 / 3, len) * wave
+}
+
+run tricolor

@@ -1,0 +1,9 @@
+# @desc Solid red background - the simplest animation
+
+# An animation is a block of statements that runs for every frame.
+# `draw` followed by a color paints the whole strip.
+anim back {
+  draw 0xFF0000
+}
+
+run back

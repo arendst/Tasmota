@@ -1,0 +1,23 @@
+# @desc Radar: a sweep with an afterglow, and blips that light up when it passes over them
+# @category Comets and chases
+
+# @param period 1s..15s
+anim radar(color = 0x20FF40, period = 4s) {
+  field glow, blips, targets
+  var turn = -1
+  if t / period != turn {                      # at each turn, other targets
+    turn = t / period
+    targets = spark(10%)
+  }
+  every 20ms {
+    glow = glow * 90%
+    blips = blips * 97%
+  }
+  let beam = blob(saw(period, len), 1px, 1px)
+  glow = max(glow, beam)
+  blips = max(blips, beam * targets)
+  draw color * glow * 50%
+  draw 0xC0FFC0 * blips
+}
+
+run radar

@@ -1,0 +1,11 @@
+# @desc Dual scanner: two eyes of different colors that cross each other
+# @category Comets and chases
+
+# @param period 500ms..10s
+anim dual_scanner(color1 = 0xFF0040, color2 = 0x00A0FF, period = 3s) {
+  let pos = tri(saw(period), 1px, len - 1px)
+  draw color1 * blob(pos, 2px, 3px) add
+  draw color2 * blob(len - pos, 2px, 3px) add
+}
+
+run dual_scanner

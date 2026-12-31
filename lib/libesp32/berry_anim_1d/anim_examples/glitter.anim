@@ -1,0 +1,13 @@
+# @desc Glitter: a scrolling rainbow with white glitter on top (after FastLED)
+# @category Sparkles
+
+# @param density 0.5%..15%
+# @param period 2s..1m
+anim glitter(density = 3%, period = 12s) {
+  field flash
+  every 40ms { flash = spark(density) }       # other LEDs glitter 25 times per second
+  draw rainbow[x - saw(period)] * 70%
+  draw 0xFFFFFF * flash add
+}
+
+run glitter

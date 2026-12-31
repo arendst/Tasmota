@@ -1,0 +1,9 @@
+# @desc Larson scanner: a soft red eye sweeping back and forth
+# @category Comets and chases
+
+# @param period 500ms..10s
+anim scanner(color = 0xFF0000, period = 3s) {
+  draw color * blob(tri(saw(period), len), 2px, 3px)
+}
+
+run scanner

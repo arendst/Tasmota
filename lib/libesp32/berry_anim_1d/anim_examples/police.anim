@@ -1,0 +1,12 @@
+# @desc Police lights: red and blue halves alternating
+# @category Party and seasons
+
+anim police {
+  if t / 300ms % 2 == 0 {
+    draw 0xFF0000 * bar(0, len / 2)
+  } else {
+    draw 0x0000FF * bar(len / 2, len)
+  }
+}
+
+run police

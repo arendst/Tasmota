@@ -1,0 +1,15 @@
+# @desc Lava lamp: slow random blobs with soft edges over a sloshing background
+# @category Fire and warm light
+
+palette lava = [0xD03C1A, 0xF57A2C, 0xFF9030, 0xEC6432, 0xB02E14, 0xD03C1A]
+
+# @param period 5s..60s
+anim lava_lamp(period = 20s) {
+  draw lava[x + drift(period)] * drift(period / 2, 80%, 100%)
+  draw 0xD84422 * blob(drift(18s, 3px, len - 3px), 6px, 12px) * drift(14s, 25%, 60%)
+  draw 0xA82A12 * blob(drift(12s, 6px, len - 6px), 5px, 9px) * drift(11s, 30%, 70%)
+  draw 0xFFE4BC * blob(drift(11s, 5px, len - 3px), 2px, 8px) * drift(12s, 45%, 90%)
+  draw 0xFFDA9C * blob(drift(14s, 2px, len - 6px), 4px, 10px) * drift(10s, 55%, 95%)
+}
+
+run lava_lamp

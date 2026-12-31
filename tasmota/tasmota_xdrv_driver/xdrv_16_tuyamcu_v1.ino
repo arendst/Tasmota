@@ -135,7 +135,7 @@ struct TUYA {
   uint32_t rx_last_ms = 0;                // millis() of the last byte received from the MCU
   uint32_t tx_hold_ms = 0;                // millis() when the head frame started waiting
   uint8_t  tx_ack_wait = TUYA_TX_ACK_NONE; // reply cmd expected from the MCU
-} Tuya;
+} *Tuya = nullptr;                       // Allocated only if a TuyaMCU is selected
 
 #define TUYA_CMD_TIMEOUT        200
 
@@ -173,7 +173,7 @@ const uint8_t TuyaExcludeCMDsFromMQTT[] PROGMEM = { // don't publish this receiv
 \*********************************************************************************************/
 
 bool IsModuleTuya(void) {
-  bool is_tuya = Tuya.active;
+  bool is_tuya = Tuya && Tuya->active;
 //#ifdef ESP8266
     // This is not a Tuya driven device. It uses a Tuya provided ESP8266. Why it was here is a mystery to me.
 //  if (SK03_TUYA == TasmotaGlobal.module_type) {
@@ -190,7 +190,7 @@ bool AsModuleTuyaMS(void) // ModeSet Layout
 
 bool TuyaModeSet(void) // ModeSet Status
 {
-  return Tuya.ModeSet;
+  return Tuya && Tuya->ModeSet;
 }
 
 /*********************************************************************************************\
@@ -368,11 +368,11 @@ void CmndTuyaEnum(void) { // Command to control up to four type 4 Enum
     if (payload < 0 || payload > TuyaGetDpId(EnumIdx + 230)) {
       return;
     } else {
-      if (payload != Tuya.EnumState[EnumIdx-1]) {
-        Tuya.EnumState[EnumIdx-1] = payload;
+      if (payload != Tuya->EnumState[EnumIdx-1]) {
+        Tuya->EnumState[EnumIdx-1] = payload;
         TuyaSendEnum(TuyaGetDpId(TUYA_MCU_FUNC_ENUM1 + (EnumIdx-1)), payload);
       }
-      ResponseCmndIdxNumber(Tuya.EnumState[EnumIdx-1]);
+      ResponseCmndIdxNumber(Tuya->EnumState[EnumIdx-1]);
     }
   } else {
     Response_P(PSTR("{\"%s\":{"), XdrvMailbox.command);  // Builds TuyaEnum
@@ -382,7 +382,7 @@ void CmndTuyaEnum(void) { // Command to control up to four type 4 Enum
         if (added) {
           ResponseAppend_P(PSTR(","));
         }
-        ResponseAppend_P(PSTR("\"Enum%d\":%d"), i + 1, Tuya.EnumState[i]); // Returns the actual values of Enum as list
+        ResponseAppend_P(PSTR("\"Enum%d\":%d"), i + 1, Tuya->EnumState[i]); // Returns the actual values of Enum as list
         added = true;
       }
     }
@@ -548,8 +548,8 @@ void TuyaTxWrite(const uint8_t *frame, uint8_t len)
 {
   TuyaSerial->write(frame, len);
   TuyaSerial->flush();
-  Tuya.tx_last_ms = TuyaStamp();
-  Tuya.tx_ack_wait = TuyaTxAckFor(frame[3]);
+  Tuya->tx_last_ms = TuyaStamp();
+  Tuya->tx_ack_wait = TuyaTxAckFor(frame[3]);
 
   char log_data[700];                       // Was MAX_LOGSZ
   uint32_t pos = snprintf_P(log_data, sizeof(log_data), PSTR("TYA: Send \""));
@@ -587,11 +587,11 @@ uint8_t TuyaTxAckFor(uint8_t cmd)
 //   rx_last_ms    less than TUYA_TX_QUIET_MS since the last byte in
 bool TuyaTxMayWrite(void)
 {
-  if (Tuya.byte_counter) { return false; }
+  if (Tuya->byte_counter) { return false; }
   uint32_t now = millis();
-  if ((Tuya.tx_ack_wait != TUYA_TX_ACK_NONE) && ((now - Tuya.tx_last_ms) < TUYA_TX_ACK_TIMEOUT_MS)) { return false; }
-  if (Tuya.tx_last_ms && ((now - Tuya.tx_last_ms) < TUYA_TX_MIN_GAP_MS)) { return false; }
-  if (Tuya.rx_last_ms && ((now - Tuya.rx_last_ms) < TUYA_TX_QUIET_MS)) { return false; }
+  if ((Tuya->tx_ack_wait != TUYA_TX_ACK_NONE) && ((now - Tuya->tx_last_ms) < TUYA_TX_ACK_TIMEOUT_MS)) { return false; }
+  if (Tuya->tx_last_ms && ((now - Tuya->tx_last_ms) < TUYA_TX_MIN_GAP_MS)) { return false; }
+  if (Tuya->rx_last_ms && ((now - Tuya->rx_last_ms) < TUYA_TX_QUIET_MS)) { return false; }
   return true;
 }
 
@@ -606,32 +606,32 @@ uint8_t TuyaTxFrameDpId(const uint8_t *frame, uint8_t len)
 // Sends at most one queued frame. Called from FUNC_LOOP.
 void TuyaTxDrain(void)
 {
-  if (!Tuya.tx_count || !TuyaSerial) { return; }
+  if (!Tuya->tx_count || !TuyaSerial) { return; }
 
   // Min gap is checked outside the hold timer.
   uint32_t now = millis();
-  if (Tuya.tx_last_ms && ((now - Tuya.tx_last_ms) < TUYA_TX_MIN_GAP_MS)) {
-    Tuya.tx_hold_ms = 0;
+  if (Tuya->tx_last_ms && ((now - Tuya->tx_last_ms) < TUYA_TX_MIN_GAP_MS)) {
+    Tuya->tx_hold_ms = 0;
     return;
   }
 
   if (!TuyaTxMayWrite()) {
-    if (!Tuya.tx_hold_ms) { Tuya.tx_hold_ms = TuyaStamp(); }
-    uint32_t held = now - Tuya.tx_hold_ms;
+    if (!Tuya->tx_hold_ms) { Tuya->tx_hold_ms = TuyaStamp(); }
+    uint32_t held = now - Tuya->tx_hold_ms;
     // Send anyway after TUYA_TX_MAX_HOLD_MS so a chatty MCU can't block us.
     if (held < TUYA_TX_MAX_HOLD_MS) { return; }
     AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("TYA: Tx held %ums, sending anyway"), held);
   }
-  Tuya.tx_hold_ms = 0;
+  Tuya->tx_hold_ms = 0;
 
-  TuyaTxWrite(Tuya.tx_queue[Tuya.tx_tail].buf, Tuya.tx_queue[Tuya.tx_tail].len);
-  Tuya.tx_tail = (Tuya.tx_tail + 1) % TUYA_TX_QUEUE_LEN;
-  Tuya.tx_count--;
+  TuyaTxWrite(Tuya->tx_queue[Tuya->tx_tail].buf, Tuya->tx_queue[Tuya->tx_tail].len);
+  Tuya->tx_tail = (Tuya->tx_tail + 1) % TUYA_TX_QUEUE_LEN;
+  Tuya->tx_count--;
 }
 
 void TuyaSendCmd(uint8_t cmd, uint8_t payload[] = nullptr, uint16_t payload_len = 0)
 {
-  Tuya.time_last_cmd = TuyaStamp();         // issue time, frame may be queued
+  Tuya->time_last_cmd = TuyaStamp();         // issue time, frame may be queued
   uint8_t frame[TUYA_TX_FRAME_MAX];
   uint16_t frame_len = payload_len + 7;     // 55 AA 00 cmd len_hi len_lo <payload> checksum
   uint8_t checksum = (0xFF + cmd + (payload_len >> 8) + (payload_len & 0xFF));
@@ -650,8 +650,8 @@ void TuyaSendCmd(uint8_t cmd, uint8_t payload[] = nullptr, uint16_t payload_len 
     TuyaSerial->write(payload, payload_len);
     TuyaSerial->write(checksum);
     TuyaSerial->flush();
-    Tuya.tx_last_ms = TuyaStamp();
-    Tuya.tx_ack_wait = TuyaTxAckFor(cmd);
+    Tuya->tx_last_ms = TuyaStamp();
+    Tuya->tx_ack_wait = TuyaTxAckFor(cmd);
     AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Send oversized frame unpaced, cmd %02x len %d"), cmd, payload_len);
     return;
   }
@@ -663,7 +663,7 @@ void TuyaSendCmd(uint8_t cmd, uint8_t payload[] = nullptr, uint16_t payload_len 
   frame[frame_len - 1] = checksum;
 
   // Send now if the line is clear, otherwise queue it.
-  if (!Tuya.tx_count && TuyaTxMayWrite()) {
+  if (!Tuya->tx_count && TuyaTxMayWrite()) {
     TuyaTxWrite(frame, frame_len);
     return;
   }
@@ -671,54 +671,54 @@ void TuyaSendCmd(uint8_t cmd, uint8_t payload[] = nullptr, uint16_t payload_len 
   // Overwrite a matching queued frame in place. Datapoint writes match on dpid,
   // collapsible commands on cmd.
   uint8_t dpid = TuyaTxFrameDpId(frame, frame_len);
-  for (uint32_t n = 0; n < Tuya.tx_count; n++) {
-    uint8_t i = (Tuya.tx_tail + n) % TUYA_TX_QUEUE_LEN;
+  for (uint32_t n = 0; n < Tuya->tx_count; n++) {
+    uint8_t i = (Tuya->tx_tail + n) % TUYA_TX_QUEUE_LEN;
     bool collapse;
     if (dpid) {
-      collapse = (TuyaTxFrameDpId(Tuya.tx_queue[i].buf, Tuya.tx_queue[i].len) == dpid);
+      collapse = (TuyaTxFrameDpId(Tuya->tx_queue[i].buf, Tuya->tx_queue[i].len) == dpid);
     } else {
-      collapse = (Tuya.tx_queue[i].buf[3] == cmd) && TuyaTxIsCollapsible(cmd);
+      collapse = (Tuya->tx_queue[i].buf[3] == cmd) && TuyaTxIsCollapsible(cmd);
     }
     if (collapse) {
-      Tuya.tx_queue[i].len = frame_len;
-      memcpy(Tuya.tx_queue[i].buf, frame, frame_len);
+      Tuya->tx_queue[i].len = frame_len;
+      memcpy(Tuya->tx_queue[i].buf, frame, frame_len);
       return;
     }
   }
 
-  if (Tuya.tx_count >= TUYA_TX_QUEUE_LEN) {
+  if (Tuya->tx_count >= TUYA_TX_QUEUE_LEN) {
     // Queue full. Drop the oldest query state, set time or wifi state frame,
     // since those are resent periodically.
     int evict = -1;
-    for (uint32_t n = 0; n < Tuya.tx_count; n++) {
-      uint8_t i = (Tuya.tx_tail + n) % TUYA_TX_QUEUE_LEN;
-      uint8_t qcmd = Tuya.tx_queue[i].buf[3];
+    for (uint32_t n = 0; n < Tuya->tx_count; n++) {
+      uint8_t i = (Tuya->tx_tail + n) % TUYA_TX_QUEUE_LEN;
+      uint8_t qcmd = Tuya->tx_queue[i].buf[3];
       if ((qcmd == TUYA_CMD_QUERY_STATE) ||
           (qcmd == TUYA_CMD_SET_TIME) ||
           (qcmd == TUYA_CMD_WIFI_STATE)) { evict = i; break; }
     }
     if (evict < 0) {
       // None queued: drop the oldest frame and keep the new one.
-      evict = Tuya.tx_tail;
+      evict = Tuya->tx_tail;
       AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Tx queue full, evicting oldest cmd %02x for cmd %02x"),
-             Tuya.tx_queue[evict].buf[3], cmd);
+             Tuya->tx_queue[evict].buf[3], cmd);
     }
     // Shift later frames down one slot.
     while (true) {
       uint8_t next = (evict + 1) % TUYA_TX_QUEUE_LEN;
-      if (next == Tuya.tx_head) { break; }
-      Tuya.tx_queue[evict].len = Tuya.tx_queue[next].len;
-      memcpy(Tuya.tx_queue[evict].buf, Tuya.tx_queue[next].buf, Tuya.tx_queue[next].len);
+      if (next == Tuya->tx_head) { break; }
+      Tuya->tx_queue[evict].len = Tuya->tx_queue[next].len;
+      memcpy(Tuya->tx_queue[evict].buf, Tuya->tx_queue[next].buf, Tuya->tx_queue[next].len);
       evict = next;
     }
-    Tuya.tx_head = (Tuya.tx_head + TUYA_TX_QUEUE_LEN - 1) % TUYA_TX_QUEUE_LEN;
-    Tuya.tx_count--;
+    Tuya->tx_head = (Tuya->tx_head + TUYA_TX_QUEUE_LEN - 1) % TUYA_TX_QUEUE_LEN;
+    Tuya->tx_count--;
   }
 
-  Tuya.tx_queue[Tuya.tx_head].len = frame_len;
-  memcpy(Tuya.tx_queue[Tuya.tx_head].buf, frame, frame_len);
-  Tuya.tx_head = (Tuya.tx_head + 1) % TUYA_TX_QUEUE_LEN;
-  Tuya.tx_count++;
+  Tuya->tx_queue[Tuya->tx_head].len = frame_len;
+  memcpy(Tuya->tx_queue[Tuya->tx_head].buf, frame, frame_len);
+  Tuya->tx_head = (Tuya->tx_head + 1) % TUYA_TX_QUEUE_LEN;
+  Tuya->tx_count++;
 }
 
 void TuyaSendState(uint8_t id, uint8_t type, uint8_t* value)
@@ -868,35 +868,35 @@ bool TuyaSetChannels(void)
   snprintf_P(hex_char, sizeof(hex_char), PSTR("000000000000"));
 
   if (LT_W == TasmotaGlobal.light_type) {
-    Tuya.Snapshot[0] = light_state.getDimmer();
+    Tuya->Snapshot[0] = light_state.getDimmer();
   }
   if (LT_CW == TasmotaGlobal.light_type || LT_RGBWC == TasmotaGlobal.light_type) {
     idx = 1;
     if (LT_CW == TasmotaGlobal.light_type && Settings->flag3.pwm_multi_channels && (TuyaGetDpId(TUYA_MCU_FUNC_DIMMER2) != 0)) {
       // Special setup for dual dimmer (like the MOES 2 Way Dimmer) emulating 2 PWM channels
-      Tuya.Snapshot[0] = changeUIntScale(Light.current_color[0], 0, 255, 0, 100);
-      Tuya.Snapshot[1] = changeUIntScale(Light.current_color[1], 0, 255, 0, 100);
+      Tuya->Snapshot[0] = changeUIntScale(Light.current_color[0], 0, 255, 0, 100);
+      Tuya->Snapshot[1] = changeUIntScale(Light.current_color[1], 0, 255, 0, 100);
     } else { // CT Light or RGBWC
-      getCTRange(&Tuya.CTMin, &Tuya.CTMax); // SetOption82 - Reduce the CT range from 153..500 to 200..380 to accomodate with Alexa range
-      Tuya.Snapshot[0] = light_state.getDimmer();
-      Tuya.Snapshot[1] = light_state.getCT();
+      getCTRange(&Tuya->CTMin, &Tuya->CTMax); // SetOption82 - Reduce the CT range from 153..500 to 200..380 to accomodate with Alexa range
+      Tuya->Snapshot[0] = light_state.getDimmer();
+      Tuya->Snapshot[1] = light_state.getCT();
     }
   }
   if (LT_RGBW == TasmotaGlobal.light_type) {
     idx = 1;
-    Tuya.Snapshot[0] = light_state.getDimmer(1);
-    Tuya.Snapshot[1] = light_state.getDimmer(2);
+    Tuya->Snapshot[0] = light_state.getDimmer(1);
+    Tuya->Snapshot[1] = light_state.getDimmer(2);
   }
 
   if (TasmotaGlobal.light_type > LT_BASIC) {
 
     if (LT_RGB != TasmotaGlobal.light_type) {
       for (uint8_t i = 0; i <= idx; i++) {
-        if (Tuya.Snapshot[i] != Tuya.Levels[i]) {
-          if (i == 0 && LightMode && Tuya.ModeSet ) { noupd = true;}
+        if (Tuya->Snapshot[i] != Tuya->Levels[i]) {
+          if (i == 0 && LightMode && Tuya->ModeSet ) { noupd = true;}
           if (!noupd) {
-            LightSerialDuty(Tuya.Snapshot[i], &hex_char[0], i+1);
-            //Tuya.Levels[i] = Tuya.Snapshot[i];
+            LightSerialDuty(Tuya->Snapshot[i], &hex_char[0], i+1);
+            //Tuya->Levels[i] = Tuya->Snapshot[i];
           }
           noupd = false;
         }
@@ -920,10 +920,10 @@ bool TuyaSetChannels(void)
       sat = changeUIntScale(sat, 0, 255, 0, 100);
       bri = changeUIntScale(bri, 0, 255, 0, 100);
 
-      if ((RGBType > 1 && (StrCmpNoCase(scolor, Tuya.RGBColor) != 0)) || (RGBType <= 1 && ((hue != Tuya.Snapshot[2]) ||
-          (sat != Tuya.Snapshot[3]) || (bri != Tuya.Snapshot[4])))) {
+      if ((RGBType > 1 && (StrCmpNoCase(scolor, Tuya->RGBColor) != 0)) || (RGBType <= 1 && ((hue != Tuya->Snapshot[2]) ||
+          (sat != Tuya->Snapshot[3]) || (bri != Tuya->Snapshot[4])))) {
 
-        if ((LightMode && Tuya.ModeSet) || LT_RGB == TasmotaGlobal.light_type) {
+        if ((LightMode && Tuya->ModeSet) || LT_RGB == TasmotaGlobal.light_type) {
           if (TuyaGetDpId(TUYA_MCU_FUNC_RGB) != 0) {
             switch (RGBType) {
             case 0: // Uppercase Type 1 payload
@@ -939,10 +939,10 @@ bool TuyaSetChannels(void)
               snprintf_P(hex_char, sizeof(hex_char), PSTR("%sffff6464"), LowerCase(scolor, scolor));
               break;
             }
-            memcpy_P(Tuya.RGBColor, scolor, strlen(scolor));
-            Tuya.Snapshot[2] = hue;
-            Tuya.Snapshot[3] = sat;
-            Tuya.Snapshot[4] = bri;
+            memcpy_P(Tuya->RGBColor, scolor, strlen(scolor));
+            Tuya->Snapshot[2] = hue;
+            Tuya->Snapshot[3] = sat;
+            Tuya->Snapshot[4] = bri;
           }
           LightSerialDuty(0, &hex_char[0], 3);
         }
@@ -966,28 +966,28 @@ void LightSerialDuty(uint16_t duty, char *hex_char, uint8_t TuyaIdx)
       } else { dpid = TuyaGetDpId(TUYA_MCU_FUNC_DIMMER2); }
     }
 
-    if (Tuya.ignore_dim && Tuya.ignore_dimmer_cmd_timeout < millis()) {
-      Tuya.ignore_dim = false;
+    if (Tuya->ignore_dim && Tuya->ignore_dimmer_cmd_timeout < millis()) {
+      Tuya->ignore_dim = false;
     }
 
-    if (duty > 0 && !Tuya.ignore_dim && TuyaSerial && dpid > 0) {
+    if (duty > 0 && !Tuya->ignore_dim && TuyaSerial && dpid > 0) {
       if (TuyaIdx == 2 && CTLight) {
-        duty = changeUIntScale(duty, Tuya.CTMin, Tuya.CTMax, Settings->dimmer_hw_max, 0);
+        duty = changeUIntScale(duty, Tuya->CTMin, Tuya->CTMax, Settings->dimmer_hw_max, 0);
       } else { duty = changeUIntScale(duty, 0, 100, Settings->dimmer_hw_min, Settings->dimmer_hw_max); }
 
       if (duty < Settings->dimmer_hw_min) { duty = Settings->dimmer_hw_min; }  // dimming acts odd below 25(10%) - this mirrors the threshold set on the faceplate itself
-        Tuya.ignore_dimmer_cmd_timeout = millis() + 250; // Ignore serial received dim commands for the next 250ms
-        if (Tuya.ModeSet && (TuyaGetDpId(TUYA_MCU_FUNC_MODESET) != 0) && TasmotaGlobal.light_type > LT_RGB) {
+        Tuya->ignore_dimmer_cmd_timeout = millis() + 250; // Ignore serial received dim commands for the next 250ms
+        if (Tuya->ModeSet && (TuyaGetDpId(TUYA_MCU_FUNC_MODESET) != 0) && TasmotaGlobal.light_type > LT_RGB) {
           TuyaSendEnum(TuyaGetDpId(TUYA_MCU_FUNC_MODESET), 0);
         }
         TuyaSendValue(dpid, duty);
 
     } else if (dpid > 0 && TuyaIdx <= 2) {
 
-      Tuya.ignore_dim = false;  // reset flag
+      Tuya->ignore_dim = false;  // reset flag
 
       if (TuyaIdx == 2 && CTLight) {
-        duty = changeUIntScale(duty, Tuya.CTMin, Tuya.CTMax, Settings->dimmer_hw_max, 0);
+        duty = changeUIntScale(duty, Tuya->CTMin, Tuya->CTMax, Settings->dimmer_hw_max, 0);
       } else {
         duty = changeUIntScale(duty, 0, 100, Settings->dimmer_hw_min, Settings->dimmer_hw_max);
       }
@@ -999,7 +999,7 @@ void LightSerialDuty(uint16_t duty, char *hex_char, uint8_t TuyaIdx)
 
   if (TuyaIdx == 3) {
     dpid = TuyaGetDpId(TUYA_MCU_FUNC_RGB);
-    if (!Tuya.ModeSet && (TuyaGetDpId(TUYA_MCU_FUNC_MODESET) != 0) && TasmotaGlobal.light_type > LT_RGB) {
+    if (!Tuya->ModeSet && (TuyaGetDpId(TUYA_MCU_FUNC_MODESET) != 0) && TasmotaGlobal.light_type > LT_RGB) {
         TuyaSendEnum(TuyaGetDpId(TUYA_MCU_FUNC_MODESET), 1);
     }
     TuyaSendString(dpid, hex_char);
@@ -1012,8 +1012,8 @@ void TuyaRequestState(uint8_t state_type)
   if (TuyaSerial) {
     // Get current status of MCU
     AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Read MCU state"));
-    Tuya.SuspendTopic = true;
-    Tuya.ignore_topic_timeout = millis() + 1000; // suppress /STAT topic for 1000ms to limit data
+    Tuya->SuspendTopic = true;
+    Tuya->ignore_topic_timeout = millis() + 1000; // suppress /STAT topic for 1000ms to limit data
     switch (state_type) {
     case 0:
       TuyaSendCmd(TUYA_CMD_QUERY_STATE);
@@ -1042,71 +1042,71 @@ void TuyaProcessStatePacket(void) {
   bool PowerOff = false;
   bool tuya_energy_enabled = (XNRG_32 == TasmotaGlobal.energy_driver);
 
-  while (dpidStart + 4 < Tuya.byte_counter) {
-    dpDataLen = Tuya.buffer[dpidStart + 2] << 8 | Tuya.buffer[dpidStart + 3];
-    fnId = TuyaGetFuncId(Tuya.buffer[dpidStart]);
+  while (dpidStart + 4 < Tuya->byte_counter) {
+    dpDataLen = Tuya->buffer[dpidStart + 2] << 8 | Tuya->buffer[dpidStart + 3];
+    fnId = TuyaGetFuncId(Tuya->buffer[dpidStart]);
 
-    AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: fnId=%d is set for dpId=%d"), fnId, Tuya.buffer[dpidStart]);
-    if (Tuya.buffer[dpidStart + 1] == 0) {
+    AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: fnId=%d is set for dpId=%d"), fnId, Tuya->buffer[dpidStart]);
+    if (Tuya->buffer[dpidStart + 1] == 0) {
 #ifdef USE_ENERGY_SENSOR
         if (tuya_energy_enabled && fnId == TUYA_MCU_FUNC_POWER_COMBINED) {
           if (dpDataLen >= 8) {
-            uint16_t tmpVol = Tuya.buffer[dpidStart + 4] << 8 | Tuya.buffer[dpidStart + 5];
-            uint16_t tmpCur = Tuya.buffer[dpidStart + 7] << 8 | Tuya.buffer[dpidStart + 8];
-            uint16_t tmpPow = Tuya.buffer[dpidStart + 10] << 8 | Tuya.buffer[dpidStart + 11];
+            uint16_t tmpVol = Tuya->buffer[dpidStart + 4] << 8 | Tuya->buffer[dpidStart + 5];
+            uint16_t tmpCur = Tuya->buffer[dpidStart + 7] << 8 | Tuya->buffer[dpidStart + 8];
+            uint16_t tmpPow = Tuya->buffer[dpidStart + 10] << 8 | Tuya->buffer[dpidStart + 11];
           Energy->voltage[0] = (float)tmpVol / 10;
           Energy->current[0] = (float)tmpCur / 1000;
           Energy->active_power[0] = (float)tmpPow;
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Voltage=%d"), Tuya.buffer[dpidStart], tmpVol);
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Current=%d"), Tuya.buffer[dpidStart], tmpCur);
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Active_Power=%d"), Tuya.buffer[dpidStart], tmpPow);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Voltage=%d"), Tuya->buffer[dpidStart], tmpVol);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Current=%d"), Tuya->buffer[dpidStart], tmpCur);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Active_Power=%d"), Tuya->buffer[dpidStart], tmpPow);
 
           if (RtcTime.valid) {
-            if (Tuya.lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
-              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0f);
+            if (Tuya->lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
+              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya->lastPowerCheckTime) / 36.0f);
               EnergyUpdateToday();
             }
-            Tuya.lastPowerCheckTime = Rtc.utc_time;
+            Tuya->lastPowerCheckTime = Rtc.utc_time;
           }
         } else {
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d INV_LEN=%d"), Tuya.buffer[dpidStart], dpDataLen);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d INV_LEN=%d"), Tuya->buffer[dpidStart], dpDataLen);
         }
         }
         #endif // USE_ENERGY_SENSOR
     }
-    else if (Tuya.buffer[dpidStart + 1] == 1) {  // Data Type 1
+    else if (Tuya->buffer[dpidStart + 1] == 1) {  // Data Type 1
 
         if (fnId >= TUYA_MCU_FUNC_REL1 && fnId <= TUYA_MCU_FUNC_REL8) {
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX Relay-%d --> MCU State: %s Current State:%s"), fnId - TUYA_MCU_FUNC_REL1 + 1, Tuya.buffer[dpidStart + 4]?"On":"Off",bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1)?"On":"Off");
-          if (Tuya.buffer[dpidStart + 4] != bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1)) {
-            if (!Tuya.buffer[dpidStart + 4]) { PowerOff = true; }
-            ExecuteCommandPower(fnId - TUYA_MCU_FUNC_REL1 + 1, Tuya.buffer[dpidStart + 4], SRC_SWITCH);  // send SRC_SWITCH? to use as flag to prevent loop from inbound states from faceplate interaction
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX Relay-%d --> MCU State: %s Current State:%s"), fnId - TUYA_MCU_FUNC_REL1 + 1, Tuya->buffer[dpidStart + 4]?"On":"Off",bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1)?"On":"Off");
+          if (Tuya->buffer[dpidStart + 4] != bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1)) {
+            if (!Tuya->buffer[dpidStart + 4]) { PowerOff = true; }
+            ExecuteCommandPower(fnId - TUYA_MCU_FUNC_REL1 + 1, Tuya->buffer[dpidStart + 4], SRC_SWITCH);  // send SRC_SWITCH? to use as flag to prevent loop from inbound states from faceplate interaction
           }
         } else if (fnId >= TUYA_MCU_FUNC_REL1_INV && fnId <= TUYA_MCU_FUNC_REL8_INV) {
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX Relay-%d-Inverted --> MCU State: %s Current State:%s"), fnId - TUYA_MCU_FUNC_REL1_INV + 1, Tuya.buffer[dpidStart + 4]?"Off":"On",bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1_INV) ^ 1?"Off":"On");
-          if (Tuya.buffer[dpidStart + 4] != bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1_INV) ^ 1) {
-            ExecuteCommandPower(fnId - TUYA_MCU_FUNC_REL1_INV + 1, Tuya.buffer[dpidStart + 4] ^ 1, SRC_SWITCH);  // send SRC_SWITCH? to use as flag to prevent loop from inbound states from faceplate interaction
-            if (Tuya.buffer[dpidStart + 4]) { PowerOff = true; }
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX Relay-%d-Inverted --> MCU State: %s Current State:%s"), fnId - TUYA_MCU_FUNC_REL1_INV + 1, Tuya->buffer[dpidStart + 4]?"Off":"On",bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1_INV) ^ 1?"Off":"On");
+          if (Tuya->buffer[dpidStart + 4] != bitRead(TasmotaGlobal.power, fnId - TUYA_MCU_FUNC_REL1_INV) ^ 1) {
+            ExecuteCommandPower(fnId - TUYA_MCU_FUNC_REL1_INV + 1, Tuya->buffer[dpidStart + 4] ^ 1, SRC_SWITCH);  // send SRC_SWITCH? to use as flag to prevent loop from inbound states from faceplate interaction
+            if (Tuya->buffer[dpidStart + 4]) { PowerOff = true; }
           }
         } else if (fnId >= TUYA_MCU_FUNC_SWT1 && fnId <= TUYA_MCU_FUNC_SWT4) {
           uint32_t switch_index = fnId - TUYA_MCU_FUNC_SWT1;
           uint32_t switch_state = SwitchGetState(switch_index);
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX Switch-%d --> MCU State: %d Current State:%d"), switch_index +1, Tuya.buffer[dpidStart + 4], switch_state);
-          if (switch_state != Tuya.buffer[dpidStart + 4]) {
-            SwitchSetState(switch_index, Tuya.buffer[dpidStart + 4]);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX Switch-%d --> MCU State: %d Current State:%d"), switch_index +1, Tuya->buffer[dpidStart + 4], switch_state);
+          if (switch_state != Tuya->buffer[dpidStart + 4]) {
+            SwitchSetState(switch_index, Tuya->buffer[dpidStart + 4]);
           }
         }
-        if (PowerOff) { Tuya.ignore_dimmer_cmd_timeout = millis() + 250; }
+        if (PowerOff) { Tuya->ignore_dimmer_cmd_timeout = millis() + 250; }
       }
-      else if (Tuya.buffer[dpidStart + 1] == 2) {  // Data Type 2
-        uint32_t packetValue = Tuya.buffer[dpidStart + 4] << 24 | Tuya.buffer[dpidStart + 5] << 16 | Tuya.buffer[dpidStart + 6] << 8 | Tuya.buffer[dpidStart + 7]; // TYpe 2 is a 32 bit integer
-        uint8_t dimIndex;
+      else if (Tuya->buffer[dpidStart + 1] == 2) {  // Data Type 2
+        uint32_t packetValue = Tuya->buffer[dpidStart + 4] << 24 | Tuya->buffer[dpidStart + 5] << 16 | Tuya->buffer[dpidStart + 6] << 8 | Tuya->buffer[dpidStart + 7]; // TYpe 2 is a 32 bit integer
+        uint8_t dimIndex = 0xFF;  // Only valid for light functions
         bool SnsUpdate = false;
 
         if ((fnId >= TUYA_MCU_FUNC_TEMP) && (fnId <= TUYA_MCU_FUNC_TIMER4)) {      // Sensors start from fnId 71
-          if (packetValue != Tuya.Sensors[fnId-71]) {
-            Tuya.SensorsValid[fnId-71] = true;
-            Tuya.Sensors[fnId-71] = packetValue;
+          if (packetValue != Tuya->Sensors[fnId-71]) {
+            Tuya->SensorsValid[fnId-71] = true;
+            Tuya->Sensors[fnId-71] = packetValue;
             SnsUpdate = true;
           }
         }
@@ -1145,78 +1145,78 @@ void TuyaProcessStatePacket(void) {
 
         if (fnId == TUYA_MCU_FUNC_DIMMER || fnId == TUYA_MCU_FUNC_REPORT1) { dimIndex = 0; }
 
-        if (fnId == TUYA_MCU_FUNC_DIMMER2 || fnId == TUYA_MCU_FUNC_REPORT2 || fnId == TUYA_MCU_FUNC_CT) { dimIndex = 1; }
+        if (fnId == TUYA_MCU_FUNC_DIMMER2 || fnId == TUYA_MCU_FUNC_REPORT2 || fnId == TUYA_MCU_FUNC_CT || fnId == TUYA_MCU_FUNC_WHITE) { dimIndex = 1; }
 
-        if (dimIndex == 1 && !Settings->flag3.pwm_multi_channels) {
-          Tuya.Levels[1] = changeUIntScale(packetValue, 0, Settings->dimmer_hw_max, Tuya.CTMax, Tuya.CTMin);
-        } else {
-          Tuya.Levels[dimIndex] = changeUIntScale(packetValue, Settings->dimmer_hw_min, Settings->dimmer_hw_max, 0, 100);
+        if (dimIndex == 1 && fnId != TUYA_MCU_FUNC_WHITE && !Settings->flag3.pwm_multi_channels) {
+          Tuya->Levels[1] = changeUIntScale(packetValue, 0, Settings->dimmer_hw_max, Tuya->CTMax, Tuya->CTMin);
+        } else if (dimIndex <= 1) {
+          Tuya->Levels[dimIndex] = changeUIntScale(packetValue, Settings->dimmer_hw_min, Settings->dimmer_hw_max, 0, 100);
         }
 
-        AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX value %d from dpId %d "), packetValue, Tuya.buffer[dpidStart]);
+        AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX value %d from dpId %d "), packetValue, Tuya->buffer[dpidStart]);
 
         if ((fnId == TUYA_MCU_FUNC_DIMMER) || (fnId == TUYA_MCU_FUNC_REPORT1) ||
             (fnId == TUYA_MCU_FUNC_DIMMER2) || (fnId == TUYA_MCU_FUNC_REPORT2) ||
             (fnId == TUYA_MCU_FUNC_CT) || (fnId == TUYA_MCU_FUNC_WHITE)) {
 
-          if (Tuya.ignore_dimmer_cmd_timeout < millis()) {
-            if ((TasmotaGlobal.power || Settings->flag3.tuya_apply_o20) && ((Tuya.Levels[dimIndex] > 0 || Settings->flag5.tuya_allow_dimmer_0) && (Tuya.Levels[dimIndex] != Tuya.Snapshot[dimIndex]))) { // SetOption54 - Apply SetOption20 settings to Tuya device / SetOption131 Allow save dimmer = 0 receved by MCU
-              Tuya.ignore_dim = true;
+          if (Tuya->ignore_dimmer_cmd_timeout < millis()) {
+            if ((TasmotaGlobal.power || Settings->flag3.tuya_apply_o20) && ((Tuya->Levels[dimIndex] > 0 || Settings->flag5.tuya_allow_dimmer_0) && (Tuya->Levels[dimIndex] != Tuya->Snapshot[dimIndex]))) { // SetOption54 - Apply SetOption20 settings to Tuya device / SetOption131 Allow save dimmer = 0 receved by MCU
+              Tuya->ignore_dim = true;
               TasmotaGlobal.skip_light_fade = true;
 
               scmnd[0] = '\0';
               if ((fnId == TUYA_MCU_FUNC_DIMMER) || (fnId == TUYA_MCU_FUNC_REPORT1)) {
-                if (Settings->flag3.pwm_multi_channels && (abs(Tuya.Levels[0] - changeUIntScale(Light.current_color[0], 0, 255, 0, 100))) > 1) {
-                  snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_CHANNEL "1 %d"), Tuya.Levels[0]);
+                if (Settings->flag3.pwm_multi_channels && (abs(Tuya->Levels[0] - changeUIntScale(Light.current_color[0], 0, 255, 0, 100))) > 1) {
+                  snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_CHANNEL "1 %d"), Tuya->Levels[0]);
                 }
-                else if ((abs(Tuya.Levels[0] - light_state.getDimmer())) > 1) {
-                  snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_DIMMER "3 %d"), Tuya.Levels[0]);
+                else if ((abs(Tuya->Levels[0] - light_state.getDimmer())) > 1) {
+                  snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_DIMMER "3 %d"), Tuya->Levels[0]);
                 }
               }
               if (((fnId == TUYA_MCU_FUNC_DIMMER2) || (fnId == TUYA_MCU_FUNC_REPORT2)) &&
-                    Settings->flag3.pwm_multi_channels && (abs(Tuya.Levels[1] - changeUIntScale(Light.current_color[1], 0, 255, 0, 100))) > 1) {
-                snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_CHANNEL "2 %d"), Tuya.Levels[1]);
+                    Settings->flag3.pwm_multi_channels && (abs(Tuya->Levels[1] - changeUIntScale(Light.current_color[1], 0, 255, 0, 100))) > 1) {
+                snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_CHANNEL "2 %d"), Tuya->Levels[1]);
               }
-              if ((fnId == TUYA_MCU_FUNC_CT) && (abs(Tuya.Levels[1] - light_state.getCT())) > 1) {
-                snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_COLORTEMPERATURE " %d"), Tuya.Levels[1]);
+              if ((fnId == TUYA_MCU_FUNC_CT) && (abs(Tuya->Levels[1] - light_state.getCT())) > 1) {
+                snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_COLORTEMPERATURE " %d"), Tuya->Levels[1]);
               }
-              if ((fnId == TUYA_MCU_FUNC_WHITE) && (abs(Tuya.Levels[1] - light_state.getDimmer(2))) > 1) {
-                snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_WHITE " %d"), Tuya.Levels[1]);
+              if ((fnId == TUYA_MCU_FUNC_WHITE) && (abs(Tuya->Levels[1] - light_state.getDimmer(2))) > 1) {
+                snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_WHITE " %d"), Tuya->Levels[1]);
               }
               if (scmnd[0] != '\0') {
                 ExecuteCommand(scmnd, SRC_SWITCH);
               }
             }
-            Tuya.Snapshot[dimIndex] = Tuya.Levels[dimIndex];
+            Tuya->Snapshot[dimIndex] = Tuya->Levels[dimIndex];
           }
         }
   #ifdef USE_ENERGY_SENSOR
         else if (tuya_energy_enabled && fnId == TUYA_MCU_FUNC_VOLTAGE) {
           Energy->voltage[0] = (float)packetValue / 10;
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Voltage=%d"), Tuya.buffer[dpidStart], packetValue);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Voltage=%d"), Tuya->buffer[dpidStart], packetValue);
         } else if (tuya_energy_enabled && fnId == TUYA_MCU_FUNC_CURRENT) {
           Energy->current[0] = (float)packetValue / 1000;
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Current=%d"), Tuya.buffer[dpidStart], packetValue);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Current=%d"), Tuya->buffer[dpidStart], packetValue);
         } else if (tuya_energy_enabled && fnId == TUYA_MCU_FUNC_POWER) {
           Energy->active_power[0] = (float)packetValue / 10;
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Active_Power=%d"), Tuya.buffer[dpidStart], packetValue);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Active_Power=%d"), Tuya->buffer[dpidStart], packetValue);
 
           if (RtcTime.valid) {
-            if (Tuya.lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
-              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya.lastPowerCheckTime) / 36.0f);
+            if (Tuya->lastPowerCheckTime != 0 && Energy->active_power[0] > 0) {
+              Energy->kWhtoday[0] += (int32_t)(Energy->active_power[0] * (float)(Rtc.utc_time - Tuya->lastPowerCheckTime) / 36.0f);
               EnergyUpdateToday();
             }
-            Tuya.lastPowerCheckTime = Rtc.utc_time;
+            Tuya->lastPowerCheckTime = Rtc.utc_time;
           }
         } else if (tuya_energy_enabled && fnId == TUYA_MCU_FUNC_POWER_TOTAL) {
           Energy->import_active[0] = (float)packetValue / 100;
-          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Total_Power=%d"), Tuya.buffer[dpidStart], packetValue);
+          AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Rx ID=%d Total_Power=%d"), Tuya->buffer[dpidStart], packetValue);
           EnergyUpdateTotal();
         }
   #endif // USE_ENERGY_SENSOR
       }
-      else if (Tuya.buffer[dpidStart + 1] == 3) {  // Data Type 3
-        const unsigned char *dpData = (unsigned char*)&Tuya.buffer[dpidStart + 4];
+      else if (Tuya->buffer[dpidStart + 1] == 3) {  // Data Type 3
+        const unsigned char *dpData = (unsigned char*)&Tuya->buffer[dpidStart + 4];
         if ((TuyaGetDpId(TUYA_MCU_FUNC_RGB) != 0)) {
 
 //          uint8_t RGBType = Settings->tuya_fnid_map[230].dpid; // Select the type of hex configured
@@ -1231,20 +1231,20 @@ void TuyaProcessStatePacket(void) {
             snprintf_P(HSB1, sizeof(HSB1), PSTR("%.4s\n"), &RgbData[0]);
             snprintf_P(HSB2, sizeof(HSB2), PSTR("%.4s\n"), &RgbData[4]);
             snprintf_P(HSB3, sizeof(HSB3), PSTR("%.4s\n"), &RgbData[8]);
-            if ((Tuya.Snapshot[2] != ((int)strtol(HSB1, NULL, 16)) ||
-              Tuya.Snapshot[3] != ((int)strtol(HSB2, NULL, 16)) / 10 || Tuya.Snapshot[4] !=((int)strtol(HSB3, NULL, 16)) / 10)) {
-            Tuya.Snapshot[2] = ((int)strtol(HSB1, NULL, 16));
-            Tuya.Snapshot[3] = ((int)strtol(HSB2, NULL, 16)) / 10;
-            Tuya.Snapshot[4] = ((int)strtol(HSB3, NULL, 16)) / 10;
+            if ((Tuya->Snapshot[2] != ((int)strtol(HSB1, NULL, 16)) ||
+              Tuya->Snapshot[3] != ((int)strtol(HSB2, NULL, 16)) / 10 || Tuya->Snapshot[4] !=((int)strtol(HSB3, NULL, 16)) / 10)) {
+            Tuya->Snapshot[2] = ((int)strtol(HSB1, NULL, 16));
+            Tuya->Snapshot[3] = ((int)strtol(HSB2, NULL, 16)) / 10;
+            Tuya->Snapshot[4] = ((int)strtol(HSB3, NULL, 16)) / 10;
             snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_HSBCOLOR " %d,%d,%d"), ((int)strtol(HSB1, NULL, 16)),
                       ((int)strtol(HSB2, NULL, 16)) / 10, ((int)strtol(HSB3, NULL, 16)) / 10);
             }
           }
           if (RGBType > 1 && dpDataLen == 14) {
             snprintf_P(RGB, sizeof(RGB), PSTR("%.6s\n"), &RgbData[0]);
-            if (StrCmpNoCase(RGB, Tuya.RGBColor) != 0) {
+            if (StrCmpNoCase(RGB, Tuya->RGBColor) != 0) {
               snprintf_P(scmnd, sizeof(scmnd), PSTR(D_CMND_COLOR " %s"), RGB);
-              memcpy_P(Tuya.RGBColor, RGB, strlen(RGB));
+              memcpy_P(Tuya->RGBColor, RGB, strlen(RGB));
             }
           }
           if (scmnd[0] != '\0') {
@@ -1253,19 +1253,19 @@ void TuyaProcessStatePacket(void) {
         }
 
       }
-      else if (Tuya.buffer[dpidStart + 1] == 4) {  // Data Type 4
-        const unsigned char *dpData = (unsigned char*)&Tuya.buffer[dpidStart + 4];
+      else if (Tuya->buffer[dpidStart + 1] == 4) {  // Data Type 4
+        const unsigned char *dpData = (unsigned char*)&Tuya->buffer[dpidStart + 4];
 
         if ((fnId == TUYA_MCU_FUNC_MODESET)) { // Toggle light type
-          Tuya.ModeSet = dpData[0];
-          Tuya.Levels[3] = dpData[0];
+          Tuya->ModeSet = dpData[0];
+          Tuya->Levels[3] = dpData[0];
         }
         if ((fnId >= TUYA_MCU_FUNC_ENUM1) && (fnId <= TUYA_MCU_FUNC_ENUM4)) {
           for (uint8_t i = 0; i <= 3; i++) {
             bool noupdate = false;
             if ((TUYA_MCU_FUNC_ENUM1 + i) == fnId) {
-              if (Tuya.EnumState[i] != dpData[0]) {
-                Tuya.EnumState[i] = dpData[0];
+              if (Tuya->EnumState[i] != dpData[0]) {
+                Tuya->EnumState[i] = dpData[0];
                 snprintf_P(scmnd, sizeof(scmnd), PSTR(D_PRFX_TUYA D_CMND_TUYA_ENUM "%d %d"), i+1, dpData[0]);
                 ExecuteCommand(scmnd, SRC_SWITCH);
               }
@@ -1277,7 +1277,7 @@ void TuyaProcessStatePacket(void) {
   }
 }
 void TuyaLowPowerModePacketProcess(void) {
-  switch (Tuya.buffer[3]) {
+  switch (Tuya->buffer[3]) {
     case TUYA_CMD_QUERY_PRODUCT:
       TuyaHandleProductInfoPacket();
       TuyaSetWifiLed();
@@ -1285,30 +1285,30 @@ void TuyaLowPowerModePacketProcess(void) {
 
     case TUYA_LOW_POWER_CMD_STATE:
       TuyaProcessStatePacket();
-      Tuya.send_success_next_second = true;
+      Tuya->send_success_next_second = true;
       break;
   }
 
 }
 
 void TuyaHandleProductInfoPacket(void) {
-  uint16_t dataLength = Tuya.buffer[4] << 8 | Tuya.buffer[5];
-  char *data = &Tuya.buffer[6];
+  uint16_t dataLength = Tuya->buffer[4] << 8 | Tuya->buffer[5];
+  char *data = &Tuya->buffer[6];
   AddLog(LOG_LEVEL_INFO, PSTR("TYA: MCU Product ID: %.*s"), dataLength, data);
 }
 
 void TuyaSendLowPowerSuccessIfNeeded(void) {
   uint8_t success = 1;
 
-  if (Tuya.send_success_next_second) {
+  if (Tuya->send_success_next_second) {
     TuyaSendCmd(TUYA_LOW_POWER_CMD_STATE, &success, 1);
-    Tuya.send_success_next_second = false;
+    Tuya->send_success_next_second = false;
   }
 }
 
 void TuyaNormalPowerModePacketProcess(void)
 {
-  switch (Tuya.buffer[3]) {
+  switch (Tuya->buffer[3]) {
     case TUYA_CMD_QUERY_PRODUCT:
       TuyaHandleProductInfoPacket();
       TuyaSendCmd(TUYA_CMD_MCU_CONF);
@@ -1316,9 +1316,9 @@ void TuyaNormalPowerModePacketProcess(void)
 
     case TUYA_CMD_HEARTBEAT:
       AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Heartbeat"));
-      if (Tuya.buffer[6] == 0) {
+      if (Tuya->buffer[6] == 0) {
         AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Detected MCU restart"));
-        Tuya.wifi_state = -2;
+        Tuya->wifi_state = -2;
       }
       break;
 
@@ -1334,15 +1334,15 @@ void TuyaNormalPowerModePacketProcess(void)
 
     case TUYA_CMD_WIFI_STATE:
       AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX WiFi LED set ACK"));
-      Tuya.wifi_state = TuyaGetTuyaWifiState();
+      Tuya->wifi_state = TuyaGetTuyaWifiState();
       break;
 
     case TUYA_CMD_MCU_CONF:
-      AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX MCU configuration Mode=%d"), Tuya.buffer[5]);
+      AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: RX MCU configuration Mode=%d"), Tuya->buffer[5]);
 
-      if (Tuya.buffer[5] == 2) { // Processing by ESP module mode
-        uint8_t led1_gpio = Tuya.buffer[6];
-        uint8_t key1_gpio = Tuya.buffer[7];
+      if (Tuya->buffer[5] == 2) { // Processing by ESP module mode
+        uint8_t led1_gpio = Tuya->buffer[6];
+        uint8_t key1_gpio = Tuya->buffer[7];
         AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Mode=2 led:%d, key:%d"), led1_gpio, key1_gpio);
         bool key1_set = false;
         bool led1_set = false;
@@ -1418,6 +1418,9 @@ bool TuyaModuleSelected(void) {
 #endif
   if (!PinUsed(GPIO_TUYA_RX) || !PinUsed(GPIO_TUYA_TX)) { return false; }
 
+  if (!Tuya) { Tuya = new (std::nothrow) TUYA(); }  // Value-initialized so members without default are zero
+  if (!Tuya) { return false; }
+
   if (TuyaGetDpId(TUYA_MCU_FUNC_DIMMER) == 0 && TUYA_DIMMER_ID > 0) {
     TuyaAddMcuFunc(TUYA_MCU_FUNC_DIMMER, TUYA_DIMMER_ID);
   }
@@ -1464,7 +1467,7 @@ bool TuyaModuleSelected(void) {
   }
 
   if (TuyaGetDpId(TUYA_MCU_FUNC_LOWPOWER_MODE) != 0) {
-    Tuya.low_power_mode = true;
+    Tuya->low_power_mode = true;
     Settings->flag3.fast_power_cycle_disable = true;  // SetOption65 - Disable fast power cycle detection for device reset
   }
 
@@ -1476,8 +1479,8 @@ void TuyaInit(void) {
   int baudrate = 9600;
   if (Settings->flag4.tuyamcu_baudrate) { baudrate = 115200; }  // SetOption97 - Set Baud rate for TuyaMCU serial communication (0 = 9600 or 1 = 115200)
 
-  Tuya.buffer = (char*)(malloc(TUYA_BUFFER_SIZE));
-  if (Tuya.buffer != nullptr) {
+  Tuya->buffer = (char*)(malloc(TUYA_BUFFER_SIZE));
+  if (Tuya->buffer != nullptr) {
     TuyaSerial = new TasmotaSerial(Pin(GPIO_TUYA_RX), Pin(GPIO_TUYA_TX), 2);
     if (TuyaSerial->begin(baudrate)) {
       if (TuyaSerial->hardwareSerial()) { ClaimSerial(); }
@@ -1485,48 +1488,48 @@ void TuyaInit(void) {
       AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Serial UART%d"), TuyaSerial->getUart());
 #endif  // ESP32
       // Get MCU Configuration
-      Tuya.SuspendTopic = true;
-      Tuya.ignore_topic_timeout = millis() + 1000; // suppress /STAT topic for 1000ms to avoid data overflow
+      Tuya->SuspendTopic = true;
+      Tuya->ignore_topic_timeout = millis() + 1000; // suppress /STAT topic for 1000ms to avoid data overflow
       AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Request MCU configuration at %d bps"), baudrate);
 
-      Tuya.heartbeat_timer = 0; // init heartbeat timer when dimmer init is done
+      Tuya->heartbeat_timer = 0; // init heartbeat timer when dimmer init is done
       return;
     }
-    free(Tuya.buffer);
+    free(Tuya->buffer);
   }
-  Tuya.active = false;
+  Tuya->active = false;
 }
 
 void TuyaProcessMessage(void) {
-  char hex_char[(Tuya.byte_counter * 2) + 2];
-  uint16_t len = Tuya.buffer[4] << 8 | Tuya.buffer[5];
+  char hex_char[(Tuya->byte_counter * 2) + 2];
+  uint16_t len = Tuya->buffer[4] << 8 | Tuya->buffer[5];
 
-  Response_P(PSTR("{\"" D_JSON_TUYA_MCU_RECEIVED "\":{\"Data\":\"%s\",\"Cmnd\":%d"), ToHex_P((unsigned char*)Tuya.buffer, Tuya.byte_counter, hex_char, sizeof(hex_char)), Tuya.buffer[3]);
+  Response_P(PSTR("{\"" D_JSON_TUYA_MCU_RECEIVED "\":{\"Data\":\"%s\",\"Cmnd\":%d"), ToHex_P((unsigned char*)Tuya->buffer, Tuya->byte_counter, hex_char, sizeof(hex_char)), Tuya->buffer[3]);
 
   uint16_t DataVal = 0;
   uint8_t dpId = 0;
   uint8_t dpDataType = 0;
   char DataStr[15];
   bool isCmdToSuppress = false;
-  Tuya.time_last_cmd = 0;
+  Tuya->time_last_cmd = 0;
 
   // expected reply received
-  if ((Tuya.tx_ack_wait != TUYA_TX_ACK_NONE) && (Tuya.buffer[3] == Tuya.tx_ack_wait)) { Tuya.tx_ack_wait = TUYA_TX_ACK_NONE; }
+  if ((Tuya->tx_ack_wait != TUYA_TX_ACK_NONE) && (Tuya->buffer[3] == Tuya->tx_ack_wait)) { Tuya->tx_ack_wait = TUYA_TX_ACK_NONE; }
 
   if (len > 0) {
-    ResponseAppend_P(PSTR(",\"CmndData\":\"%s\""), ToHex_P((unsigned char*)&Tuya.buffer[6], len, hex_char, sizeof(hex_char)));
-    if (TUYA_CMD_STATE == Tuya.buffer[3]) {
+    ResponseAppend_P(PSTR(",\"CmndData\":\"%s\""), ToHex_P((unsigned char*)&Tuya->buffer[6], len, hex_char, sizeof(hex_char)));
+    if (TUYA_CMD_STATE == Tuya->buffer[3]) {
       //55 AA 03 07 00 0D 01 04 00 01 02 02 02 00 04 00 00 00 1A 40
       // 0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19
       uint8_t dpidStart = 6;
-      while (dpidStart + 4 < Tuya.byte_counter) {
-        dpId = Tuya.buffer[dpidStart];
-        dpDataType = Tuya.buffer[dpidStart + 1];
-        uint16_t dpDataLen = Tuya.buffer[dpidStart + 2] << 8 | Tuya.buffer[dpidStart + 3];
-        const unsigned char *dpData = (unsigned char*)&Tuya.buffer[dpidStart + 4];
+      while (dpidStart + 4 < Tuya->byte_counter) {
+        dpId = Tuya->buffer[dpidStart];
+        dpDataType = Tuya->buffer[dpidStart + 1];
+        uint16_t dpDataLen = Tuya->buffer[dpidStart + 2] << 8 | Tuya->buffer[dpidStart + 3];
+        const unsigned char *dpData = (unsigned char*)&Tuya->buffer[dpidStart + 4];
         const char *dpHexData = ToHex_P(dpData, dpDataLen, hex_char, sizeof(hex_char));
 
-        if (TUYA_CMD_STATE == Tuya.buffer[3]) {
+        if (TUYA_CMD_STATE == Tuya->buffer[3]) {
           ResponseAppend_P(PSTR(",\"DpType%uId%u\":"), dpDataType, dpId);
           if (TUYA_TYPE_BOOL == dpDataType && dpDataLen == 1) {
             ResponseAppend_P(PSTR("%u"), dpData[0]);
@@ -1560,7 +1563,7 @@ void TuyaProcessMessage(void) {
 
   if (Settings->flag3.tuya_serial_mqtt_publish) {  // SetOption66 - Enable TuyaMcuReceived messages over Mqtt
     for (uint8_t cmdsID = 0; cmdsID < sizeof(TuyaExcludeCMDsFromMQTT); cmdsID++) {
-      if (pgm_read_byte(TuyaExcludeCMDsFromMQTT +cmdsID) == Tuya.buffer[3]) {
+      if (pgm_read_byte(TuyaExcludeCMDsFromMQTT +cmdsID) == Tuya->buffer[3]) {
         isCmdToSuppress = true;
         break;
       }
@@ -1577,7 +1580,7 @@ void TuyaProcessMessage(void) {
   XdrvRulesProcess(0);
 
   if (dpId != 0 && Settings->tuyamcu_topic) { // Publish a /STAT Topic ready to use for any home automation system
-    if (!Tuya.SuspendTopic) {
+    if (!Tuya->SuspendTopic) {
       char scommand[13];
       snprintf_P(scommand, sizeof(scommand), PSTR("DpType%uId%u"), dpDataType, dpId);
       if (dpDataType != 3 && dpDataType != 5) { Response_P(PSTR("%u"), DataVal); }
@@ -1586,7 +1589,7 @@ void TuyaProcessMessage(void) {
     }
   }
 
-  if (!Tuya.low_power_mode) {
+  if (!Tuya->low_power_mode) {
     TuyaNormalPowerModePacketProcess();
   } else {
     TuyaLowPowerModePacketProcess();
@@ -1604,56 +1607,56 @@ void TuyaSerialInput(void)
    *       |  |  |  |  |  |  | | | | |  /--- checksum (sum of all bytes except checksum)
    *      55 AA 00 cc lh ll dd .... dd xx
    *       0  1  2  3  4  5  6 ....          index in Tuya buffer
-   *       0  1  2  2  2  2  3 3 3 3 3       Tuya.cmd_status
+   *       0  1  2  2  2  2  3 3 3 3 3       Tuya->cmd_status
    */
 
   while (TuyaSerial->available()) {
     yield();
     uint8_t serial_in_byte = TuyaSerial->read();
-    Tuya.rx_last_ms = millis();
-    if (Tuya.byte_counter == 0) {
+    Tuya->rx_last_ms = millis();
+    if (Tuya->byte_counter == 0) {
       if (serial_in_byte == 0x55) {            // Start TUYA Packet
-        Tuya.buffer[Tuya.byte_counter++] = 0x55;
+        Tuya->buffer[Tuya->byte_counter++] = 0x55;
       }
     }
-    else if (Tuya.byte_counter == 1) {
+    else if (Tuya->byte_counter == 1) {
       if (serial_in_byte == 0xAA) { // Only packets with header 0x55AA are valid
-        Tuya.buffer[Tuya.byte_counter++] = 0xAA;
-        Tuya.cmd_checksum = 0xFF;
+        Tuya->buffer[Tuya->byte_counter++] = 0xAA;
+        Tuya->cmd_checksum = 0xFF;
       } else {
-        Tuya.byte_counter = 0; // if not received 0xAA right after the 0x55, reset the state machine
+        Tuya->byte_counter = 0; // if not received 0xAA right after the 0x55, reset the state machine
         AddLog(LOG_LEVEL_DEBUG_MORE,PSTR("TYA: 0x55 without 0xAA - resync"));
       }
     }
-    else if (Tuya.byte_counter < 6) {
-      Tuya.buffer[Tuya.byte_counter++] = serial_in_byte;
-      Tuya.cmd_checksum += serial_in_byte;
-      if (Tuya.byte_counter == 6) { 
+    else if (Tuya->byte_counter < 6) {
+      Tuya->buffer[Tuya->byte_counter++] = serial_in_byte;
+      Tuya->cmd_checksum += serial_in_byte;
+      if (Tuya->byte_counter == 6) { 
         // Get length of data, max buffer is 256 bytes, so only taking into account lowest byte of length
-        Tuya.data_len = serial_in_byte + 6;
+        Tuya->data_len = serial_in_byte + 6;
       }
     }
-    else if (Tuya.byte_counter == Tuya.data_len) {
-      Tuya.buffer[Tuya.byte_counter++] = serial_in_byte;
-      if (Tuya.cmd_checksum == serial_in_byte) { // Compare checksum and process packet
-        AddLogBuffer(LOG_LEVEL_DEBUG_MORE,(uint8_t*)Tuya.buffer,Tuya.byte_counter);
+    else if (Tuya->byte_counter == Tuya->data_len) {
+      Tuya->buffer[Tuya->byte_counter++] = serial_in_byte;
+      if (Tuya->cmd_checksum == serial_in_byte) { // Compare checksum and process packet
+        AddLogBuffer(LOG_LEVEL_DEBUG_MORE,(uint8_t*)Tuya->buffer,Tuya->byte_counter);
         TuyaProcessMessage();
       } else {
-        AddLog(LOG_LEVEL_DEBUG_MORE,PSTR("TYA: checksum error: 0x%02X instead of 0x%02X"), serial_in_byte, Tuya.cmd_checksum);
+        AddLog(LOG_LEVEL_DEBUG_MORE,PSTR("TYA: checksum error: 0x%02X instead of 0x%02X"), serial_in_byte, Tuya->cmd_checksum);
       }
-      Tuya.byte_counter = 0;
+      Tuya->byte_counter = 0;
     }
-    else if (Tuya.byte_counter < TUYA_BUFFER_SIZE -1) {  // add char to string if it still fits
-      Tuya.buffer[Tuya.byte_counter++] = serial_in_byte;
-      Tuya.cmd_checksum += serial_in_byte;
+    else if (Tuya->byte_counter < TUYA_BUFFER_SIZE -1) {  // add char to string if it still fits
+      Tuya->buffer[Tuya->byte_counter++] = serial_in_byte;
+      Tuya->cmd_checksum += serial_in_byte;
     } 
     else { // buffer overflow, reset the state machine
-      Tuya.byte_counter = 0;
+      Tuya->byte_counter = 0;
     }
   }
   // reset the state machine if no bytes received since a long time
-  if (Tuya.byte_counter > 0 && (millis() - Tuya.rx_last_ms) > TUYA_CMD_TIMEOUT) {
-     Tuya.byte_counter = 0;
+  if (Tuya->byte_counter > 0 && (millis() - Tuya->rx_last_ms) > TUYA_CMD_TIMEOUT) {
+     Tuya->byte_counter = 0;
      AddLog(LOG_LEVEL_DEBUG_MORE,PSTR("TYA: serial receive timeout"));
    }
 }
@@ -1661,12 +1664,12 @@ void TuyaSerialInput(void)
 bool TuyaButtonPressed(void) {
   bool result = false;
   uint32_t button = XdrvMailbox.payload;
-  if (!XdrvMailbox.index && ((PRESSED == button) && (NOT_PRESSED == Tuya.last_button))) {
+  if (!XdrvMailbox.index && ((PRESSED == button) && (NOT_PRESSED == Tuya->last_button))) {
     AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Reset GPIO triggered"));
     TuyaResetWifi();
     result = true;  // Reset GPIO served here
   }
-  Tuya.last_button = button;
+  Tuya->last_button = button;
   return result;   // Don't serve other buttons
 }
 
@@ -1693,13 +1696,13 @@ uint8_t TuyaGetTuyaWifiState(void) {
 
 void TuyaSetWifiLed(void)
 {
-  Tuya.wifi_state = TuyaGetTuyaWifiState();
-  AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Set WiFi LED %d (%d)"), Tuya.wifi_state, WifiState());
+  Tuya->wifi_state = TuyaGetTuyaWifiState();
+  AddLog(LOG_LEVEL_DEBUG, PSTR("TYA: Set WiFi LED %d (%d)"), Tuya->wifi_state, WifiState());
 
-  if (Tuya.low_power_mode) {
-    TuyaSendCmd(TUYA_LOW_POWER_CMD_WIFI_STATE, &Tuya.wifi_state, 1);
+  if (Tuya->low_power_mode) {
+    TuyaSendCmd(TUYA_LOW_POWER_CMD_WIFI_STATE, &Tuya->wifi_state, 1);
   } else {
-    TuyaSendCmd(TUYA_CMD_WIFI_STATE, &Tuya.wifi_state, 1);
+    TuyaSendCmd(TUYA_CMD_WIFI_STATE, &Tuya->wifi_state, 1);
   }
 }
 
@@ -1792,7 +1795,7 @@ void TuyaSensorsShow(bool json)
 
         GetTextIndexed(sname, sizeof(sname), (sensor-71), kTuyaSensors);
         ResponseAppend_P(PSTR("\"%s\":%s"), sname,
-                        (Tuya.SensorsValid[sensor-71] ? dtostrfd(TuyaAdjustedTemperature(Tuya.Sensors[sensor-71], res), res, tempval) : PSTR("null")));
+                        (Tuya->SensorsValid[sensor-71] ? dtostrfd(TuyaAdjustedTemperature(Tuya->Sensors[sensor-71], res), res, tempval) : PSTR("null")));
         added = true;
       }
   #ifdef USE_WEBSERVER
@@ -1800,42 +1803,42 @@ void TuyaSensorsShow(bool json)
       if (TuyaGetDpId(sensor) != 0) {
         switch (sensor) {
           case 71:
-            WSContentSend_Temp("", TuyaAdjustedTemperature(Tuya.Sensors[0], Settings->flag2.temperature_resolution));
+            WSContentSend_Temp("", TuyaAdjustedTemperature(Tuya->Sensors[0], Settings->flag2.temperature_resolution));
             break;
           case 72:
             WSContentSend_PD(PSTR("{s}" D_TEMPERATURE " Set{m}%s " D_UNIT_DEGREE "%c{e}"),
-                            dtostrfd(TuyaAdjustedTemperature(Tuya.Sensors[1], Settings->mbflag2.temperature_set_res), Settings->mbflag2.temperature_set_res, tempval), TempUnit());
+                            dtostrfd(TuyaAdjustedTemperature(Tuya->Sensors[1], Settings->mbflag2.temperature_set_res), Settings->mbflag2.temperature_set_res, tempval), TempUnit());
             break;
           case 73:
-            WSContentSend_PD(HTTP_SNS_HUM, "", dtostrfd(TuyaAdjustedTemperature(Tuya.Sensors[2], Settings->flag2.humidity_resolution), Settings->flag2.humidity_resolution, tempval));
+            WSContentSend_PD(HTTP_SNS_HUM, "", dtostrfd(TuyaAdjustedTemperature(Tuya->Sensors[2], Settings->flag2.humidity_resolution), Settings->flag2.humidity_resolution, tempval));
             break;
           case 74:
             WSContentSend_PD(PSTR("{s}" D_HUMIDITY " Set{m}%s " D_UNIT_PERCENT "{e}"),
-                            dtostrfd(TuyaAdjustedTemperature(Tuya.Sensors[3], Settings->flag2.humidity_resolution), Settings->flag2.humidity_resolution, tempval));
+                            dtostrfd(TuyaAdjustedTemperature(Tuya->Sensors[3], Settings->flag2.humidity_resolution), Settings->flag2.humidity_resolution, tempval));
             break;
           case 75:
-            WSContentSend_PD(HTTP_SNS_ILLUMINANCE, "", Tuya.Sensors[4]);
+            WSContentSend_PD(HTTP_SNS_ILLUMINANCE, "", Tuya->Sensors[4]);
             break;
           case 76:
-            WSContentSend_PD(PSTR("{s}" D_TVOC "{m}%d " D_UNIT_PARTS_PER_MILLION "{e}"), Tuya.Sensors[5]);
+            WSContentSend_PD(PSTR("{s}" D_TVOC "{m}%d " D_UNIT_PARTS_PER_MILLION "{e}"), Tuya->Sensors[5]);
             break;
           case 77:
-            WSContentSend_PD(HTTP_SNS_CO2, "", Tuya.Sensors[6]);
+            WSContentSend_PD(HTTP_SNS_CO2, "", Tuya->Sensors[6]);
             break;
           case 78:
-            WSContentSend_PD(HTTP_SNS_CO2EAVG, "", Tuya.Sensors[7]);
+            WSContentSend_PD(HTTP_SNS_CO2EAVG, "", Tuya->Sensors[7]);
             break;
           case 79:
-            WSContentSend_PD(HTTP_SNS_GAS, "", Tuya.Sensors[8]);
+            WSContentSend_PD(HTTP_SNS_GAS, "", Tuya->Sensors[8]);
             break;
           case 80:
-            WSContentSend_PD(PSTR("{s}" D_ENVIRONMENTAL_CONCENTRATION " 2.5 " D_UNIT_MICROMETER "{m}%d " D_UNIT_MICROGRAM_PER_CUBIC_METER "{e}"), Tuya.Sensors[9]);
+            WSContentSend_PD(PSTR("{s}" D_ENVIRONMENTAL_CONCENTRATION " 2.5 " D_UNIT_MICROMETER "{m}%d " D_UNIT_MICROGRAM_PER_CUBIC_METER "{e}"), Tuya->Sensors[9]);
             break;
           case 81:
           case 82:
           case 83:
           case 84:
-            WSContentSend_PD(PSTR("{s}Timer%d{m}%u{e}"), (sensor-80), Tuya.Sensors[sensor-71]); // No UoM for timers since they can be sec or min
+            WSContentSend_PD(PSTR("{s}Timer%d{m}%u{e}"), (sensor-80), Tuya->Sensors[sensor-71]); // No UoM for timers since they can be sec or min
             break;
         }
       }
@@ -1845,7 +1848,7 @@ void TuyaSensorsShow(bool json)
   }
 #ifdef USE_WEBSERVER
   if (AsModuleTuyaMS()) {
-    WSContentSend_P(PSTR("{s}" D_JSON_IRHVAC_MODE "{m}%d{e}"), Tuya.ModeSet);
+    WSContentSend_P(PSTR("{s}" D_JSON_IRHVAC_MODE "{m}%d{e}"), Tuya->ModeSet);
   }
 #endif  // USE_WEBSERVER
 
@@ -1894,7 +1897,7 @@ bool Xnrg32(uint32_t function)
 {
   bool result = false;
 
-  if (Tuya.active) {
+  if (Tuya && Tuya->active) {
     if (FUNC_PRE_INIT == function) {
       if (TuyaGetDpId(TUYA_MCU_FUNC_POWER) != 0 || TuyaGetDpId(TUYA_MCU_FUNC_POWER_COMBINED) != 0) {
         if (TuyaGetDpId(TUYA_MCU_FUNC_CURRENT) == 0 && TuyaGetDpId(TUYA_MCU_FUNC_POWER_COMBINED) == 0) {
@@ -1916,10 +1919,10 @@ bool Xdrv16(uint32_t function) {
 
   if (FUNC_MODULE_INIT == function) {
     result = TuyaModuleSelected();
-    Tuya.active = result;
-    AddLog(LOG_LEVEL_DEBUG,PSTR("TYA: Active=%d"),Tuya.active);
+    if (Tuya) { Tuya->active = result; }
+    AddLog(LOG_LEVEL_DEBUG,PSTR("TYA: Active=%d"), result);
   }
-  else if (Tuya.active) {
+  else if (Tuya && Tuya->active) {
     switch (function) {
       case FUNC_LOOP:
       case FUNC_SLEEP_LOOP:
@@ -1935,17 +1938,17 @@ bool Xdrv16(uint32_t function) {
         result = TuyaButtonPressed();
         break;
       case FUNC_EVERY_SECOND:
-        if (Tuya.time_last_cmd) {
-          if ((millis()-Tuya.time_last_cmd) < TUYA_CMD_TIMEOUT)
+        if (Tuya->time_last_cmd) {
+          if ((millis()-Tuya->time_last_cmd) < TUYA_CMD_TIMEOUT)
             break; // don't send anything if we are already waiting for an answer
           else
-            Tuya.time_last_cmd = 0;
+            Tuya->time_last_cmd = 0;
         }
-        if (TuyaSerial && Tuya.wifi_state != TuyaGetTuyaWifiState()) { TuyaSetWifiLed(); }
-        if (!Tuya.low_power_mode) {
-          Tuya.heartbeat_timer++;
-          if (Tuya.heartbeat_timer > 10) {
-            Tuya.heartbeat_timer = 0;
+        if (TuyaSerial && Tuya->wifi_state != TuyaGetTuyaWifiState()) { TuyaSetWifiLed(); }
+        if (!Tuya->low_power_mode) {
+          Tuya->heartbeat_timer++;
+          if (Tuya->heartbeat_timer > 10) {
+            Tuya->heartbeat_timer = 0;
             TuyaSendCmd(TUYA_CMD_HEARTBEAT);
           }
 #ifdef USE_TUYA_TIME
@@ -1956,7 +1959,7 @@ bool Xdrv16(uint32_t function) {
         } else {
           TuyaSendLowPowerSuccessIfNeeded();
         }
-        if (Tuya.ignore_topic_timeout < millis()) { Tuya.SuspendTopic = false; }
+        if (Tuya->ignore_topic_timeout < millis()) { Tuya->SuspendTopic = false; }
         break;
       case FUNC_SET_CHANNELS:
         result = TuyaSetChannels();

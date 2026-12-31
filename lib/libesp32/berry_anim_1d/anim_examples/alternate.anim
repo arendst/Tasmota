@@ -1,0 +1,10 @@
+# @desc Alternate: two colors on every other LED, swapping places
+# @category Classics
+
+# @param step 100ms..5s
+anim alternate(color1 = 0xFF0000, color2 = 0x00FF00, step = 500ms) {
+  draw color1
+  draw color2 * ((tile(2px) + (t / step % 2) * 50%) < 50%)      # one LED out of 2, the other one at the next step
+}
+
+run alternate

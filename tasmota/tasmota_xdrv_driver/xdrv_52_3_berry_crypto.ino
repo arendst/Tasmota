@@ -123,7 +123,9 @@ extern "C" {
 \*********************************************************************************************/
 extern "C" {
 
-  // `AES_GCM.init(secret_key:bytes(32), iv:bytes(12)) -> instance`
+  // `AES_GCM.init(secret_key:bytes(32), iv:bytes(12), aad:bytes()) -> instance`
+  //
+  // `aad` is optional for backward compatibility, `nil` is the same as omitted
   int32_t m_aes_gcm_init(struct bvm *vm);
   int32_t m_aes_gcm_init(struct bvm *vm) {
     int32_t argc = be_top(vm); // Get the number of arguments
@@ -144,6 +146,16 @@ extern "C" {
         const void * iv_bytes = be_tobytes(vm, 3, &iv_length);
         if (!iv_bytes) break;
 
+        // optional additional authenticated data
+        int has_aad = 0;
+        size_t aad_length = 0;
+        const void * aad_bytes = NULL;
+        if (argc >= 4 && !be_isnil(vm, 4)) {
+          if (!be_isbytes(vm, 4)) break;
+          aad_bytes = be_tobytes(vm, 4, &aad_length);
+          has_aad = (aad_length > 0);
+        }
+
         // Initialize an AES CTR structure with the secret key
         br_aes_small_ctr_keys * ctr_ctx = (br_aes_small_ctr_keys *) be_os_malloc(sizeof(br_aes_small_ctr_keys));
         if (!ctr_ctx) { be_throw(vm, BE_MALLOC_FAIL); }
@@ -161,9 +173,69 @@ extern "C" {
         // Reset GCM context with provided IV
         br_gcm_reset(gcm_ctx, iv_bytes, iv_length);
 
-        // We don't have any additional authenticated data so we flip instantly
-        br_gcm_flip(gcm_ctx);
+        // GCM is ready to accept AAD until the first encrypt/decrypt/tag
+        be_pushint(vm, 0);
+        be_setmember(vm, 1, ".p3");
+        be_pop(vm, 1);
 
+        if (has_aad) {
+          br_gcm_aad_inject(gcm_ctx, aad_bytes, aad_length);
+          br_gcm_flip(gcm_ctx);
+          be_pushint(vm, 1);
+          be_setmember(vm, 1, ".p3");
+          be_pop(vm, 1);
+        }
+
+        be_return_nil(vm);
+        // success
+      } while (0);
+    }
+    be_raise(vm, kTypeError, nullptr);
+  }
+
+  // Finish AAD injection, must be called before processing data or computing the tag
+  static void m_aes_gcm_flip_if_needed(bvm *vm, br_gcm_context * gcm_ctx) {
+    be_getmember(vm, 1, ".p3");
+    int32_t flipped = be_toint(vm, -1);
+    be_pop(vm, 1);
+    if (!flipped) {
+      br_gcm_flip(gcm_ctx);
+      be_pushint(vm, 1);
+      be_setmember(vm, 1, ".p3");
+      be_pop(vm, 1);
+    }
+  }
+
+  // `AES_GCM.aad(data:bytes()) -> nil`
+  //
+  // Inject additional authenticated data. Can be called multiple times,
+  // but only before the first encrypt/decrypt/tag call. `nil` adds nothing.
+  int32_t m_aes_gcm_aad(bvm *vm);
+  int32_t m_aes_gcm_aad(bvm *vm) {
+    int32_t argc = be_top(vm); // Get the number of arguments
+    if (argc >= 2 && (be_isbytes(vm, 2) || be_isnil(vm, 2))) {
+      do {
+        be_getmember(vm, 1, ".p3");
+        int32_t flipped = be_toint(vm, -1);
+        be_pop(vm, 1);
+        if (flipped) {
+          be_raise(vm, "value_error", "AAD must be injected before encryption/decryption");
+        }
+
+        size_t aad_length = 0;
+        const void * aad_bytes = NULL;
+        if (!be_isnil(vm, 2)) {
+          aad_bytes = be_tobytes(vm, 2, &aad_length);
+        }
+
+        // get GCM context
+        be_getmember(vm, 1, ".p2");
+        br_gcm_context * gcm_ctx = (br_gcm_context *) be_tocomptr(vm, -1);
+        be_pop(vm, 1);
+
+        if (aad_length > 0) {
+          br_gcm_aad_inject(gcm_ctx, aad_bytes, aad_length);
+        }
         be_return_nil(vm);
         // success
       } while (0);
@@ -196,6 +268,9 @@ extern "C" {
         void * bytes = (void*) be_tobytes(vm, -1, &length);
         if (!bytes) break;
 
+        // No more AAD can be injected once data is processed
+        m_aes_gcm_flip_if_needed(vm, gcm_ctx);
+
         br_gcm_run(gcm_ctx, encrypt, bytes, length);
 
         be_return(vm);
@@ -219,6 +294,9 @@ extern "C" {
       be_getmember(vm, 1, ".p2");
       br_gcm_context * gcm_ctx = (br_gcm_context *) be_tocomptr(vm, -1);
       be_pop(vm, 1);
+
+      // Make sure AAD was finalized even if no data was processed
+      m_aes_gcm_flip_if_needed(vm, gcm_ctx);
 
       // create a bytes buffer of 16 bytes
       uint8_t tag[16] = {0};

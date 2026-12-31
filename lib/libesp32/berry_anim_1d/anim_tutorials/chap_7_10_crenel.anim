@@ -1,0 +1,11 @@
+# @desc Crenel static
+
+# `tile(4px)` is like `x`, but it goes from 0% to 100% every 4 LEDs, again and again.
+# Comparing it with a level gives a mask: 100% where the comparison is true, 0% elsewhere.
+# Here the mask is on for the first half of every 4 LEDs: 2 LEDs red, 2 LEDs blue.
+anim back {
+  draw 0x0000FF
+  draw 0xFF0000 * (tile(4px) < 50%)
+}
+
+run back

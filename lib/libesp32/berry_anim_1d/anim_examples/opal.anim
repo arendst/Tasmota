@@ -1,0 +1,11 @@
+# @desc Opal: pale colors that shift like the inside of a shell
+# @category Colors and gradients
+
+# @param speed 30%..400%
+anim opal(speed = 100%) {
+  draw rainbow[noise(x * 2, 16s / speed, 70s / speed)]
+  draw 0xFFFFFF * 50%                                              # washed with white
+  draw 0xFFFFFF * (noise(tile(5px), 3s / speed) - 65%) add         # a shimmer
+}
+
+run opal

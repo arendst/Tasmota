@@ -13,6 +13,7 @@ extern int l_setlight(bvm *vm);
 extern int l_gamma8(bvm *vm);
 extern int l_gamma10(bvm *vm);
 extern int l_rev_gamma10(bvm *vm);
+extern int l_scheme(bvm *vm);
 
 // light.set_bri(bri:int) -> nil
 extern void l_set_bri(int bri);
@@ -28,6 +29,7 @@ module light (scope: global) {
     reverse_gamma10, func(l_rev_gamma10)
 
     set_bri, ctype_func(l_set_bri)
+    scheme, func(l_scheme)
 }
 @const_object_info_end */
 #include "be_fixed_light.h"

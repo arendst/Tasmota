@@ -1,0 +1,9 @@
+# @desc Shutter left to right
+
+# `saw(1.5s, len)` is a position that grows from 0 to the strip length in 1.5 seconds
+anim shutter_lr {
+  draw 0x0000FF
+  draw 0xFF0000 * bar(0, saw(1.5s, len))
+}
+
+run shutter_lr

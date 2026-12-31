@@ -356,6 +356,51 @@ extern "C" {
   void l_set_bri(int bri) {
     light_controller.changeBri(bri);
   }
+
+  // light.scheme([scheme:int or "berry"]) -> int or "berry"
+  //
+  // Returns the current light scheme, "berry" for the scheme below. With an argument, selects that scheme first, like the
+  // command `Scheme` but without switching the light on and without publishing a result.
+  // The light is redrawn, so `light.scheme(0)` shows the plain color again.
+  //
+  // "berry" is the scheme that leaves the WS2812 strip to Berry: the "Clear" scheme of the
+  // WS2812 driver, also the one that `SetOption154` expects (see `xdrv_52_3_berry_leds.ino`).
+  // Its number depends on the schemes compiled in: the DDP scheme comes after it.
+  int32_t l_scheme(bvm *vm);
+  int32_t l_scheme(bvm *vm) {
+    int32_t top = be_top(vm); // Get the number of arguments
+    int32_t berry_scheme = -1;
+    if (1 == TasmotaGlobal.light_driver) {  // XLGT_01
+#ifdef USE_NETWORK_LIGHT_SCHEMES
+      berry_scheme = Light.max_scheme - 1;
+#else
+      berry_scheme = Light.max_scheme;
+#endif
+    }
+    if (top >= 1 && (be_isint(vm, 1) || be_isstring(vm, 1))) {
+      int32_t scheme = -1;
+      if (be_isint(vm, 1)) {
+        scheme = be_toint(vm, 1);
+      } else if (0 == strcmp(be_tostring(vm, 1), "berry")) {
+        scheme = berry_scheme;
+      }
+      if (Light.subtype < LST_RGB || scheme < 0 || scheme > Light.max_scheme) {
+        be_raise(vm, "value_error", "invalid scheme");
+      }
+      LightSetScheme(scheme);
+      if (LS_WAKEUP == scheme) {
+        Light.wakeup_active = 3;
+      }
+      Light.strip_timer_counter = 0;
+      Light.update = true;
+    }
+    if ((berry_scheme >= 0) && (Settings->light_scheme == berry_scheme)) {
+      be_pushstring(vm, "berry");
+    } else {
+      be_pushint(vm, Settings->light_scheme);
+    }
+    be_return(vm);
+  }
 }
 
 #endif // USE_LIGHT

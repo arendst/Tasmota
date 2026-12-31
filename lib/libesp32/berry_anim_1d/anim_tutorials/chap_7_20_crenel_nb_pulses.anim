@@ -1,0 +1,12 @@
+# @desc Crenel with variable number of pulses
+
+anim back {
+  # `len / 4px` is how many times 4 LEDs fit in the strip: a plain number.
+  # `tri(saw(2s), n)` goes from 0 to n and back in 2 seconds, in whole numbers here.
+  let pulses = tri(saw(2s), len / 4px + 2)
+  draw 0x0000FF
+  # two masks multiplied: the crenel, and the part of the strip that holds `pulses` periods
+  draw 0xFF0000 * (tile(4px) < 50%) * bar(0, pulses * 4px)
+}
+
+run back

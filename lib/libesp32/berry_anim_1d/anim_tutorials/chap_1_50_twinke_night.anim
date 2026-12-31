@@ -1,0 +1,23 @@
+# @desc Twinkle night - twinkle stars over a dark night
+
+let space_blue = 0x000066
+
+anim background {
+  draw space_blue
+}
+
+# @param density 0.5%..15%
+# @param speed 20ms..500ms
+# @param decay 0.5%..10%
+anim stars(color = 0xFFFFAA, density = 3%, speed = 100ms, decay = 2%) {
+  field glow
+  every speed {
+    glow = glow - decay
+    glow = max(glow, spark(density) * randx(12%, 100%))
+  }
+  draw color * glow
+}
+
+# Animations are painted in the order they are started: the last one is on top.
+# The stars only cover the LEDs where `glow` is above 0%, the background shows elsewhere.
+run background, stars

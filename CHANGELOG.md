@@ -3,7 +3,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased] - Development
 
-## [16.1.0.1]
+## [16.1.0.2]
+### Added
+- Show AP number and SSID in WiFi connect failure messages (#25530)
+
+### Breaking Changed
+
+### Changed
+- RTC wrong `#define USE_RX8030` into `#define USE_RX8130`
+
+### Fixed
+- RX8010/RX8130 RTC register order (#25531)
+
+### Removed
+
+
+## [16.1.0.1] 20261231
 ### Added
 - LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` (#25447)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz (#25449)
@@ -12,10 +27,10 @@ All notable changes to this project will be documented in this file.
 - PCA9538 8-bit I/O expander support to xdrv_69 (#25426)
 - KNX an optional Read flag for relay status group addresses (#25481)
 - Command `TCPStatus` to report TCP bridge listener and client state (#25492)
-- Command `DisplayChar` for HD44780 LCD custom characters (#25497)
+- Command `DisplayChar` for HD44780 LCD and MAX7219 8x8 matrix custom characters (#25497, #25502)
 - Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf (#25493)
-
-### Breaking Changed
+- Berry `light.scheme()` to get or set the light scheme (#25503)
+- Berry `crypto.AES_GCM` AAD support for tag verification (#25528)
 
 ### Changed
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT (#25436)
@@ -25,6 +40,13 @@ All notable changes to this project will be documented in this file.
 - ESP8266 reduce flash and IRAM usage (#25474)
 - ESP8266 double to float math (#25478)
 - ESP32 use integer math for the WS2812 gradient range (#25479)
+- ESP32 reduce flash and IRAM usage (#25501)
+- Allocate shutter data only if enabled and fix saved relay of shutter 1 (#25500)
+- Skip WiFi restart on failure while Ethernet has link and IP (#25522)
+- Optional `#define WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working (#25522)
+- Streaming STORE-only UFS ZIP backup and restore (#25452)
+- Allocate TuyaMCU data only when used and fix level index (#25512)
+- Allocate KNX data only when used (#25511)
 
 ### Fixed
 - HRG15 stops reporting data some minutes after a restart (#25422)
@@ -59,10 +81,10 @@ All notable changes to this project will be documented in this file.
 - ESP32 DS18x20 ROM sorting and cached temperature lookup (#25495)
 - Shutter command lost while another one waits for the motor to stop (#25486)
 - TuyaMCU `TuyaEnumList 1,1` overwrites Relay1 mapping (fnId 11/dpId 1), regression from v16.0.0.2 (#25490)
-- ESP32 USB CDC/JTAG serial port missing after power on until several resets (#25507)
-
-### Removed
-
+- WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports (#25514)
+- ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer (#25515)
+- Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness (#25526)
+- ADS1115 minor optimization and issue fix (#25527)
 
 ## [Released]
 

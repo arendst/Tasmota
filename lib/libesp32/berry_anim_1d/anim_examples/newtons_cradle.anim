@@ -1,0 +1,39 @@
+# @desc Newton's cradle: five polished balls pass a blow from one end of the row to the other
+# @category Comets and chases
+
+# Ball, reflection and impact flash.
+# @palette Steel = [0x629AC0, 0xDBF6FF, 0xFFFFFF]
+# @palette Bronze = [0xAD602D, 0xFFD59A, 0xFFF2CE]
+# @palette Ember = [0xB41C10, 0xFF840E, 0xFFAD32]
+# @palette Jade = [0x208566, 0x96F2CB, 0xE4FFF3]
+# @palette Amethyst = [0x8046A6, 0xE5A3FF, 0xFFF0FF]
+palette finish = [0x629AC0, 0xDBF6FF, 0xFFFFFF]
+
+# @param period 1.4s..6s
+anim newtons_cradle(period = 3s) {
+  var pos = 0px
+  let half = period / 2
+  let beat = t % half
+  let impact = min(180ms, half / 7)
+  let swing = scale(beat, 0, half - impact, 0%, 50%)
+  let side = t / half % 2
+  let pitch = len / 10
+  let reach = len / 4
+  let lift = sin(25% + swing, -reach, reach)       # fastest at contact, stationary at full swing
+  let ball = pick(finish, 0)
+  let shine = pick(finish, 1)
+  draw 0x020409
+  for i in 5 {
+    pos = len / 2 + (i - 2) * pitch
+    if i == side * 4 { pos += (side * 2 - 1) * lift }         # only the outside ball moves
+    draw ball * blob(pos, pitch * 30%, pitch * 34%)
+    draw shine * blob(pos - pitch / 8, pitch / 10, pitch / 5) * 45% add
+  }
+  if beat >= half - impact {
+    let across = scale(beat, half - impact, half, -2 * pitch, 2 * pitch)
+    let contact = len / 2 + (1 - 2 * side) * across
+    draw pick(finish, 2) * blob(contact, pitch / 3, pitch / 3) add   # the blow travels through the resting balls
+  }
+}
+
+run newtons_cradle

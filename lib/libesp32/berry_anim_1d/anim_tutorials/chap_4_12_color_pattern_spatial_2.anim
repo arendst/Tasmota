@@ -1,0 +1,10 @@
+# @desc Rainbow gradient with 2 repetitions across the strip
+
+palette rainbow_w = [0xFC0000, 0xFF8000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0080FF, 0x8000FF, 0xCCCCCC]
+
+# `x * 2` goes twice from 0% to 100% along the strip, so the palette is shown twice
+anim back_pattern {
+  draw rainbow_w[x * 2]
+}
+
+run back_pattern

@@ -1,0 +1,13 @@
+# @desc Moving beacon used as opacity filter on pattern
+
+# A pattern that goes from red to blue to red across the strip
+palette red_blue_red = [0xFF0000, 0x3333FF, 0xFF0000]
+
+# `palette[x]` gives a color for each LED, and `blob` gives an opacity for each LED:
+# the pattern is only visible through the moving eye.
+anim eye_pattern {
+  let pos = sin(saw(5s), 0.5px, len - 0.5px)
+  draw red_blue_red[x] * blob(pos, 3px, 2px)
+}
+
+run eye_pattern

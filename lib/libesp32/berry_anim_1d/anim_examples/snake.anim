@@ -1,0 +1,25 @@
+# @desc Snake: it goes for the red food, eats it and grows, until it is too long for the strip
+# @category Comets and chases
+
+# @param step 20ms..300ms
+anim snake(color = 0x40FF20, step = 60ms) {
+  field body
+  var head = 0, food = rand(len / 1px), size = 3
+  every step {
+    if head < food {
+      head += 1
+    } else if head > food {
+      head -= 1
+    } else {                                   # eaten: grow, and new food somewhere
+      size += 2
+      food = rand(len / 1px)
+      if size * 2 > len / 1px { size = 3 }     # too long: start again
+    }
+    body = body - (256 / size + 1)             # what the head left `size` steps ago disappears
+    body[head] = 100%
+  }
+  draw color * (body * 70% + (body > 0%) * 30%)      # brighter toward the head
+  draw 0xFF0000 * blob(food * 1px + 0.5px, 1px, 0)
+}
+
+run snake

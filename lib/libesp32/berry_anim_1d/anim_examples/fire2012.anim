@@ -1,0 +1,42 @@
+# @desc Fire2012: the classic FastLED fire simulation, step for step, with embers at the base
+# @category Fire and warm light
+# @featured 2
+
+# The colors of FastLED's HeatColor(): black, red, yellow, white
+# other colors for the palette below, which the simulator offers in a list
+# @palette Fire = [0x000000, 0xFF0000, 0xFFFF00, 0xFFFFFF]
+# @palette Embers = [0x000000, 0x800000, 0xFF4500, 0xFFD000]
+# @palette Gas flame = [0x000000, 0x0000B0, 0x0070FF, 0x90E8FF, 0xFFFFFF]
+# @palette Emerald = [0x000000, 0x006010, 0x20E040, 0xD0FFB0]
+# @palette Violet = [0x000000, 0x500090, 0xD030FF, 0xFFC0FF]
+palette heat_colors = [0x000000, 0xFF0000, 0xFFFF00, 0xFFFFFF]
+
+# cooling:  how much the air cools as it rises. Less cooling = taller flames. FastLED suggests 20 to 100.
+# sparking: chance (out of 255) that a new spark is lit at each step. FastLED suggests 50 to 200.
+# @param cooling 20..100
+# @param sparking 50..200
+anim fire2012(cooling = 55, sparking = 120) {
+  field heat                                # the temperature of each LED, kept from frame to frame
+  every 16ms {                              # FastLED runs it 60 times per second
+    # Step 1. Cool down every LED a little, by a random amount that depends on the strip length
+    heat = heat - randx(cooling * 10 / (len / 1px) + 2)
+
+    # Step 2. Heat drifts up and diffuses: each LED becomes 1/3 of the LED below and 2/3 of
+    # the one two below. The first two LEDs have nothing below them and keep their heat.
+    # (33.5% and not 33%: each of the two products is rounded down, the extra half percent
+    # makes up for it, so the flames are as tall as with FastLED's single division by 3)
+    #
+    # One change from FastLED: the first two LEDs are embers that never cool below 20%.
+    # In the original they are only heated by the sparks that land on them, so they go
+    # black from time to time, often on a short strip (17% of the time on 30 LEDs).
+    let base = bar(0, 2px)
+    heat = (shift(heat, 1) * 33.5% + shift(heat, 2) * 67%) * (100% - base) + max(heat, 20%) * base
+
+    # Step 3. Randomly ignite a new spark near the bottom
+    if rand(255) < sparking { heat[rand(7)] += rand(160, 255) }
+  }
+  # Step 4. Map the heat of each LED to a color
+  draw heat_colors[heat]
+}
+
+run fire2012

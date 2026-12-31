@@ -1,0 +1,16 @@
+# @desc KITT: a red eye with a fading tail, going back and forth as on the car of Knight Rider
+# @category Comets and chases
+
+# @param period 500ms..10s
+anim kitt(color = 0xFF0000, period = 2s) {
+  field tail
+  var was = 0px                                    # where the eye was at the frame before
+  let pos = tri(saw(period), 1px, len - 1px)
+  every 20ms { tail = tail * 88% }
+  # light everything between the last place and this one: no gap in the tail on a long strip
+  tail = max(tail, bar(min(was, pos) - 1px, max(was, pos) + 1px, 1px))
+  was = pos
+  draw color * tail
+}
+
+run kitt
