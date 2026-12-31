@@ -117,7 +117,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 
 [Complete list](BUILDS.md) of available feature and sensors.
 
-## Changelog v16.1.0.1
+## Changelog v16.1.0.2
 ### Added
 - Command `TCPStatus` to report TCP bridge listener and client state [#25492](https://github.com/arendst/Tasmota/issues/25492)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz [#25449](https://github.com/arendst/Tasmota/issues/25449)
@@ -129,6 +129,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - LoRaWan bridge EU433 region with commands `LoRaConfig 31` and `LoRaConfig 32` [#25447](https://github.com/arendst/Tasmota/issues/25447)
 - Berry `spi` module [#25359](https://github.com/arendst/Tasmota/issues/25359)
 - Berry `light.scheme()` to get or set the light scheme [#25503](https://github.com/arendst/Tasmota/issues/25503)
+- Berry `crypto.AES_GCM` AAD support for tag verification [#25528](https://github.com/arendst/Tasmota/issues/25528)
 
 ### Breaking Changed
 
@@ -139,6 +140,8 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Skip WiFi restart on failure while Ethernet has link and IP [#25522](https://github.com/arendst/Tasmota/issues/25522)
 - Optional `#define WIFI_NO_RESTART_ON_ETHERNET` to prevent restart when wifi not conigured and ethernet working [#25522](https://github.com/arendst/Tasmota/issues/25522)
 - Allocate shutter data only if enabled and fix saved relay of shutter 1 [#25500](https://github.com/arendst/Tasmota/issues/25500)
+- Allocate TuyaMCU data only when used and fix level index [#25512](https://github.com/arendst/Tasmota/issues/25512)
+- Allocate KNX data only when used [#25511](https://github.com/arendst/Tasmota/issues/25511)
 - Streaming STORE-only UFS ZIP backup and restore [#25452](https://github.com/arendst/Tasmota/issues/25452)
 - ESP8266 reduce flash and IRAM usage [#25474](https://github.com/arendst/Tasmota/issues/25474)
 - ESP8266 double to float math [#25478](https://github.com/arendst/Tasmota/issues/25478)
@@ -165,6 +168,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - MCP23xxx device detection and input polarity initialization [#25454](https://github.com/arendst/Tasmota/issues/25454)
 - MCP23xxx prevent false input states on I2C read failure [#25456](https://github.com/arendst/Tasmota/issues/25456)
 - MCP23xxx GPIO validation, register updates and SPI device detection [#25461](https://github.com/arendst/Tasmota/issues/25461)
+- ADS1115 minor optimization and issue fix [#25527](https://github.com/arendst/Tasmota/issues/25527)
 - Shutter command lost while another one waits for the motor to stop [25486](https://github.com/arendst/Tasmota/issues/25486)
 - Hue crash in `HueNotImplemented()` [#25445](https://github.com/arendst/Tasmota/issues/25445)
 - Hue emulation for split RGB/white lights (SetOption37 128) [#25471](https://github.com/arendst/Tasmota/issues/25471)
