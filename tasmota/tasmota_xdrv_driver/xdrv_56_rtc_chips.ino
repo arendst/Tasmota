@@ -29,8 +29,8 @@
  * #define USE_RX8010
  *   RX8010 at I2C address 0x32
  *   Used by IOTTIMER (v1 and v2)
- * #define USE_RX8030
- *   RX8010 at I2C address 0x32
+ * #define USE_RX8130
+ *   RX8130 at I2C address 0x32
  *   Used by #23855 
  * #define USE_RX8025
  *   RX8025 at I2C address 0x32
@@ -38,6 +38,11 @@
 \*********************************************************************************************/
 
 #define XDRV_56             56
+
+#ifdef USE_RX8030                  // This is a wrong define
+#undef USE_RX8030
+#define USE_RX8130                 // This is the correct define
+#endif
 
 #ifdef USE_GPS                     // GPS driver has it's own NTP server
 #undef RTC_NTP_SERVER              // Disable NTP server (+0k8 code)
@@ -631,12 +636,12 @@ void Pcf85363Detected(void) {
 #endif // USE_PCF85363
 
 /*********************************************************************************************\
- * RX8010 and RX8030 - Real Time Clock
+ * RX8010 and RX8130 - Real Time Clock
  * based on linux/rtc-rx8010.c
  *
  * I2C Address: 0x32
 \*********************************************************************************************/
-#if defined(USE_RX8010) || defined(USE_RX8030)
+#if defined(USE_RX8010) || defined(USE_RX8130)
 
 #define XI2C_90             90       // See I2CDEVICES.md
 
@@ -650,7 +655,7 @@ void Pcf85363Detected(void) {
 #define RX8010_REG_MDAY		  0x14
 #define RX8010_REG_MONTH	  0x15
 #define RX8010_REG_YEAR		  0x16
-#ifdef USE_RX8030
+#ifdef USE_RX8130
 #define RX80x0_REG_CTRL     0x1E
 #endif
 #ifdef USE_RX8010
@@ -710,8 +715,8 @@ void Rx8010Detected(void) {
       if (!I2cSetDevice(RtcChip.address, RtcChip.bus)) { continue; }
       if (I2cValidRead(RtcChip.address, RX80x0_REG_CTRL, 1, RtcChip.bus)) {
         RtcChip.detected = 1;
-#ifdef USE_RX8030
-        strcpy_P(RtcChip.name, PSTR("RX8030"));
+#ifdef USE_RX8130
+        strcpy_P(RtcChip.name, PSTR("RX8130"));
 #else
         strcpy_P(RtcChip.name, PSTR("RX8010"));
 #endif
@@ -978,7 +983,7 @@ void RtcChipDetect(void) {
 #ifdef USE_PCF85363
   Pcf85363Detected();
 #endif // USE_PCF85363
-#if defined(USE_RX8010) || defined(USE_RX8030)
+#if defined(USE_RX8010) || defined(USE_RX8130)
   Rx8010Detected();
 #endif  // USE_RX8010
 #ifdef USE_PCF85063
