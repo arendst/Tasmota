@@ -1234,11 +1234,11 @@ void WifiCheckIp(void) {
     Wifi.status = (Wifi.retry &1) ? WiFi.status() : 0;  // Skip every second to reset result WiFi.status()
     switch (Wifi.status) {
       case WL_CONNECTED:
-        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_NO_IP_ADDRESS));
+        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_NO_IP_ADDRESS " (AP%d %s)"), Settings->sta_active +1, SettingsText(SET_STASSID1 + Settings->sta_active));
         Wifi.status = 0;
         break;
       case WL_NO_SSID_AVAIL:
-        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_AP_NOT_REACHED));
+        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_AP_NOT_REACHED " (AP%d %s)"), Settings->sta_active +1, SettingsText(SET_STASSID1 + Settings->sta_active));
         Settings->wifi_channel = 0;  // Disable stored AP
         if (WIFI_WAIT == Settings->sta_config) {
           Wifi.retry = Wifi.retry_init;
@@ -1252,7 +1252,7 @@ void WifiCheckIp(void) {
         }
         break;
       case WL_CONNECT_FAILED:
-        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_WRONG_PASSWORD));
+        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_WRONG_PASSWORD " (AP%d %s)"), Settings->sta_active +1, SettingsText(SET_STASSID1 + Settings->sta_active));
         Settings->wifi_channel = 0;  // Disable stored AP
         if (Wifi.retry > (Wifi.retry_init / 2)) {
           Wifi.retry = Wifi.retry_init / 2;
@@ -1263,7 +1263,7 @@ void WifiCheckIp(void) {
         break;
       default:  // WL_IDLE_STATUS and WL_DISCONNECTED
         if (!Wifi.retry || ((Wifi.retry_init / 2) == Wifi.retry)) {
-          AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_AP_TIMEOUT));
+          AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_WIFI D_CONNECT_FAILED_AP_TIMEOUT " (AP%d %s)"), Settings->sta_active +1, SettingsText(SET_STASSID1 + Settings->sta_active));
           Settings->wifi_channel = 0;  // Disable stored AP
           Wifi.max_retry++;
           if (WIFI_MAX_RETRY_RESTART && (WIFI_MAX_RETRY_RESTART == Wifi.max_retry)) {  // Restart after WIFI_MAX_RETRY_RESTART * (WIFI_RETRY_OFFSET_SEC + MAC) / 2 seconds
