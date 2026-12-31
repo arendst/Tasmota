@@ -672,11 +672,10 @@ uint32_t Rx8010ReadTime(void) {
   tm.second = Bcd2Dec(data[0] & 0x7F);
   tm.minute = Bcd2Dec(data[1] & 0x7F);
   tm.hour = Bcd2Dec(data[2] & 0x3F);    // Assumes 24hr clock
-  tm.day_of_month = Bcd2Dec(data[3] & 0x3F);
-  tm.month = Bcd2Dec(data[4] & 0x3F) -1;
-  tm.year = Bcd2Dec(data[5]);
-	if (tm.year < 70) { tm.year += 100; }
-  tm.day_of_week = Bcd2Dec(data[6] & 0x7F);
+  // data[3] holds day of week as bit mask which is not needed by MakeTime
+  tm.day_of_month = Bcd2Dec(data[4] & 0x3F);
+  tm.month = Bcd2Dec(data[5] & 0x1F);
+  tm.year = Bcd2Dec(data[6]) + 30;      // RTC holds 00..99 (2000..2099), MakeTime needs offset from 1970
   return MakeTime(tm);
 }
 
@@ -692,10 +691,10 @@ void Rx8010SetTime(uint32_t epoch_time) {
   data[0] = Dec2Bcd(tm.second);
   data[1] = Dec2Bcd(tm.minute);
   data[2] = Dec2Bcd(tm.hour);
-  data[3] = Dec2Bcd(tm.day_of_month);
-  data[4] = Dec2Bcd(tm.month +1);
-  data[5] = Dec2Bcd(tm.year % 100);
-  data[6] = Dec2Bcd(tm.day_of_week);
+  data[3] = 1 << (tm.day_of_week - 1);  // Bit mask with Sunday is bit 0
+  data[4] = Dec2Bcd(tm.day_of_month);
+  data[5] = Dec2Bcd(tm.month);
+  data[6] = Dec2Bcd((tm.year - 30) % 100);  // Offset from 1970 to 00..99 (2000..2099)
   I2cWriteBuffer(RtcChip.address, RX8010_REG_SEC, data, 7, RtcChip.bus);
 	// Clear STOP bit after changing clock/calendar
   I2cWrite8(RtcChip.address, RX80x0_REG_CTRL, I2cRead8(RtcChip.address, RX80x0_REG_CTRL, RtcChip.bus) & ~_BV(RX8010_BIT_CTRL_STOP), RtcChip.bus);
