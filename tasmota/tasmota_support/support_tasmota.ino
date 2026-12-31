@@ -1139,6 +1139,10 @@ void PerformEverySecond(void)
 {
   TasmotaGlobal.uptime++;
 
+#if defined(ESP32) && defined(USE_USB_CDC_CONSOLE) && SOC_USB_SERIAL_JTAG_SUPPORTED
+  TasConsoleUsbPoll();
+#endif  // ESP32 && USE_USB_CDC_CONSOLE && SOC_USB_SERIAL_JTAG_SUPPORTED
+
 #ifdef ESP8266
 #ifdef USE_ESP8266_DEBUG_HEAP
   ESP_HeapUsageUpdate();
@@ -2014,6 +2018,33 @@ void SerialInput(void) {
 
 String console_buffer = "";
 
+#if defined(USE_USB_CDC_CONSOLE) && SOC_USB_SERIAL_JTAG_SUPPORTED
+// Disable CDC and release the USB pins for other use
+void TasConsoleUsbRelease(void) {
+  tasconsole_usb_standby = false;
+  HWCDCSerial.~HWCDC();         // Deinit CDC
+  // HWCDC::deinit() leaves USB D-/D+ as OUTPUT_OPEN_DRAIN driven LOW (forces host re-enumeration)
+  // Re-enumeration is not needed: release the pins to high impedance
+  // GPIO_MODE_DISABLE clears output, input and open-drain, so GPIO matrix peripherals (LEDC, RMT...)
+  // can later drive these pins in push-pull mode. Not gpio_reset_pin(): it enables the pull-up on D+
+  gpio_set_direction((gpio_num_t)USB_INT_PHY0_DM_GPIO_NUM, GPIO_MODE_DISABLE);
+  gpio_set_direction((gpio_num_t)USB_INT_PHY0_DP_GPIO_NUM, GPIO_MODE_DISABLE);
+}
+
+// Move the console from serial to USB once a host shows up after boot
+void TasConsoleUsbPoll(void) {
+  if (!tasconsole_usb_standby || TasmotaGlobal.serial_local || !HWCDCSerial.isPlugged()) { return; }
+  tasconsole_usb_standby = false;
+  TasConsole = HWCDCSerial;     // Already running
+  tasconsole_serial = false;
+  if (!TasmotaGlobal.seriallog_level && Settings->seriallog_level) {  // Silenced by released serial console or by timer
+    TasmotaGlobal.seriallog_level = Settings->seriallog_level;
+    TasmotaGlobal.seriallog_timer = SERIALLOG_TIMER;
+  }
+  AddLog(LOG_LEVEL_INFO, PSTR("CMD: USB host detected, using USB CDC"));
+}
+#endif  // USE_USB_CDC_CONSOLE && SOC_USB_SERIAL_JTAG_SUPPORTED
+
 void TasConsoleInput(void) {
 #ifdef USE_XYZMODEM
   if (XYZModemActive(TXMP_TASCONSOLE)) { return; }
@@ -2221,6 +2252,16 @@ void GpioInit(void)
 
 //  AddLog(LOG_LEVEL_DEBUG, PSTR("DBG: TasmotaGlobal.gpio_pin %*_V"), nitems(TasmotaGlobal.gpio_pin), (uint8_t*)TasmotaGlobal.gpio_pin);
 
+#if defined(ESP32) && defined(USE_USB_CDC_CONSOLE) && SOC_USB_SERIAL_JTAG_SUPPORTED
+  // No USB host yet and the USB pins are needed for something else
+  if (tasconsole_usb_standby &&
+      (TasmotaGlobal.gpio_pin[(uint32_t)USB_INT_PHY0_DM_GPIO_NUM] || TasmotaGlobal.gpio_pin[(uint32_t)USB_INT_PHY0_DP_GPIO_NUM])) {
+    TasConsoleUsbRelease();
+    AddLog(LOG_LEVEL_INFO, PSTR("CMD: USB CDC released, GPIO%d/GPIO%d used by template"),
+           (int)USB_INT_PHY0_DM_GPIO_NUM, (int)USB_INT_PHY0_DP_GPIO_NUM);
+  }
+#endif  // ESP32 && USE_USB_CDC_CONSOLE && SOC_USB_SERIAL_JTAG_SUPPORTED
+
 #ifdef ESP32
   // Initialize native monostable relays when power
   // restoration is disabled and startup state is OFF.
@@ -2265,7 +2306,12 @@ void GpioInit(void)
     AddLog(LOG_LEVEL_INFO, PSTR("CMD: Serial console released, GPIO%d/GPIO%d used by template"),
            (int)SOC_TX0, (int)SOC_RX0);
     TasmotaGlobal.seriallog_level = 0;    // Stop logging to a console that is about to go away
-    Settings->seriallog_level = 0;
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+    if (!tasconsole_usb_standby)          // Keep user setting for TasConsoleUsbPoll()
+#endif  // SOC_USB_SERIAL_JTAG_SUPPORTED
+    {
+      Settings->seriallog_level = 0;
+    }
     Serial.flush();
     Serial.end();                         // Detaches the pads so the template function owns them
     TasConsole = Serial;                  // Refresh the copy, it must not point at a released UART

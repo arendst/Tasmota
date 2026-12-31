@@ -235,6 +235,7 @@ bool tasconsole_serial = false;
 #if !ARDUINO_USB_CDC_ON_BOOT
 HWCDC HWCDCSerial;
 #endif  // ARDUINO_USB_CDC_ON_BOOT
+bool tasconsole_usb_standby = false;        // Console uses serial but USB is still active waiting for a host
 TASCONSOLE TasConsole{HWCDCSerial};         // ESP32C3/C6/S3 embedded USB using JTAG interface
 //#warning **** TasConsole uses HWCDC ****
 #else   // No ARDUINO_USB_MODE
@@ -515,7 +516,7 @@ void setup(void) {
   TasConsole.setRxBufferSize(INPUT_BUFFER_SIZE);
   TasConsole.begin(115200);           // always start CDC to test plugged cable
 #if SOC_USB_SERIAL_JTAG_SUPPORTED  // Not S2
-  for (uint32_t i = 0; i < 5; i++) {  // wait up to 250 ms - maybe a shorter time is enough
+  for (uint32_t i = 0; i < 5; i++) {  // wait up to 250 ms - a slower host is handled by TasConsoleUsbPoll()
       is_connected_to_USB = HWCDCSerial.isPlugged();
       if (is_connected_to_USB) { break; }
       delay(50);
@@ -525,7 +526,8 @@ void setup(void) {
 #endif  // SOC_USB_SERIAL_JTAG_SUPPORTED
 
   // Detect if esp-emu, if so disable CDC
-  if (WiFiHelper::macAddress().equals("24:0A:C4:00:00:01")) {
+  bool is_esp_emu = WiFiHelper::macAddress().equals("24:0A:C4:00:00:01");
+  if (is_esp_emu) {
     is_connected_to_USB = false;
   }
 
@@ -538,13 +540,10 @@ void setup(void) {
     AddLog(LOG_LEVEL_INFO, PSTR("CMD: Using USB CDC"));
   } else {
 #if SOC_USB_SERIAL_JTAG_SUPPORTED  // Not S2
-    HWCDCSerial.~HWCDC();       // not needed, deinit CDC
-    // HWCDC::deinit() leaves USB D-/D+ as OUTPUT_OPEN_DRAIN driven LOW (forces host re-enumeration)
-    // No host detected so re-enumeration is not needed: release the pins to high impedance
-    // GPIO_MODE_DISABLE clears output, input and open-drain, so GPIO matrix peripherals (LEDC, RMT...)
-    // can later drive these pins in push-pull mode. Not gpio_reset_pin(): it enables the pull-up on D+
-    gpio_set_direction((gpio_num_t)USB_INT_PHY0_DM_GPIO_NUM, GPIO_MODE_DISABLE);
-    gpio_set_direction((gpio_num_t)USB_INT_PHY0_DP_GPIO_NUM, GPIO_MODE_DISABLE);
+    // Host enumeration after power on can take about a second. Disabling CDC here would detach the
+    // device from the host until next reset, so keep it active. See TasConsoleUsbPoll()
+    tasconsole_usb_standby = true;
+    if (is_esp_emu) { TasConsoleUsbRelease(); }
 #endif  // SOC_USB_SERIAL_JTAG_SUPPORTED
     // Init command serial console preparing for AddLog use
     Serial.begin(TasmotaGlobal.baudrate);
