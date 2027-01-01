@@ -1192,7 +1192,12 @@
 
 // Select none or only one of the below defines
 //#define USE_TX20_WIND_SENSOR                     // Add support for La Crosse TX20 anemometer (+2k6/0k8 code)
-//#define USE_TX23_WIND_SENSOR                     // Add support for La Crosse TX23 anemometer (+2k7/1k code)
+//#define USE_TX23_WIND_SENSOR                     // Add support for La Crosse TX23 anemometer (+2k7/1k2 code)
+//#define USE_WS2300_WIND_SENSOR                   // Add support for Technoline WS2300-15 anemometer (+2k6/0k8 code)
+//  #define TX2X_DIR_OFFSET        0               // Clockwise wind direction offset in 22.5 degree steps (0..15) if sensor cannot point North (e.g. wall mount):
+                                                   // Set to the actual compass direction the sensor's North mark/arrow is pointing to:
+                                                   // 0=N (0°), 1=NNE (22.5°), 2=NE (45°), 3=ENE (67.5°), 4=E (90°), 5=ESE (112.5°), 6=SE (135°), 7=SSE (157.5°),
+                                                   // 8=S (180°), 9=SSW (202.5°), 10=SW (225°), 11=WSW (247.5°), 12=W (270°), 13=WNW (292.5°), 14=NW (315°), 15=NNW (337.5°)
 
 //#define USE_WINDMETER                            // Add support for analog anemometer (+2k2 code)
 
