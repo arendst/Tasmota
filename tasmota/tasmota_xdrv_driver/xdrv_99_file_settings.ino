@@ -17,17 +17,14 @@
 
 #define XDRV_99                99
 
-#define MAX_FS_WEBBUTTONS      SET_BUTTON32 - SET_BUTTON17 + 1
-#define MAX_FS_FRIENDLYNAMES   SET_FRIENDLYNAME32 - SET_FRIENDLYNAME9 + 1
+#define MAX_FS_SET_MAX         SET_FINAL_MAX - SET_MAX - 1  // enum SettingsTextIndex
 
 struct FileSettings {
   uint32_t crc32;
   uint8_t changed;     // Makes detecting changes in String* a lot simpler
-  uint8_t spare[3];
-#ifdef USE_WEBSERVER
-  String* wb1732[MAX_FS_WEBBUTTONS];
-#endif  // USE_WEBSERVER
-  String* fn932[MAX_FS_FRIENDLYNAMES];
+  uint8_t spare;
+  uint16_t pool_size;
+  char* text_pool;
 } FileSettings;
 
 #ifdef USE_UFILESYS
@@ -42,28 +39,17 @@ bool FileSettingsLoadData(void) {
   String json = UfsJsonSettingsRead(key);
   if (json.length() == 0) { return false; }
 
-  // {"Crc":1882268982,"FN":["FN9","FN10","","FN12"]}
+  // {"Crc":1882268982,"Flg":22,"TP":["WB17","FN9","FN10","","FN12"]}
   JsonParser parser((char*)json.c_str());
   JsonParserObject root = parser.getRootObject();
   if (!root) { return false; }
 
   FileSettings.crc32 = root.getUInt(PSTR("Crc"), FileSettings.crc32);
-  JsonParserArray arr;
-#ifdef USE_WEBSERVER
-  arr = root[PSTR("WB")];
+  JsonParserArray arr = root[PSTR("TP")];
   if (arr) {
-    for (uint32_t i = 0; i < MAX_FS_WEBBUTTONS; i++) {
+    for (uint32_t i = 0; i < MAX_FS_SET_MAX; i++) {
       if (arr[i]) {
         FileSettingsUpdateText(SET_BUTTON17 + i, arr[i].getStr());
-      }
-    }
-  }
-#endif  // USE_WEBSERVER
-  arr = root[PSTR("FN")];
-  if (arr) {
-    for (uint32_t i = 0; i < MAX_FS_FRIENDLYNAMES; i++) {
-      if (arr[i]) {
-        FileSettingsUpdateText(SET_FRIENDLYNAME9 + i, arr[i].getStr());
       }
     }
   }
@@ -77,18 +63,10 @@ bool FileSettingsSaveData(void) {
                    "\"Flg\":%u"),
                    FileSettings.crc32,
                    FileSettings.changed);
+  ResponseAppend_P(PSTR(",\"TP\":"));
   const char* sn;
-#ifdef USE_WEBSERVER
-  ResponseAppend_P(PSTR(",\"WB\":"));
-  for (uint32_t i = 0; i < MAX_FS_WEBBUTTONS; i++) {
+  for (uint32_t i = 0; i < MAX_FS_SET_MAX; i++) {
     sn = FileSettingsText(SET_BUTTON17 + i);
-    ResponseAppend_P(PSTR("%c\"%s\""), (0==i)?'[':',', (strlen(sn)) ? sn : "");
-  }
-  ResponseAppend_P(PSTR("]"));
-#endif  // USE_WEBSERVER
-  ResponseAppend_P(PSTR(",\"FN\":"));
-  for (uint32_t i = 0; i < MAX_FS_FRIENDLYNAMES; i++) {
-    sn = FileSettingsText(SET_FRIENDLYNAME9 + i);
     ResponseAppend_P(PSTR("%c\"%s\""), (0==i)?'[':',', (strlen(sn)) ? sn : "");
   }
   ResponseAppend_P(PSTR("]}}"));
@@ -122,7 +100,13 @@ void FileSettingsLoad(bool erase) {
   // Called from FUNC_PRE_INIT (erase = 0) once at restart
   // Called from FUNC_RESET_SETTINGS (erase = 1) after command reset 4, 5, or 6
 
+  if (FileSettings.text_pool != nullptr) { 
+    free(FileSettings.text_pool);
+  }
   memset(&FileSettings, 0x00, sizeof(FileSettings));
+  FileSettings.pool_size = MAX_FS_SET_MAX + 1;
+  FileSettings.text_pool = (char*)calloc(FileSettings.pool_size, 1);  // Need calloc to reset to 0
+  if (!FileSettings.text_pool) { return; }
 
   // *** End Init default values ***
 #ifdef USE_UFILESYS
@@ -150,39 +134,59 @@ void FileSettingsInit(void) {
 
 bool FileSettingsUpdateText(uint32_t enum_index, const char* replace_me) {
   // enum_index based on enum SettingsTextIndex
-#ifdef USE_WEBSERVER
-  if (enum_index >= SET_BUTTON17 && enum_index <= SET_BUTTON32) {
-    uint32_t fn_index = enum_index - SET_BUTTON17;
-    char valid_text[64];
-    uint32_t len = snprintf_P(valid_text, sizeof(valid_text), PSTR("%s"), replace_me);
-    if (0 == len) {
-      delete FileSettings.wb1732[fn_index];
-      FileSettings.wb1732[fn_index] = nullptr;
-    } else {
-      if (!FileSettings.wb1732[fn_index]) {
-        FileSettings.wb1732[fn_index] = new String(valid_text);
+  if (enum_index >= SET_BUTTON17 && enum_index <= SET_FRIENDLYNAME32) {
+    uint32_t index = enum_index - SET_BUTTON17;
+
+    // Make a copy first in case we use source from FileSettingsText
+    uint32_t replace_len = strlen_P(replace_me);
+    char replace[replace_len +1];
+    memcpy_P(replace, replace_me, sizeof(replace));
+
+    uint32_t start_pos = 0;
+    uint32_t end_pos = 0;
+    char* position = FileSettings.text_pool;
+    for (uint32_t size = 0; size < MAX_FS_SET_MAX; size++) {
+      while (*position++ != '\0') { }
+      if (1 == index) {
+        start_pos = position - FileSettings.text_pool;
+      }
+      else if (0 == index) {
+        end_pos = position - FileSettings.text_pool -1;
+      }
+      index--;
+    }
+    uint32_t char_len = position - FileSettings.text_pool;
+
+    uint32_t current_len = end_pos - start_pos;
+    int diff = replace_len - current_len;
+
+//    AddLog(LOG_LEVEL_DEBUG, PSTR("TST: start %d, end %d, len %d, current %d, replace %d, diff %d, replace_me '%s'"),
+//      start_pos, end_pos, char_len, current_len, replace_len, diff, replace);
+
+    if (diff > 0) {
+      uint32_t new_size = FileSettings.pool_size + diff;
+      char* new_text_pool = (char*)realloc(FileSettings.text_pool, new_size);
+      if (new_text_pool) {
+        memset(new_text_pool + FileSettings.pool_size, 0x00, new_size - FileSettings.pool_size);
+        FileSettings.text_pool = new_text_pool;
+        FileSettings.pool_size = new_size;
       } else {
-        *FileSettings.wb1732[fn_index] = valid_text;
+        AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_CONFIG "Text overflow by %d char(s)"), diff);
+        return false;  // Replace text too long
       }
     }
-    FileSettings.changed++;  // Signal String change
-    return true;
-  }
-#endif  // USE_WEBSERVER
-  if (enum_index >= SET_FRIENDLYNAME9 && enum_index <= SET_FRIENDLYNAME32) {
-    uint32_t fn_index = enum_index - SET_FRIENDLYNAME9;
-    char valid_text[64];
-    uint32_t len = snprintf_P(valid_text, sizeof(valid_text), PSTR("%s"), replace_me);
-    if (0 == len) {
-      delete FileSettings.fn932[fn_index];
-      FileSettings.fn932[fn_index] = nullptr;
-    } else {
-      if (!FileSettings.fn932[fn_index]) {
-        FileSettings.fn932[fn_index] = new String(valid_text);
-      } else {
-        *FileSettings.fn932[fn_index] = valid_text;
-      }
+
+    if (diff != 0) {
+      // Shift Settings->text up or down
+      memmove(FileSettings.text_pool + start_pos + replace_len, FileSettings.text_pool + end_pos, char_len - end_pos);
     }
+    // Replace text
+    memmove(FileSettings.text_pool + start_pos, replace, replace_len);
+    // Fill for future use
+    memset(FileSettings.text_pool + char_len + diff, 0x00, FileSettings.pool_size - char_len - diff);
+
+//    AddLog(LOG_LEVEL_DEBUG, PSTR("DBG: FileSettings.text_pool '%*_H`"), FileSettings.pool_size, FileSettings.text_pool);
+
     FileSettings.changed++;  // Signal String change
     return true;
   }
@@ -191,19 +195,13 @@ bool FileSettingsUpdateText(uint32_t enum_index, const char* replace_me) {
 
 char* FileSettingsText(uint32_t enum_index) {
   // enum_index based on enum SettingsTextIndex
-#ifdef USE_WEBSERVER
-  if (enum_index >= SET_BUTTON17 && enum_index <= SET_BUTTON32) {
-    uint32_t fn_index = enum_index - SET_BUTTON17;
-    if (FileSettings.wb1732[fn_index]) {
-      return (char*)FileSettings.wb1732[fn_index]->c_str();
+  if (enum_index >= SET_BUTTON17 && enum_index <= SET_FRIENDLYNAME32) {
+    uint32_t index = enum_index - SET_BUTTON17;
+    char* position = FileSettings.text_pool;
+    for (;index > 0; index--) {
+      while (*position++ != '\0') { }
     }
-  }
-#endif  // USE_WEBSERVER
-  if (enum_index >= SET_FRIENDLYNAME9 && enum_index <= SET_FRIENDLYNAME32) {
-    uint32_t fn_index = enum_index - SET_FRIENDLYNAME9;
-    if (FileSettings.fn932[fn_index]) {
-      return (char*)FileSettings.fn932[fn_index]->c_str();
-    }
+    return position;
   }
   return EmptyStr;
 }
