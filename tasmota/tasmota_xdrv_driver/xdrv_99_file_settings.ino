@@ -21,11 +21,13 @@
 
 struct FileSettings {
   uint32_t crc32;
-  uint8_t changed;     // Makes detecting changes in String* a lot simpler
+  uint8_t changed;             // Makes detecting changes in String* a lot simpler
   uint8_t spare;
   uint16_t pool_size;
   char* text_pool;
 } FileSettings;
+
+bool FileSettings_valid;
 
 #ifdef USE_UFILESYS
 /*********************************************************************************************\
@@ -103,10 +105,14 @@ void FileSettingsLoad(bool erase) {
   if (FileSettings.text_pool != nullptr) { 
     free(FileSettings.text_pool);
   }
+  FileSettings_valid = false;
   memset(&FileSettings, 0x00, sizeof(FileSettings));
   FileSettings.pool_size = MAX_FS_SET_MAX + 1;
   FileSettings.text_pool = (char*)calloc(FileSettings.pool_size, 1);  // Need calloc to reset to 0
-  if (!FileSettings.text_pool) { return; }
+  if (!FileSettings.text_pool) { 
+    return;
+  }
+  FileSettings_valid = true;
 
   // *** End Init default values ***
 #ifdef USE_UFILESYS
@@ -130,11 +136,13 @@ void FileSettingsInit(void) {
   FileSettingsLoad(0);
 }
 
-/*********************************************************************************************/
+/*********************************************************************************************\
+ * Call Interface
+\*********************************************************************************************/
 
 bool FileSettingsUpdateText(uint32_t enum_index, const char* replace_me) {
   // enum_index based on enum SettingsTextIndex
-  if (enum_index >= SET_BUTTON17 && enum_index <= SET_FRIENDLYNAME32) {
+  if (FileSettings_valid && enum_index >= SET_BUTTON17 && enum_index <= SET_FRIENDLYNAME32) {
     uint32_t index = enum_index - SET_BUTTON17;
 
     // Make a copy first in case we use source from FileSettingsText
@@ -195,7 +203,7 @@ bool FileSettingsUpdateText(uint32_t enum_index, const char* replace_me) {
 
 char* FileSettingsText(uint32_t enum_index) {
   // enum_index based on enum SettingsTextIndex
-  if (enum_index >= SET_BUTTON17 && enum_index <= SET_FRIENDLYNAME32) {
+  if (FileSettings_valid && enum_index >= SET_BUTTON17 && enum_index <= SET_FRIENDLYNAME32) {
     uint32_t index = enum_index - SET_BUTTON17;
     char* position = FileSettings.text_pool;
     for (;index > 0; index--) {
@@ -213,21 +221,22 @@ char* FileSettingsText(uint32_t enum_index) {
 bool Xdrv99(uint32_t function) {
   bool result = false;
 
-  switch (function) {
-#ifdef USE_UFILESYS
-    case FUNC_RESET_SETTINGS:
-      FileSettingsLoad(1);
-      break;
-    case FUNC_SAVE_SETTINGS:
-      FileSettingsSave();
-      break;
-#endif  // USE_UFILESYS
-    case FUNC_INIT:
-      FileSettingsInit();
-      break;
-    case FUNC_ACTIVE:
-      result = true;
-      break;
+  if (FUNC_INIT == function) {
+    FileSettingsInit();
+  } else if (FileSettings_valid) {
+    switch (function) {
+  #ifdef USE_UFILESYS
+      case FUNC_RESET_SETTINGS:
+        FileSettingsLoad(1);
+        break;
+      case FUNC_SAVE_SETTINGS:
+        FileSettingsSave();
+        break;
+  #endif  // USE_UFILESYS
+      case FUNC_ACTIVE:
+        result = true;
+        break;
+    }
   }
   return result;
 }
