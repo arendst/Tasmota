@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - RX8010/RX8130 RTC register order (#25531)
 - ESP32 USB CDC/JTAG serial port missing after power on until several resets (#25507)
 - TLS ESP8266 crash on `br_ec_keygen()`
+- Berry security fixes
 
 ### Removed
 

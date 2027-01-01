@@ -123,6 +123,14 @@ static int eqnode(bvm *vm, bmapnode *node, bvalue *key, uint32_t hash)
     return 0;
 }
 
+/* A bmapiter is an opaque cursor that holds the index of the next slot to
+ * visit, not a node pointer. Scripts can insert into a map while iterating it,
+ * and an insert that resizes the map frees the old slots array; an index stays
+ * valid against whatever array the map has now. The iteration order after
+ * such a change is unspecified, but it never reads freed memory. */
+#define iter_get(iter)          ((size_t)(*(iter)))
+#define iter_set(iter, idx)     (*(iter) = (bmapiter)(size_t)(idx))
+
 #if BE_USE_COMPACT_MAP
 /* Compare a candidate key given as (type, payload) against `key`. Shared by
  * the const-compact-map lookup path; uses the same equality rules as eqnode. */
@@ -189,21 +197,21 @@ static bvalue* map_find_const(bvm *vm, bmap *map, bvalue *key)
     }
 }
 
-/* Iterate a const (read-only) compact map. The cursor `*iter` walks the
- * compact array (stored as a bmapnode* but really a bmapnodec*); the returned
- * node is a scratch in the regular bmapnode layout so all existing iteration
- * consumers (reading node->key / node->value) work unchanged. */
+/* Iterate a const (read-only) compact map. The cursor `*iter` is a slot index
+ * into the compact array; the returned node is a scratch in the regular
+ * bmapnode layout so all existing iteration consumers (reading node->key /
+ * node->value) work unchanged. */
 static bmapnode* map_next_const(bmap *map, bmapiter *iter)
 {
     bmapnodec *slots = (bmapnodec*)map->slots;
-    bmapnodec *end = slots + map->size;
-    bmapnodec *cur = (bmapnodec*)*iter;
-    cur = cur ? cur + 1 : slots;
-    while (cur < end && cur->key_type == BE_NIL) {
-        ++cur;
+    size_t size = (size_t)map->size;
+    size_t i = iter_get(iter);
+    while (i < size && slots[i].key_type == BE_NIL) {
+        ++i;
     }
-    *iter = (bmapnode*)cur;     /* store the compact cursor for the next call */
-    if (cur < end) {
+    if (i < size) {
+        bmapnodec *cur = &slots[i];
+        iter_set(iter, i + 1);  /* resume after this slot on the next call */
         map_const_next_scratch.key.type = cur->key_type;
         map_const_next_scratch.key.next = cur->next;
         map_const_next_scratch.key.v = cur->key_v;
@@ -211,6 +219,7 @@ static bmapnode* map_next_const(bmap *map, bmapiter *iter)
         map_const_next_scratch.value.v = cur->val_v;
         return &map_const_next_scratch;
     }
+    iter_set(iter, size);
     return NULL;
 }
 #endif /* BE_USE_COMPACT_MAP */
@@ -437,12 +446,19 @@ bmapnode* be_map_next(bmap *map, bmapiter *iter)
         return map_next_const(map, iter);
     }
 #endif
-    bmapnode *end = map->slots + map->size;
-    *iter = *iter ? *iter + 1 : map->slots;
-    while (*iter < end && isnil(*iter)) {
-        ++(*iter);
+    /* re-read slots and size on every call: they change when the map resizes */
+    bmapnode *slots = map->slots;
+    size_t size = (size_t)map->size;
+    size_t i = iter_get(iter);
+    while (i < size && isnil(&slots[i])) {
+        ++i;
     }
-    return *iter < end ? *iter : NULL;
+    if (i < size) {
+        iter_set(iter, i + 1);  /* resume after this slot on the next call */
+        return &slots[i];
+    }
+    iter_set(iter, size);
+    return NULL;
 }
 
 bmapnode* be_map_val2node(bvalue *value)
