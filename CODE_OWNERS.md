@@ -107,6 +107,8 @@ In addition to @arendst the following code is mainly owned by:
 | xdrv_94_modbus_relay         | Jacek Ziółkowski
 | xdrv_95_location             | Clemens Arth
 |                              |
+| xdrv_99_file_settings        | @arendst
+|                              |
 | xdrv_119_i2c_ap33772s        | @arendst
 | xdrv_120_xyzmodem            | @arendst
 | xdrv_121_gpioviewer          | @arendst

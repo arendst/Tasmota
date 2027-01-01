@@ -1865,8 +1865,9 @@ void TuyaAddButton(void) {
     WSContentSend_P(HTTP_TABLE100);
     char stemp[33];
     snprintf_P(stemp, sizeof(stemp), PSTR(D_JSON_IRHVAC_MODE));
+    char* wb = SettingsText(STIndex(SET_BUTTON1, TasmotaGlobal.devices_present));
     WSContentSend_P(PSTR("<tr><td><button onclick='la(\"&" WEB_HANDLE_TUYA "=1\");'>%s</button></td>"),  // &d16 is related to WebGetArg("d16", tmp, sizeof(tmp));
-      (strlen(GetWebButton(TasmotaGlobal.devices_present))) ? HtmlEscape(GetWebButton(TasmotaGlobal.devices_present)).c_str() : stemp);
+      (strlen(wb)) ? HtmlEscape(wb).c_str() : stemp);
     WSContentSend_P(PSTR("</tr></table>"));
   }
 }

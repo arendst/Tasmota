@@ -231,6 +231,13 @@ const char WIFI_HOSTNAME[] = WIFI_DEFAULT_HOSTNAME;    // Override by user_confi
  * Fallback parameters
 \*********************************************************************************************/
 
+#ifdef USE_FILE_SETTINGS
+#ifdef MAX_FRIENDLYNAMES
+#undef MAX_FRIENDLYNAMES
+#define MAX_FRIENDLYNAMES      32              // Max number of Friendly names (8 in Settings, 24 in filesystem)
+#endif  // MAX_FRIENDLYNAMES
+#endif  // USE_FILE_SETTINGS
+
 #if defined(USE_PID) && (!defined(PID_USE_TIMPROP) || (PID_USE_TIMPROP > 0))
 #define USE_TIMEPROP
 #endif

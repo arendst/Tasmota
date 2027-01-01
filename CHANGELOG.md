@@ -6,17 +6,19 @@ All notable changes to this project will be documented in this file.
 ## [16.1.0.2]
 ### Added
 - Show AP number and SSID in WiFi connect failure messages (#25530)
+- Support for commands `FriendlyNames9` to `FriendlyName32` (persistent if filesystem is present)
 
 ### Breaking Changed
 
 ### Changed
 - RTC wrong `#define USE_RX8030` into `#define USE_RX8130`
+- Support for persistent commands `WebButton16` to `WebButton32` if filesystem is present
 
 ### Fixed
 - RX8010/RX8130 RTC register order (#25531)
 - ESP32 USB CDC/JTAG serial port missing after power on until several resets (#25507)
-- TLS ESP8266 crash on `br_ec_keygen()`
-- Berry security fixes
+- ESP8266 TLS crash on `br_ec_keygen()` (#25535)
+- Berry security fixes (#25536)
 
 ### Removed
 
@@ -88,8 +90,6 @@ All notable changes to this project will be documented in this file.
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer (#25515)
 - Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness (#25526)
 - ADS1115 minor optimization and issue fix (#25527)
-
-### Removed
 
 ## [Released]
 

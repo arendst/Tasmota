@@ -122,6 +122,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Command `TCPStatus` to report TCP bridge listener and client state [#25492](https://github.com/arendst/Tasmota/issues/25492)
 - Command `EthSpiFreq 0..63` to set SPI Ethernet clock in MHz, 0 = default 20MHz [#25449](https://github.com/arendst/Tasmota/issues/25449)
 - Command `DisplayChar` for HD44780 LCD and MAX7219 8x8 matrix custom characters [#25497](https://github.com/arendst/Tasmota/issues/25497) and [#25502](https://github.com/arendst/Tasmota/issues/25502)
+- Support for commands `FriendlyNames9` to `FriendlyName32` (persistent if filesystem is present)
 - Support for SONOFF Dongle-M profile using Tasmota32 and Autoconf [#25493](https://github.com/arendst/Tasmota/issues/25493)
 - Support for PCA9538 8-bit I/O expander to xdrv_69 [#25426](https://github.com/arendst/Tasmota/issues/25426)
 - Show AP number and SSID in WiFi connect failure messages [#25530](https://github.com/arendst/Tasmota/issues/25530)
@@ -137,6 +138,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 ### Changed
 - VID6608 library from v1.2 to v1.3 fixing several craches using RMT [#25436](https://github.com/arendst/Tasmota/issues/25436)
 - LVGL library from v9.6.0 to v9.6.1 [#25444](https://github.com/arendst/Tasmota/issues/25444)
+- Support for persistent commands `WebButton16` to `WebButton32` if filesystem is present
 - JsonParser safely handle malformed and deeply nested JSON [#25473](https://github.com/arendst/Tasmota/issues/25473)
 - Skip WiFi restart on failure while Ethernet has link and IP [#25522](https://github.com/arendst/Tasmota/issues/25522)
 - RTC wrong `#define USE_RX8030` into `#define USE_RX8130`
@@ -184,11 +186,13 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - LoRa RadioLib SX126x/SX127x driver memory leak on every radio re-init (after each LoRaWan RX2 downlink) [#25450](https://github.com/arendst/Tasmota/issues/25450)
 - LoRa RadioLib SX127x driver dropping LoRaWan downlinks (no payload CRC) when receiving with inverted IQ [#25448](https://github.com/arendst/Tasmota/issues/25448)
 - ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
+- ESP8266 TLS crash on `br_ec_keygen()` [#25535](https://github.com/arendst/Tasmota/issues/25535)
 - ESP32 USB CDC/JTAG serial port missing after power on until several resets [#25507](https://github.com/arendst/Tasmota/issues/25507)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) [#25475](https://github.com/arendst/Tasmota/issues/25475)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer [#25515](https://github.com/arendst/Tasmota/issues/25515)
 - Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index [#25410](https://github.com/arendst/Tasmota/issues/25410)
 - Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness [#25526](https://github.com/arendst/Tasmota/issues/25526)
+- Berry security fixes [#25536](https://github.com/arendst/Tasmota/issues/25536)
 
 ### Removed

@@ -434,6 +434,8 @@
 //#define MY_LANGUAGE            zh_CN           // Chinese (Simplified) in China
 //#define MY_LANGUAGE            zh_TW           // Chinese (Traditional) in Taiwan
 
+#define USE_FILE_SETTINGS                        // Add up to 32 WebButtons and FriendlyNames (+0k4 code) (persistent if filesystem is present (+1k4 code))
+
 //#define USE_HEAT_INDEX                           // Show calculated Heat index from temperature and humidity (+1k4 code)
 
 // -- Wifi Config tools ---------------------------

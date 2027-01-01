@@ -253,7 +253,7 @@ void LscMcAddFuctionButtons(void) {
   uint32_t rows = 1;
   uint32_t cols = 8;
   for (uint32_t i = 0; i < 8; i++) {
-    if (strlen(GetWebButton(i +1))) {
+    if (strlen(SettingsText(STIndex(SET_BUTTON1, i +1)))) {
       rows <<= 1;
       cols >>= 1;
       break;
@@ -267,10 +267,11 @@ void LscMcAddFuctionButtons(void) {
     if (idx > 0) { WSContentSend_P(PSTR("</tr><tr>")); }
     for (uint32_t j = 0; j < cols; j++) {
       idx++;
+      char* wb = SettingsText(STIndex(SET_BUTTON1, idx));
       WSContentSend_P(PSTR("<td style='width:%d%%'><button onclick='la(\"&lsc=%d\");'>%s</button></td>"),  // &lsc is related to WebGetArg("lsc", tmp, sizeof(tmp));
         100 / cols,
         idx -1,
-        (strlen(GetWebButton(idx))) ? HtmlEscape(GetWebButton(idx)).c_str() : itoa(idx, number, 10));
+        (strlen(wb)) ? HtmlEscape(wb).c_str() : itoa(idx, number, 10));
     }
   }
   WSContentSend_P(PSTR("</tr></table>"));

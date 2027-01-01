@@ -610,6 +610,24 @@ bool SettingsConfigRestore(void) {
  * Config Settings->text char array support
 \*********************************************************************************************/
 
+uint32_t FriendlyNameMaxDevice(uint32_t one_device) {
+  uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : (!TasmotaGlobal.devices_present) ? one_device : TasmotaGlobal.devices_present;
+#ifdef USE_SONOFF_IFAN
+  if (IsModuleIfan()) { maxfn = 1; }
+#endif  // USE_SONOFF_IFAN
+  return maxfn;
+}
+
+uint32_t STIndex(uint32_t enum_index, uint32_t index = 0);
+uint32_t STIndex(uint32_t enum_index, uint32_t index) {
+  // enum_index based on enum SettingsTextIndex,
+  // index from 0 to max allowed
+  if ((SET_MQTT_GRP_TOPIC == enum_index) && (index >= 1)) { enum_index = SET_MQTT_GRP_TOPIC2 - 1; }
+  if ((SET_BUTTON1 == enum_index) && (index >= 16)) { enum_index = SET_BUTTON17 - 16; }
+  if ((SET_FRIENDLYNAME1 == enum_index) && (index >= 8)) { enum_index = SET_FRIENDLYNAME9 - 8; }
+  return enum_index + index;;
+}
+
 uint32_t GetSettingsTextLen(void) {
   char* position = Settings->text_pool;
   for (uint32_t size = 0; size < SET_MAX; size++) {
@@ -632,7 +650,15 @@ bool SettingsUpdateFinished(void) {
 }
 
 bool SettingsUpdateText(uint32_t index, const char* replace_me) {
-  if (index >= SET_MAX) {
+  // index based on enum SettingsTextIndex
+  if (index >= SET_MAX) {  // Index above SET_MAX are not stored in Settings
+#ifndef FIRMWARE_MINIMAL
+#ifdef USE_FILE_SETTINGS
+    if (FileSettingsUpdateText(index, replace_me)) {
+      return true;
+    }
+#endif  // USE_FILE_SETTINGS
+#endif  // FIRMWARE_MINIMAL
     return false;  // Setting not supported - internal error
   }
 
@@ -695,20 +721,19 @@ bool SettingsUpdateText(uint32_t index, const char* replace_me) {
   return true;
 }
 
-char* SettingsText(uint32_t index) {
+char* SettingsText(uint32_t enum_index) {
+  // enum_index based on enum SettingsTextIndex
   char* position = Settings->text_pool;
-
-  if (index >= SET_MAX) { // Index above SET_MAX are not stored in Settings
-#ifdef USE_WEBSERVER
+  if (enum_index >= SET_MAX) {  // enum_index above SET_MAX are not stored in Settings
 #ifndef FIRMWARE_MINIMAL
-    if (SET_BUTTON17 <= index && index <= SET_BUTTON32)
-      return (char*)GetWebButton(index-SET_BUTTON17+16);
-#endif  // not FIRMWARE_MINIMAL
-#endif  // USE_WEBSERVER
+#ifdef USE_FILE_SETTINGS
+    return FileSettingsText(enum_index);
+#endif  // USE_FILE_SETTINGS
+#endif  // FIRMWARE_MINIMAL
     position += sizeof(Settings->text_pool) -1;  // Setting not supported - internal error - return empty string
   } else {
     SettingsUpdateFinished();
-    for (;index > 0; index--) {
+    for (;enum_index > 0; enum_index--) {
       while (*position++ != '\0') { }
     }
   }

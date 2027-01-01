@@ -1598,7 +1598,7 @@ void HandleRoot(void) {
         uint32_t button_ptr = 0;
         for (uint32_t button_idx = 1; button_idx <= TasmotaGlobal.devices_present; button_idx++) {
           if (bitRead(Web.light_shutter_button_mask, button_idx -1)) { continue; }  // Skip non-sequential light and/or shutter button
-          const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? GetWebButton(button_idx -1) : "";
+          const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? SettingsText(STIndex(SET_BUTTON1, button_idx -1)) : "";
           bool has_web_button = (web_button[0] != '\0');
           snprintf_P(stemp, sizeof(stemp), PSTR(" %d"), button_idx);
           WSContentSend_P(HTTP_DEVICE_CONTROL, 100 / cols, button_idx, button_idx,
@@ -1634,7 +1634,7 @@ void HandleRoot(void) {
           if (1 == j) { break; }           // Both buttons shown
 
           shutter_button_idx--;            // Right button is previous button (up)
-          const char* web_button = (shutter_button_idx <= MAX_BUTTON_TEXT) ? GetWebButton(shutter_button_idx -1) : "";
+          const char* web_button = (shutter_button_idx <= MAX_BUTTON_TEXT) ? SettingsText(STIndex(SET_BUTTON1, shutter_button_idx -1)) : "";
           bool has_web_button = (web_button[0] != '\0');
           snprintf_P(stemp, sizeof(stemp), PSTR("Shutter %d"), shutter_idx +1);
           uint32_t shutter_real_to_percent_position = ShutterRealToPercentPosition(-9999, shutter_idx);
@@ -1704,7 +1704,7 @@ void HandleRoot(void) {
           WSContentSend_P(PSTR("</tr>"));
         } 
 
-        const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? GetWebButton(button_idx -1) : "";
+        const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? SettingsText(STIndex(SET_BUTTON1, button_idx -1)) : "";
         bool has_web_button = (web_button[0] != '\0');
         // web_button non-empty: truncate to max 4 chars or "visual width" of 4 (e.g. "Ligh", "💡💡", "台灯"). Latin char = 1 width, CJK/emoji char = 2 width
         // web_button empty: take first char of D_BUTTON_TOGGLE + button index (e.g. "T1", "П1", "开1")
@@ -1736,7 +1736,7 @@ void HandleRoot(void) {
           WSContentSend_P(PSTR("<tr>"));
 
           if (button_idx < (light_device + light_devices)) {
-            const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? GetWebButton(button_idx -1) : "";
+            const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? SettingsText(STIndex(SET_BUTTON1, button_idx -1)) : "";
             bool has_web_button = (web_button[0] != '\0');
             // web_button non-empty: truncate to max 4 chars or max "visual width" of 4 (e.g. "Ligh", "💡💡", "台灯"). Latin char = 1 width, CJK/emoji char = 2 width
             // web_button empty: take first char of D_BUTTON_TOGGLE + button index (e.g. "T1", "П1", "开1")
@@ -1763,7 +1763,7 @@ void HandleRoot(void) {
       } else {  // Settings->flag3.pwm_multi_channels - SetOption68 1 - Enable multi-channels PWM instead of Color PWM
         stemp[0] = 'e'; stemp[1] = '0'; stemp[2] = '\0';  // e0
         for (uint32_t i = 0; i < light_devices; i++) {
-          const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? GetWebButton(button_idx -1) : "";
+          const char* web_button = (button_idx <= MAX_BUTTON_TEXT) ? SettingsText(STIndex(SET_BUTTON1, button_idx -1)) : "";
           bool has_web_button = (web_button[0] != '\0');
           // web_button non-empty: truncate to max 4 chars or "visual width" of 4 (e.g. "Ligh", "💡💡", "台灯"). Latin char = 1 width, CJK/emoji char = 2 width
           // web_button empty: take first char of D_BUTTON_TOGGLE + button index (e.g. "T1", "П1", "开1")
@@ -2993,10 +2993,7 @@ void HandleOtherConfiguration(void) {
     SettingsTextEscaped(SET_DEVICENAME).c_str());
 
   char stemp[32];
-  uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : (!TasmotaGlobal.devices_present) ? 1 : TasmotaGlobal.devices_present;
-#ifdef USE_SONOFF_IFAN
-  if (IsModuleIfan()) { maxfn = 1; }
-#endif  // USE_SONOFF_IFAN
+  uint32_t maxfn = FriendlyNameMaxDevice(1);
   for (uint32_t i = 0; i < maxfn; i++) {
     snprintf_P(stemp, sizeof(stemp), PSTR("%d"), i +1);
     WSContentSend_P(PSTR("<b>" D_FRIENDLY_NAME " %d</b> (" FRIENDLY_NAME "%s)<br><input id='a%d' placeholder=\"" FRIENDLY_NAME "%s\" value=\"%s\"><p></p>"),
@@ -3004,7 +3001,7 @@ void HandleOtherConfiguration(void) {
       (i) ? stemp : "",
       i,
       (i) ? stemp : "",
-      SettingsTextEscaped(SET_FRIENDLYNAME1 + i).c_str());
+      SettingsTextEscaped(STIndex(SET_FRIENDLYNAME1, i)).c_str());
   }
 
 #ifdef USE_EMULATION
@@ -3211,14 +3208,11 @@ void HandleInformation(void) {
 #endif  // ESP32
   WSContentSend_P(PSTR("}1" D_BOOT_COUNT "}2%d"), Settings->bootcount);
   WSContentSend_P(PSTR("}1" D_RESTART_REASON "}2%s"), GetResetReason().c_str());
-  uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : TasmotaGlobal.devices_present;
-#ifdef USE_SONOFF_IFAN
-  if (IsModuleIfan()) { maxfn = 1; }
-#endif  // USE_SONOFF_IFAN
+  uint32_t maxfn = FriendlyNameMaxDevice(0);
   for (uint32_t i = 0; i < maxfn; i++) {
     WSContentSend_P(PSTR("}1" D_FRIENDLY_NAME " %d}2%s"),
       i +1,
-      SettingsTextEscaped(SET_FRIENDLYNAME1 +i).c_str());
+      SettingsTextEscaped(STIndex(SET_FRIENDLYNAME1, i)).c_str());
   }
   WSContentSeparatorIFat();
 #if defined(CONFIG_ESP_WIFI_REMOTE_ENABLED) && !defined(SOC_WIFI_SUPPORTED)
@@ -4771,41 +4765,15 @@ void CmndWebSensor(void) {
 
 /*-------------------------------------------------------------------------------------------*/
 
-String *WebButton1732[16] = {0,};
-
-void SetWebButton(uint8_t button_index, const char *text) {
-  if (button_index < 16) 
-    SettingsUpdateText(SET_BUTTON1 + button_index, text);
-  else if (button_index < MAX_BUTTON_TEXT) {
-    button_index -= 16;
-    if (!WebButton1732[button_index]) 
-      WebButton1732[button_index] = new String(text);
-    else
-      *WebButton1732[button_index] = text;
-  }
-}
-
-const char* GetWebButton(uint8_t button_index) {
-  static char empty[1] = {0};
-  if (button_index < 16) 
-    return SettingsText(SET_BUTTON1 + button_index);
-  else if (button_index < MAX_BUTTON_TEXT) {
-    button_index -= 16;
-    if (WebButton1732[button_index])
-      return WebButton1732[button_index]->c_str();
-  }
-  return empty;
-}
-
 void CmndWebButton(void) {
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= MAX_BUTTON_TEXT)) {
     if (!XdrvMailbox.usridx) {
       ResponseCmndAll(SET_BUTTON1, MAX_BUTTON_TEXT);
     } else {
       if (XdrvMailbox.data_len > 0) {
-        SetWebButton(XdrvMailbox.index -1, ('"' == XdrvMailbox.data[0]) ? "" : XdrvMailbox.data);
+        SettingsUpdateText(STIndex(SET_BUTTON1, XdrvMailbox.index -1), ('"' == XdrvMailbox.data[0]) ? "" : XdrvMailbox.data);
       }
-      ResponseCmndIdxChar(GetWebButton(XdrvMailbox.index -1));
+      ResponseCmndIdxChar(SettingsText(STIndex(SET_BUTTON1, XdrvMailbox.index -1)));
     }
   }
 }

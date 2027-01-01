@@ -323,13 +323,12 @@ void ResponseCmndIdxChar(const char* value) {
   Response_P(S_JSON_COMMAND_INDEX_SVALUE, XdrvMailbox.command, XdrvMailbox.index, EscapeJSONString(value).c_str());
 }
 
-void ResponseCmndAll(uint32_t text_index, uint32_t count) {
-  uint32_t real_index = text_index;
+void ResponseCmndAll(uint32_t enum_index, uint32_t count) {
+  // enum_index based on enum SettingsTextIndex,
+  // count is number
   ResponseClear();
   for (uint32_t i = 0; i < count; i++) {
-    if ((SET_MQTT_GRP_TOPIC == text_index) && (1 == i)) { real_index = SET_MQTT_GRP_TOPIC2 -1; }
-    if ((SET_BUTTON1 == text_index) && (16 == i)) { real_index = SET_BUTTON17 -16; }
-    ResponseAppend_P(PSTR("%c\"%s%d\":\"%s\""), (i)?',':'{', XdrvMailbox.command, i +1, EscapeJSONString(SettingsText(real_index +i)).c_str());
+    ResponseAppend_P(PSTR("%c\"%s%d\":\"%s\""), (i)?',':'{', XdrvMailbox.command, i +1, EscapeJSONString(SettingsText(STIndex(enum_index, i))).c_str());
   }
   ResponseJsonEnd();
 }
@@ -921,41 +920,30 @@ void CmndStatus(void)
 #endif // FIRMWARE_MINIMAL
   if (!Settings->flag3.shutter_mode && (13 == payload)) { return; }
 
-  char stemp[200];
-  char stemp2[TOPSZ];
+  char stemp[TOPSZ];
 
   // Status
   if ((0 == payload) || (-99 == payload)) {
-    uint32_t maxfn = (TasmotaGlobal.devices_present > MAX_FRIENDLYNAMES) ? MAX_FRIENDLYNAMES : (!TasmotaGlobal.devices_present) ? 1 : TasmotaGlobal.devices_present;
-#ifdef USE_SONOFF_IFAN
-    if (IsModuleIfan()) { maxfn = 1; }
-#endif  // USE_SONOFF_IFAN
-    uint32_t pos = 0;
-    stemp[0] = '\0';
-    for (uint32_t i = 0; (i < maxfn) && (pos < sizeof(stemp)); i++) {
-      pos += snprintf_P(stemp + pos, sizeof(stemp) - pos, PSTR("%s\"%s\""), (i > 0 ? "," : ""), EscapeJSONString(SettingsText(SET_FRIENDLYNAME1 +i)).c_str());
+    Response_P(PSTR("{\"" D_CMND_STATUS "\":{\"" D_CMND_MODULE "\":%d,\"" D_CMND_DEVICENAME "\":\"%s\",\"" D_CMND_FRIENDLYNAME "\":"),
+                          ModuleNr(), EscapeJSONString(SettingsText(SET_DEVICENAME)).c_str());
+    uint32_t maxfn = FriendlyNameMaxDevice(1);
+    for (uint32_t i = 0; i < maxfn; i++) {
+      ResponseAppend_P(PSTR("%c\"%s\""), (0==i)?'[':',', EscapeJSONString(SettingsText(STIndex(SET_FRIENDLYNAME1, i))).c_str());
     }
-    pos = 0;
-    stemp2[0] = '\0';
-    for (uint32_t i = 0; (i < MAX_SWITCHES_SET) && (pos < sizeof(stemp2)); i++) {
-      pos += snprintf_P(stemp2 + pos, sizeof(stemp2) - pos, PSTR("%s%d"), (i > 0 ? "," : ""), Settings->switchmode[i]);
-    }
-    Response_P(PSTR("{\"" D_CMND_STATUS "\":{\"" D_CMND_MODULE "\":%d,\"" D_CMND_DEVICENAME "\":\"%s\",\"" D_CMND_FRIENDLYNAME "\":[%s],\""
-                          D_CMND_TOPIC "\":\"%s\",\"" D_CMND_BUTTONTOPIC "\":\"%s\",\""
+    ResponseAppend_P(PSTR("],\"" D_CMND_TOPIC "\":\"%s\",\"" D_CMND_BUTTONTOPIC "\":\"%s\",\""
                           D_CMND_POWER "\":\"%*_b\",\"" D_CMND_POWERLOCK "\":\"%*_b\",\""
-                          D_CMND_POWERONSTATE "\":%d,\"" D_CMND_LEDSTATE "\":%d,\""
-                          D_CMND_LEDMASK "\":\"%04X\",\"" D_CMND_SAVEDATA "\":%d,\"" D_JSON_SAVESTATE "\":%d,\"" D_CMND_SWITCHTOPIC "\":\"%s\",\""
-                          D_CMND_SWITCHMODE "\":[%s],\"" D_CMND_BUTTONRETAIN "\":%d,\"" D_CMND_SWITCHRETAIN "\":%d,\"" D_CMND_SENSORRETAIN "\":%d,\"" D_CMND_POWERRETAIN "\":%d,\""
-                          D_CMND_INFORETAIN "\":%d,\"" D_CMND_STATERETAIN "\":%d,\"" D_CMND_STATUSRETAIN "\":%d}}"),
-                          ModuleNr(), EscapeJSONString(SettingsText(SET_DEVICENAME)).c_str(), stemp,
+                          D_CMND_POWERONSTATE "\":%d,\"" D_CMND_LEDSTATE "\":%d,\"" D_CMND_LEDMASK "\":\"%04X\",\""
+                          D_CMND_SAVEDATA "\":%d,\"" D_JSON_SAVESTATE "\":%d,\"" D_CMND_SWITCHTOPIC "\":\"%s\",\"" D_CMND_SWITCHMODE "\":"),
                           TasmotaGlobal.mqtt_topic, SettingsText(SET_MQTT_BUTTON_TOPIC),
                           TasmotaGlobal.devices_present, TasmotaGlobal.power,
                           TasmotaGlobal.devices_present, Settings->power_lock,
-                          Settings->poweronstate, Settings->ledstate,
-                          Settings->ledmask, Settings->save_data,
-                          Settings->flag.save_state,           // SetOption0 - Save power state and use after restart
-                          SettingsText(SET_MQTT_SWITCH_TOPIC),
-                          stemp2,
+                          Settings->poweronstate, Settings->ledstate, Settings->ledmask,
+                          Settings->save_data, Settings->flag.save_state, SettingsText(SET_MQTT_SWITCH_TOPIC));  // SetOption0 - Save power state and use after restart
+    for (uint32_t i = 0; i < MAX_SWITCHES_SET; i++) {
+      ResponseAppend_P(PSTR("%c%d"), (0==i)?'[':',', Settings->switchmode[i]);
+    }
+    ResponseAppend_P(PSTR("],\"" D_CMND_BUTTONRETAIN "\":%d,\"" D_CMND_SWITCHRETAIN "\":%d,\"" D_CMND_SENSORRETAIN "\":%d,\"" D_CMND_POWERRETAIN "\":%d,\""
+                          D_CMND_INFORETAIN "\":%d,\"" D_CMND_STATERETAIN "\":%d,\"" D_CMND_STATUSRETAIN "\":%d}}"),
                           Settings->flag.mqtt_button_retain,   // CMND_BUTTONRETAIN
                           Settings->flag.mqtt_switch_retain,   // CMND_SWITCHRETAIN
                           Settings->flag.mqtt_sensor_retain,   // CMND_SENSORRETAIN
@@ -964,6 +952,7 @@ void CmndStatus(void)
                           Settings->flag5.mqtt_state_retain,   // CMND_STATERETAIN
                           Settings->flag5.mqtt_status_retain   // CMND_STATUSRETAIN
                           );
+
     CmndStatusResponse(0);
   }
 
@@ -1026,7 +1015,7 @@ void CmndStatus(void)
 #endif  // USE_UFILESYS
                           Settings->syslog_level, SettingsText(SET_SYSLOG_HOST), Settings->syslog_port,
                           EscapeJSONString(SettingsText(SET_STASSID1)).c_str(), EscapeJSONString(SettingsText(SET_STASSID2)).c_str(), Settings->tele_period,
-                          Settings->flag2.data, Settings->flag.data, ToHex_P((unsigned char*)Settings->param, PARAM8_SIZE, stemp2, sizeof(stemp2)),
+                          Settings->flag2.data, Settings->flag.data, ToHex_P((unsigned char*)Settings->param, PARAM8_SIZE, stemp, sizeof(stemp)),
                           Settings->flag3.data, Settings->flag4.data, Settings->flag5.data, Settings->flag6.data);
     CmndStatusResponse(3);
   }
@@ -2627,8 +2616,7 @@ void CmndDevicename(void)
   ResponseCmndChar(SettingsText(SET_DEVICENAME));
 }
 
-void CmndFriendlyname(void)
-{
+void CmndFriendlyname(void) {
   snprintf_P(XdrvMailbox.command, CMDSZ, PSTR(D_CMND_FRIENDLYNAME));  // Rename result shortcut command FN to FriendlyName
   if ((XdrvMailbox.index > 0) && (XdrvMailbox.index <= MAX_FRIENDLYNAMES)) {
     if (!XdrvMailbox.usridx && !XdrvMailbox.data_len) {
@@ -2641,9 +2629,9 @@ void CmndFriendlyname(void)
         } else {
           snprintf_P(stemp1, sizeof(stemp1), PSTR(FRIENDLY_NAME "%d"), XdrvMailbox.index);
         }
-        SettingsUpdateText(SET_FRIENDLYNAME1 + XdrvMailbox.index -1, ('"' == XdrvMailbox.data[0]) ? "" : (SC_DEFAULT == Shortcut()) ? stemp1 : XdrvMailbox.data);
+        SettingsUpdateText(STIndex(SET_FRIENDLYNAME1, XdrvMailbox.index -1), ('"' == XdrvMailbox.data[0]) ? "" : (SC_DEFAULT == Shortcut()) ? stemp1 : XdrvMailbox.data);
       }
-      ResponseCmndIdxChar(SettingsText(SET_FRIENDLYNAME1 + XdrvMailbox.index -1));
+      ResponseCmndIdxChar(SettingsText(STIndex(SET_FRIENDLYNAME1, XdrvMailbox.index -1)));
     }
   }
 }

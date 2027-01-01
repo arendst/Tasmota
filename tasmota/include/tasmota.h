@@ -148,7 +148,7 @@ const uint8_t MAX_SSIDS = 2;                // Max number of SSIDs
 const uint8_t MAX_STATE_TEXT = 4;           // Max number of State names (OFF, ON, TOGGLE, HOLD)
 const uint8_t MAX_NTP_SERVERS = 3;          // Max number of NTP servers
 const uint8_t MAX_RULE_MEMS = 16;           // Max number of saved vars
-const uint8_t MAX_FRIENDLYNAMES = 8;        // Max number of Friendly names
+#define MAX_FRIENDLYNAMES  8                // Max number of Friendly names
 const uint8_t MAX_BUTTON_TEXT = 32;         // Max number of GUI button labels
 const uint8_t MAX_GROUP_TOPICS = 4;         // Max number of Group Topics
 const uint8_t MAX_DEV_GROUP_NAMES = 4;      // Max number of Device Group names
@@ -541,7 +541,11 @@ enum SettingsTextIndex { SET_OTAURL,
                          SET_MAX, // limit of texts stored in Settings
                          // Index above are not stored in Settings and should be handled specifically in SettingText()
                          SET_BUTTON17, SET_BUTTON18, SET_BUTTON19, SET_BUTTON20, SET_BUTTON21, SET_BUTTON22, SET_BUTTON23, SET_BUTTON24,
-                         SET_BUTTON25, SET_BUTTON26, SET_BUTTON27, SET_BUTTON28, SET_BUTTON29, SET_BUTTON30, SET_BUTTON31, SET_BUTTON32,
+                         SET_BUTTON25, SET_BUTTON26, SET_BUTTON27, SET_BUTTON28, SET_BUTTON29, SET_BUTTON30, SET_BUTTON31, SET_BUTTON32,  // MAX_BUTTON_TEXT
+                         SET_FRIENDLYNAME9, SET_FRIENDLYNAME10, SET_FRIENDLYNAME11, SET_FRIENDLYNAME12, SET_FRIENDLYNAME13, SET_FRIENDLYNAME14,
+                         SET_FRIENDLYNAME15, SET_FRIENDLYNAME16, SET_FRIENDLYNAME17, SET_FRIENDLYNAME18, SET_FRIENDLYNAME19, SET_FRIENDLYNAME20,
+                         SET_FRIENDLYNAME21, SET_FRIENDLYNAME22, SET_FRIENDLYNAME23, SET_FRIENDLYNAME24, SET_FRIENDLYNAME25, SET_FRIENDLYNAME26,
+                         SET_FRIENDLYNAME27, SET_FRIENDLYNAME28, SET_FRIENDLYNAME29, SET_FRIENDLYNAME30, SET_FRIENDLYNAME31, SET_FRIENDLYNAME32,  // MAX_FRIENDLYNAMES
                          SET_FINAL_MAX
                          };
 

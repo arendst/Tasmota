@@ -607,7 +607,7 @@ void HueLightStatus1(uint8_t device, String *response)
 // Any device whose friendly name start with "$" is considered hidden
 bool HueActive(uint8_t device) {
   if (device > MAX_FRIENDLYNAMES) { device = MAX_FRIENDLYNAMES; }
-  return '$' != *SettingsText(SET_FRIENDLYNAME1 +device -1);
+  return '$' != *SettingsText(STIndex(SET_FRIENDLYNAME1, device - 1));
 }
 
 /*********************************************************************************\
@@ -634,7 +634,7 @@ void HueLightStatus2(uint8_t device, String *response)
   const size_t max_name_len = 32;
   char fname[max_name_len + 1];
 
-  strlcpy(fname, SettingsText(device <= MAX_FRIENDLYNAMES ? SET_FRIENDLYNAME1 + device -1 : SET_FRIENDLYNAME1 + MAX_FRIENDLYNAMES -1), max_name_len + 1);
+  strlcpy(fname, SettingsText(device <= MAX_FRIENDLYNAMES ? STIndex(SET_FRIENDLYNAME1, device - 1) : STIndex(SET_FRIENDLYNAME1, MAX_FRIENDLYNAMES - 1)), max_name_len + 1);
 
   if (device > MAX_FRIENDLYNAMES) {
     uint32_t fname_len = strlen(fname);

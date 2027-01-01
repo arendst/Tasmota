@@ -703,6 +703,7 @@
   #define CODE_IMAGE_STR "lite"
 #endif
 
+#undef USE_FILE_SETTINGS                         // Disable up to 32 WebButtons and FriendlyNames (+0k4 code) (persistent if filesystem is present (+1k4 code))
 #undef USE_ARDUINO_OTA                           // Disable support for Arduino OTA
 #undef USE_DOMOTICZ                              // Disable Domoticz
 #undef USE_HOME_ASSISTANT                        // Disable Home Assistant
@@ -864,6 +865,7 @@
 #undef FIRMWARE_DISPLAYS                         // Disable tasmota-display with display drivers enabled
 #undef FIRMWARE_IR                               // Disable tasmota-ir with IR full protocols activated
 
+#undef USE_FILE_SETTINGS                         // Disable up to 32 WebButtons and FriendlyNames (+0k4 code) (persistent if filesystem is present (+1k4 code))
 #undef USE_IMPROV                                // Disable support for IMPROV serial protocol as used by esp-web-tools (+2k code)
 #undef USE_TASMESH                               // Disable Tasmota Mesh using ESP-NOW (+11k code)
 #undef USE_ARDUINO_OTA                           // Disable support for Arduino OTA
@@ -1008,6 +1010,7 @@
 #undef FIRMWARE_BLUETOOTH
 #undef FIRMWARE_LVGL
 #undef FIRMWARE_TASMOTA32
+#undef USE_FILE_SETTINGS                         // Disable up to 32 WebButtons and FriendlyNames (+0k4 code) (persistent if filesystem is present (+1k4 code))
 #undef USE_UFILESYS
 #undef USE_UFILESYS_ZIP
 #undef GUI_TRASH_FILE

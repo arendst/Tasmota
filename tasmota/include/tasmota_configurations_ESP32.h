@@ -50,6 +50,7 @@
  * Start copy of all undefines from FIRMWARE_MINIMAL
 \*-------------------------------------------------------------------------------------------*/
 
+#undef USE_FILE_SETTINGS                         // Disable up to 32 WebButtons and FriendlyNames (+0k4 code) (persistent if filesystem is present (+1k4 code))
 #undef USE_IMPROV                                // Disable support for IMPROV serial protocol as used by esp-web-tools (+2k code)
 #undef USE_TASMESH                               // Disable Tasmota Mesh using ESP-NOW (+11k code)
 #undef USE_ARDUINO_OTA                           // Disable support for Arduino OTA

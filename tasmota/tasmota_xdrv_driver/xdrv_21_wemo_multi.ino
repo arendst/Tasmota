@@ -396,7 +396,7 @@ private:
 #else
     String setup_xml = FPSTR(WEMO_SETUP_XML);
 #endif
-    setup_xml.replace("{x1", SettingsText(SET_FRIENDLYNAME1 + (_deviceId - 1)));
+    setup_xml.replace("{x1", SettingsText(STIndex(SET_FRIENDLYNAME1, _deviceId - 1)));
     setup_xml.replace("{x2", WemoUuid());
     setup_xml.replace("{x3", WemoSerialnumber());
 

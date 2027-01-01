@@ -527,8 +527,9 @@ void SonoffBridgeAddButton(void) {
     if (idx > 0) { WSContentSend_P(PSTR("</tr><tr>")); }
     for (uint32_t j = 0; j < 4; j++) {
       idx++;
+      char* wb = SettingsText(STIndex(SET_BUTTON1, idx -1));
       WSContentSend_P(PSTR("<td style='width:25%%'><button onclick='la(\"&k=%d\");'>%s</button></td>"), idx,  // &k is related to WebGetArg("k", tmp, sizeof(tmp));
-        (strlen(GetWebButton(idx -1))) ? HtmlEscape(GetWebButton(idx -1)).c_str() : itoa(idx, number, 10));
+        (strlen(wb)) ? HtmlEscape(wb).c_str() : itoa(idx, number, 10));
     }
   }
   WSContentSend_P(PSTR("</tr></table>"));
