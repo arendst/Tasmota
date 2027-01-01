@@ -525,6 +525,11 @@ void convertClusterSpecific(class Z_attribute_list &attr_list, uint16_t cluster,
       }
     }
   }
+
+  // Tuya scene remotes (ex: TS1002) send all their buttons from the same endpoint, payload is 0000xx with xx = button number
+  if ((0x0006 == cluster) && (0xFD == cmd) && !direction && (3 == payload.len()) && (0 == payload.get16(0))) {
+    attr_list.addAttributePMEM(PSTR("TuyaButton")).setUInt(payload.get8(2));
+  }
 }
 
 /*********************************************************************************************\
