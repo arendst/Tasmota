@@ -24,7 +24,8 @@
  -   xosc     crystal frequency in Hz used for airtime computation (default 26000000)
  -
  - When APPEND_STATUS is enabled, `rssi` (dBm) and `lqi` of the last received packet are
- - available and packets with a bad CRC are dropped (counted in stats['crc']).
+ - available. With hardware CRC enabled, bad packets reaching the driver are
+ - dropped and counted in stats['crc'].
  -
  - `send()` waits for the end of transmission and blocks Tasmota for the packet airtime.
  -------------------------------------------------------------#
@@ -59,7 +60,9 @@ class CC1101
         raise 'io_error', format("CC1101 not detected (PARTNUM 0x%02X VERSION 0x%02X)", partnum, version)
       end
     except .. as e, m
-      self.close()
+      # Do not send radio commands to an unidentified SPI device.
+      self.bus.close()
+      self.bus = nil
       raise e, m
     end
   end
@@ -191,7 +194,7 @@ class CC1101
     var rate = (256.0 + drate_m) * (1 << drate_e) * self.xosc / 268435456.0    # baud
     var bit_factor = 1
     if registers[0x12 #-MDMCFG2-#] & 0x08  bit_factor *= 2 end      # Manchester
-    if registers[0x13 #-MDMCFG1-#] & 0x80  bit_factor *= 2 end      # FEC
+    # FEC only applies to fixed-length packets (CC1101 datasheet, section 18.1).
     self.byte_us = 8000000.0 * bit_factor / rate
     var preamble = [2, 3, 4, 6, 8, 12, 16, 24][(registers[0x13 #-MDMCFG1-#] >> 4) & 0x07]
     var sync_mode = registers[0x12 #-MDMCFG2-#] & 0x07
@@ -216,9 +219,11 @@ class CC1101
     var started = false
     var done = false
     # twice the airtime, plus calibration and settling margin
-    var timeout = int((self.tx_overhead + size(payload)) * self.byte_us / 500) + 20
+    var airtime_ms = (self.tx_overhead + size(payload)) * self.byte_us / 1000
+    var timeout = int(2 * airtime_ms) + 20
     var until = tasmota.millis(timeout)
     self.strobe(0x35 #-STX-#)
+    var check_at = tasmota.millis(int(airtime_ms))
     # Tight, bounded TX turnaround; do not wait a 50 ms scheduler tick.
     while !tasmota.time_reached(until)
       var level = gpio.digital_read(self.gdo)
@@ -231,12 +236,20 @@ class CC1101
         done = true
         break
       end
+      # If the entire GDO0 pulse was missed, an empty FIFO alone is insufficient.
+      if !started && tasmota.time_reached(check_at)
+        var state = self.read_status(0x35 #-MARCSTATE-#) & 0x1F
+        if state == 0x01 #-IDLE-# || state == 0x0D #-RX-# || state == 0x12 #-FSTXON-#
+          if self.stable_status(0x3A #-TXBYTES-#) == 0
+            done = true
+            break
+          end
+        end
+        check_at = tasmota.millis(1)
+      end
     end
     var txbytes = self.stable_status(0x3A #-TXBYTES-#)
-    if !done && txbytes == 0
-      done = true         # FIFO drained without underflow: GDO0 pulse was missed
-    end
-    if !done || (txbytes & 0x80) != 0
+    if !done || txbytes != 0
       self.stats['errors'] += 1
       self.recover()
       raise 'timeout_error', 'CC1101 TX did not complete'
