@@ -1,0 +1,13 @@
+# Files clang-format must not touch (generated, data or personal files)
+html_compressed/*
+html_uncompressed/*
+language/*
+user/*
+berry/**
+lvgl_berry/**
+include/local_ca_data.h
+include/local_ca_descriptor.h
+tasmota_defines_for_berry.h
+user_config_override.h
+# Temporary merge of all .ino files, created by PlatformIO (too large, clang-format gets killed)
+tasmota.ino.cpp

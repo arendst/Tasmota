@@ -1,0 +1,162 @@
+name: clang-format
+
+on:
+  # pull_request_target is needed to comment on PRs from forks. It runs with a write token,
+  # so never execute anything from the PR here: its files are only used as input for clang-format
+  pull_request_target:
+    branches: development
+    paths:
+      - 'tasmota/**.c'
+      - 'tasmota/**.cpp'
+      - 'tasmota/**.h'
+      - 'tasmota/**.hpp'
+      - 'tasmota/**.ino'
+  push:
+    branches: development
+    paths:
+      - 'tasmota/**.c'
+      - 'tasmota/**.cpp'
+      - 'tasmota/**.h'
+      - 'tasmota/**.hpp'
+      - 'tasmota/**.ino'
+      - 'tasmota/.clang-format'
+      - 'tasmota/.clang-format-ignore'
+      - '.github/workflows/clang_format.yml'
+
+permissions: {}
+
+jobs:
+  # Comments on the PR if changed files are not formatted. Missing formatting never fails the job
+  check:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: clang-format-pr-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      # Base branch, not the PR: provides the trusted clang-format configuration
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
+      - name: Install dependencies
+        run: |
+          uv pip install --system pioarduino
+      # The platform decides which clang-format version is used and installs it with its target
+      # The result of this run is not relevant, the files of the PR are not part of it
+      - name: Install clang-format of the platform
+        run: |
+          platformio run -e tasmota32 -t clangformat > "$RUNNER_TEMP/install.log" 2>&1 || true
+          bin="${PLATFORMIO_CORE_DIR:-$HOME/.platformio}/packages/tool-clang-format"
+          if [ ! -x "$bin/clang-format" ]; then tail -n 50 "$RUNNER_TEMP/install.log"; exit 1; fi
+          "$bin/clang-format" --version
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Check changed files
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/unformatted"
+          gh api --paginate "repos/$REPO/pulls/$PR/files" \
+            --jq '.[] | select(.status != "removed") | .filename' > "$RUNNER_TEMP/changed"
+          { grep -E '^tasmota/[A-Za-z0-9_./+-]+\.(c|cpp|h|hpp|ino)$' "$RUNNER_TEMP/changed" || true; } > "$RUNNER_TEMP/files"
+          git fetch -q --depth=1 origin "$HEAD_SHA"
+          while IFS= read -r file; do
+            git show "$HEAD_SHA:$file" > "$RUNNER_TEMP/source"
+            mkdir -p "$(dirname "$file")"
+            cp "$RUNNER_TEMP/source" "$file"
+            clang-format -i "$file"
+            cmp -s "$RUNNER_TEMP/source" "$file" || echo "$file" >> "$RUNNER_TEMP/unformatted"
+          done < "$RUNNER_TEMP/files"
+          echo "Checked $(wc -l < "$RUNNER_TEMP/files") file(s), not formatted:"
+          cat "$RUNNER_TEMP/unformatted"
+      - name: Comment on PR
+        run: |
+          set -euo pipefail
+          marker='<!-- clang-format-check -->'
+          comment=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ ! -s "$RUNNER_TEMP/unformatted" ]; then
+            # Everything is formatted: remove the outdated comment
+            if [ -n "$comment" ]; then gh api -X DELETE "repos/$REPO/issues/comments/$comment"; fi
+            exit 0
+          fi
+          count=$(wc -l < "$RUNNER_TEMP/unformatted" | tr -d ' ')
+          {
+            echo "$marker"
+            echo "**clang-format is still missing** for $count file(s) in this PR:"
+            echo
+            head -n 50 "$RUNNER_TEMP/unformatted" | sed 's/.*/- `&`/'
+            if [ "$count" -gt 50 ]; then echo "- and $((count - 50)) more"; fi
+            echo
+            echo 'To format the code run `pio run -e tasmota32 -t clangformat-write` and commit the result.'
+            echo
+            echo 'This is only a hint and does not block the PR. The code is formatted automatically after the merge to `development`.'
+          } > "$RUNNER_TEMP/comment.md"
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment" -F "body=@$RUNNER_TEMP/comment.md" --silent
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/comment.md" --silent
+          fi
+
+  # Formats the tasmota folder and commits the result to development
+  format:
+    if: github.event_name == 'push' && github.repository == 'arendst/Tasmota'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: clang-format-development
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: development
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+          enable-cache: false
+      - name: Install dependencies
+        run: |
+          uv pip install --system pioarduino
+      - name: Format and commit
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3; do
+            # Some files need a second run until the result is stable
+            for run in 1 2; do
+              platformio run -e tasmota32 -t clangformat-write
+            done
+            if git diff --quiet -- tasmota; then
+              echo 'Nothing to format'
+              exit 0
+            fi
+            git commit -q -m 'Format code with clang-format' -- tasmota
+            # A push with GITHUB_TOKEN does not start other workflows, so this can not loop
+            if git push origin HEAD:development; then exit 0; fi
+            echo "Push failed (attempt $attempt), retry with the latest development"
+            git fetch -q --depth=1 origin development
+            git reset -q --hard FETCH_HEAD
+          done
+          echo '::error::Could not push the formatted code to development'
+          exit 1

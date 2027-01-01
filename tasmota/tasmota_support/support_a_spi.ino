@@ -16,6 +16,7 @@ SPIClass SPI_HSPI(HSPI);         // Uses HSPI
 #endif  // ESP32
 
 SPIClass *SpiBegin(uint32 bus = 1);
+SPIClass *SpiBegin(uint32 bus);  // Prevent generated prototype
 SPIClass *SpiBegin(uint32 bus) {
   SPIClass *spi;
   if (1 == bus) {                // SPI bus 1

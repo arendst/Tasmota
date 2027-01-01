@@ -995,6 +995,7 @@ int32_t script_mdns(char *name, char *mac, char *xtype) {
 
 
 #if defined(USE_BINPLUGINS) && !defined(USE_SML_M)
+SML_TABLE *get_sml_table(void);  // Prevent generated prototype
 SML_TABLE *get_sml_table(void) {
   if (Plugin_Query(53, 0, 0)) {
     return (SML_TABLE*)Plugin_Query(53, 1, 0);
@@ -1994,6 +1995,7 @@ TS_FLOAT *Get_MFAddr(uint8_t index, uint16_t *len, uint16_t *ipos) {
 }
 
 #ifdef USE_UFILESYS
+FS *script_file_path(char *path);  // Prevent generated prototype
 FS *script_file_path(char *path) {
   if (!strncmp_P(path, PSTR("/ffs/"), 5)) {
     memmove(path, path + 4, strlen(path) + 1);

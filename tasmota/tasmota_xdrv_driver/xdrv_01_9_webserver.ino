@@ -3752,12 +3752,14 @@ void HandleUploadLoop(void) {
       }
 #endif  // USE_CCLOADER
 #ifdef USE_ZIGBEE_EZSP
+      else if ((0xEB == upload.buf[0]) &&  // Check if this is a Zigbee bridge FW file
 #ifdef ESP8266
-      else if ((SONOFF_ZB_BRIDGE == TasmotaGlobal.module_type) && (0xEB == upload.buf[0])) {  // Check if this is a Zigbee bridge FW file
+               (SONOFF_ZB_BRIDGE == TasmotaGlobal.module_type)
 #endif  // ESP8266
 #ifdef ESP32
-      else if (PinUsed(GPIO_ZIGBEE_RX) && PinUsed(GPIO_ZIGBEE_TX) && (0xEB == upload.buf[0])) {  // Check if this is a Zigbee bridge FW file
+               (PinUsed(GPIO_ZIGBEE_RX) && PinUsed(GPIO_ZIGBEE_TX))
 #endif  // ESP32
+      ) {
         // Read complete file into ESP8266 flash
         // Current files are about 200k
         Web.upload_error = ZigbeeUploadStep1Init();  // 1
