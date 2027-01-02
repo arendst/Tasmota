@@ -535,7 +535,9 @@ void PIPSOLARPublish(const char *subtopic, const char *value, bool json = false,
     snprintf_P(buffer, sizeof(buffer), PSTR("{\"%s\":{\"value\":\"%s\",\"unit\":\"%s\"}}"), name, value, unit);
     PIPSOLARPublishRaw(subtopic, buffer);
   } else {
-    PIPSOLARPublishRaw(subtopic, value, true);
+    char buffer[strlen_P(value) +1];                 // value may be in flash but MQTT payload needs to be in RAM
+    strcpy_P(buffer, value);
+    PIPSOLARPublishRaw(subtopic, buffer, true);
   }
   //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("PIPSOLAR: PUBLISH %s"), (const char*)buffer);
   
@@ -721,8 +723,8 @@ bool PIPSOLARSendCommand(PipSolar::CommandType cmd, const char *parameter, bool 
   PIPSOLAR.commandState = PipSolar::CommandState::WaitForResponse;
   PIPSOLAR.commandTimeoutCounter = 0;
 
-  uint8_t len = strlen(command);
-  memcpy(PIPSOLAR.sendBuffer, command, len);
+  uint8_t len = strlen_P(command);                   // command is in flash except for CUSTOM
+  memcpy_P(PIPSOLAR.sendBuffer, command, len);
   if (parameter)
   {
     uint8_t parameterLen = strlen(parameter);
@@ -833,7 +835,7 @@ void PIPSOLARInterpret(struct PipSolar::ValueSetting *settings, uint8_t count, b
     case PipSolar::ValueSetting::Type::floatType: {
       const char* temp = PIPSOLARGetValueString((char*)PIPSOLAR.receiveBuffer, setting.position, setting.count);
       //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("PIPSOLAR: line %d %s %s"), __LINE__, setting.name, temp);
-      setting.value.floatValue = atof(temp);
+      setting.value.floatValue = CharToFloat(temp);
       if (setting.publish)
         if (json) {
           PIPSOLARPublish(command, setting.value.floatValue, true, setting.name, setting.unit);
@@ -845,7 +847,7 @@ void PIPSOLARInterpret(struct PipSolar::ValueSetting *settings, uint8_t count, b
     case PipSolar::ValueSetting::Type::floatTypeCopy: {
       const char* temp = PIPSOLARGetValueString((char*)PIPSOLAR.receiveBuffer, setting.position, setting.count);
       //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("PIPSOLAR: line %d %s %s"), __LINE__, setting.name, temp);
-      setting.value.floatValue = atof(temp);
+      setting.value.floatValue = CharToFloat(temp);
       if (setting.publish)
         if (json) {
           PIPSOLARPublish(command, setting.value.floatValue, true, setting.name, setting.unit);
@@ -973,7 +975,7 @@ void PIPSOLARInterpret(void)
     if (PIPSOLAR.receiveBufferPosition != 100)
       return;
     //AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("PIPSOLAR: %s %d"), __FUNCTION__, __LINE__);
-    const char qpiri[] = PSTR(D_CMND_PIP_QPIRI);
+    const char *qpiri = PSTR(D_CMND_PIP_QPIRI);
     PIPSOLARInterpret(PIPSOLARqpiriValueSettings, PIPSOLARqpiriValueSettingsCount, true, qpiri);
     break;
   }
