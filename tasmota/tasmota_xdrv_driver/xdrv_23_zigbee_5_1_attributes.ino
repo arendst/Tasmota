@@ -265,7 +265,7 @@ EF00_0372,last_irrigation_duration
 */
 
 void Z_setString(char*& attr, const char * str) {
-  if (nullptr == str)  { str = PSTR(""); }    // nullptr is considered empty string
+  if (nullptr == str)  { str = ""; }          // nullptr is considered empty string
   size_t str_len = strlen(str);
 
   if ((nullptr == attr) && (0 == str_len)) { return; } // if both empty, don't do anything

@@ -2280,7 +2280,7 @@ void NeoPoolShow(bool json)
     ResponseAppend_P(PSTR(",\""  D_NEOPOOL_JSON_AUXMODE  "\":["));
     for(uint16_t i = 3; i < NEOPOOL_RELAY_MAX; i++) {
       uint16_t aux_mode;
-      switch (NeoPoolGetData(sNeoPoolAuxMode[i-3] + MBV_TIMER_OFFMB_TIMER_ENABLE) & 0x00FF) {
+      switch (NeoPoolGetData(pgm_read_word(&sNeoPoolAuxMode[i-3]) + MBV_TIMER_OFFMB_TIMER_ENABLE) & 0x00FF) {
         case MBV_PAR_CTIMER_ALWAYS_OFF:
         case MBV_PAR_CTIMER_ALWAYS_ON:
           aux_mode = NEOPOOL_AUX_MODE_MANUAL;
