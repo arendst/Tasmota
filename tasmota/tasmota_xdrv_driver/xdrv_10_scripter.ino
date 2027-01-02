@@ -4793,7 +4793,7 @@ _Pragma("GCC warning \"'EXT 1 wakeup' not supported using gpio mode\"")
         }
 #endif //SCRIPT_GET_HTTPS_JP
 
-#if defined(ESP32) && defined(TESLA_POWERWALL)
+#if defined(ESP32) && defined(TESLA_POWERWALL) && defined(SCRIPT_GET_HTTPS_JP)
         if (!strncmp_XP(lp, XPSTR("gpwl("), 5)) {
           char *path;
           //lp = GetStringArgument(lp + 5, OPER_EQU, path, 0);
@@ -5698,13 +5698,8 @@ int32_t I2SPlayFile(const char *path, uint32_t decoder_type);
         if (!strncmp_XP(lp, XPSTR("rr("), 3)) {
           lp += 4;
           len = 0;
-          const char *cp = GetResetReason().c_str();
           if (sp) {
-              if (cp) {
-                strlcpy(sp, cp, glob_script_mem.max_ssize);
-              } else {
-                strlcpy(sp, "-", glob_script_mem.max_ssize);
-              }
+            strlcpy(sp, GetResetReason().c_str(), glob_script_mem.max_ssize);
           }
           goto strexit;
         }
@@ -7711,8 +7706,10 @@ char *exfile(char *lp, TS_FLOAT *error) {
       if (script) {
         memset(script, 0, fsiz + 16);
         ef.read((uint8_t*)script, fsiz);
+        char *svbu = glob_script_mem.scriptptr_bu;
         glob_script_mem.scriptptr_bu = script;
         execute_script(script);
+        glob_script_mem.scriptptr_bu = svbu;
         free(script);
       }
     }
@@ -8619,6 +8616,9 @@ int16_t Run_script_sub(const char *type, int8_t tlen, struct GVARS *gv) {
 
     TS_FLOAT fvar = 0, fvar1, sysvar, swvar;
     uint8_t section = 0, sysv_type = 0, swflg = 0;
+#ifdef SCRIPT_LOCAL_NVARS
+    uint8_t lv_dest = 0;    // index of an lnvX/lsvX assignment target, the right side may change lvindex
+#endif
 
     char *lp;
     if (tlen == 0) {
@@ -9232,6 +9232,9 @@ chk_switch:
             } else {
               char *vnp = lp;
               lp = isvar(lp, &vtype, &ind, &sysvar, 0, gv);
+#ifdef SCRIPT_LOCAL_NVARS
+              lv_dest = glob_script_mem.lvindex;
+#endif
               if (vtype != VAR_NV) {
 #ifdef USE_SCRIPT_GLOBVARS
                   char varname[16];
@@ -9446,7 +9449,7 @@ chk_switch:
 
 #ifdef SCRIPT_LOCAL_NVARS
                           case SCRIPT_LOCVARS:
-                            glob_script_mem.locvars[glob_script_mem.lvindex] = *dfvar;
+                            glob_script_mem.locvars[lv_dest] = *dfvar;
                             break;
 #endif
 
@@ -9515,8 +9518,8 @@ chk_switch:
                       } else {
                         char *cp = glob_script_mem.glob_snp + (sindex * glob_script_mem.max_ssize);
 #ifdef SCRIPT_LOCAL_NVARS
-                        if ((sysv_type == SCRIPT_LOCSVARS) && glob_script_mem.locsvars[glob_script_mem.lvindex]) {
-                          cp = glob_script_mem.locsvars[glob_script_mem.lvindex];
+                        if ((sysv_type == SCRIPT_LOCSVARS) && glob_script_mem.locsvars[lv_dest]) {
+                          cp = glob_script_mem.locsvars[lv_dest];
                           sysv_type = 0;
                         }
 #endif
@@ -12158,7 +12161,7 @@ uint32_t fsize;
       createBitmapInfoHeader(Settings->display_height, Settings->display_width, infoHeader );
       client.write((uint8_t *)infoHeader, infoHeaderSize);
       if (bpp < 0) {
-        for (uint32_t lins = Settings->display_height - 1; lins >= 0 ; lins--) {
+        for (int32_t lins = Settings->display_height - 1; lins >= 0 ; lins--) {
           lbp = lbuf;
           for (uint32_t cols = 0; cols < Settings->display_width; cols ++) {
             uint8_t pixel = 0;
@@ -12450,6 +12453,9 @@ void Script_Check_HTML_Setvars(void) {
 
   if (!HttpCheckPriviledgedAccess()) { return; }
 
+  // without an active script variables can not be resolved (null pointer access)
+  if (!bitRead(Settings->rule_enabled, 0) || !glob_script_mem.script_ram) { return; }
+
   //if (Webserver->hasArg("gv")) {
     // get variable
   //  String stmp = Webserver->arg("gv");
@@ -12553,7 +12559,7 @@ const char SCRIPT_MSG_RADIOa[] PROGMEM =
 const char SCRIPT_MSG_RADIOa0[] PROGMEM =
   "%s<fieldset><legend>%s</legend>";
 const char SCRIPT_MSG_RADIOb[] PROGMEM =
-  "<div align='left'><input type='radio' name='%s' onclick='seva(%d%,\"%s\")'%s>"
+  "<div align='left'><input type='radio' name='%s' onclick='seva(%d,\"%s\")'%s>"
 	"<label>%s</label></div>";
 const char SCRIPT_MSG_RADIOc[] PROGMEM =
   "</fieldset>";
@@ -13043,7 +13049,7 @@ const char *gc_str;
       lp = GetStringArgument(lp, OPER_EQU, right, 0);
       SCRIPT_SKIP_SPACES
 
-      WSContentSend_P(SCRIPT_MSG_SLIDER, left, mid, right, (uint32_t)min, (uint32_t)max, (uint32_t)val, vname);
+      WSContentSend_P(SCRIPT_MSG_SLIDER, left, mid, right, (int32_t)min, (int32_t)max, (int32_t)val, vname);
       lp++;
 
     } else if (!strncmp_P(lin, PSTR("ck("), 3)) {
