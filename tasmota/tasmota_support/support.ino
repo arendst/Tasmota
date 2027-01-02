@@ -622,7 +622,7 @@ char* UpperCase_P(char* dest, const char* source)
 }
 
 char* SetStr(const char* str) {
-  if (nullptr == str) { str = PSTR(""); }       // nullptr is considered empty string
+  if (nullptr == str) { str = ""; }             // nullptr is considered empty string
   size_t str_len = strlen(str);
   if (0 == str_len) { return EmptyStr; }        // return empty string
 
