@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - Berry security fixes (#25536)
 - Potential memory corruption in Modbus
 - Unauthenticated UFS file read via Scripter
+- Unauthenticated UDP stack overflow
 
 ### Removed
 
