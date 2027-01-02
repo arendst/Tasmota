@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 - Potential memory corruption in Modbus
 - Unauthenticated UFS file read via Scripter
 - Unauthenticated UDP stack overflow
+- ESP32 `GlobalTemp` taking the internal temperature from stale sensor data with `SetOption146 1`
 
 ### Removed
 
