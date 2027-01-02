@@ -120,8 +120,17 @@ void TasmotaSerial::end(void) {
 #ifdef ESP32
 //  Serial.printf("TSR: Freeing UART%d\n", m_uart);
 
-  TSerial->end();
-  bitClear(tasmota_serial_uart_bitmap, m_uart);
+  if (TSerial) {                 // Never begun or already ended
+    TSerial->end();
+    // begin() made it with new, so free it or every begin()/end() loses the object and its mutex (about 180 bytes)
+#if ARDUINO_USB_MODE
+    delete TSerial;
+#else
+    if (TSerial != &Serial) { delete TSerial; }
+#endif  // ARDUINO_USB_MODE
+    TSerial = nullptr;
+    bitClear(tasmota_serial_uart_bitmap, m_uart);
+  }
 #endif  // ESP32
 }
 
@@ -166,7 +175,7 @@ bool TasmotaSerial::freeUart(void) {
     return true;
   } else {
     // Find a free UART which may end up as UART0
-    for (uint32_t i = SOC_UART_HP_NUM -1; i >= 0; i--) {
+    for (int32_t i = SOC_UART_HP_NUM -1; i >= 0; i--) {  // Signed, or the loop never ends when no UART is free
       if (0 == bitRead(tasmota_serial_uart_bitmap, i)) {
         m_uart = uart_port_t(i);
         bitSet(tasmota_serial_uart_bitmap, m_uart);
