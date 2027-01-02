@@ -10183,10 +10183,22 @@ const char HTTP_FORM_SCRIPT1b[] PROGMEM =
 
     "</script>";
 
+// The script is sent as file part, so it is received in chunks by HandleScriptUpload()
 const char HTTP_SCRIPT_FORM_END[] PROGMEM =
       "<br/>"
-      "<button name='save' type='submit' formmethod='post' formenctype='multipart/form-data' formaction='/ta' class='button bgrn'>" D_SAVE "</button>"
-      "</form></fieldset>";
+      "<button type='button' onclick='scrsav()' class='button bgrn'>" D_SAVE "</button>"
+      "</form></fieldset>"
+      "<script>"
+      "function scrsav(){"
+        "var f=new FormData();"
+        "f.append('save','1');"
+        "if(eb('c1').checked)f.append('c1','1');"
+        "f.append('t1',new Blob([eb('t1').value],{type:'text/plain'}),'t1');"
+        "fetch('/tu',{method:'POST',body:f}).then(r=>{if(!r.ok)throw 0;return r.text();})"
+        ".then(h=>{document.open();document.write(h);document.close();})"
+        ".catch(()=>alert('" D_SAVE ": " D_FAILED "'));"
+      "}"
+      "</script>";
 
 #ifdef USE_SCRIPT_FATFS
 const char HTTP_FORM_SCRIPT1c[] PROGMEM =
@@ -10352,6 +10364,56 @@ uint16_t section_seek_end(char *lp) {
   return ((uint32_t)lp - (uint32_t)op) + 2;
 }
 
+// Receives the script of the web page in chunks directly in the script buffer. As a form field
+// the web server would hold it in RAM twice, too much for large scripts on an ESP8266.
+int32_t script_upload_len = -1;        // Received bytes, -1 = no upload
+
+void HandleScriptUpload(void) {
+  HTTPUpload& upload = Webserver->upload();
+  if (UPLOAD_FILE_START == upload.status) {
+    script_upload_len = -1;
+    if (!WebAuthenticate()) { return; }
+    if (!HttpCheckPriviledgedAccess(false)) { return; }
+    script_upload_len = 0;
+    return;
+  }
+  if (script_upload_len < 0) { return; }
+
+  if (UPLOAD_FILE_WRITE == upload.status) {
+    uint32_t space = glob_script_mem.script_size - 1 - script_upload_len;
+    uint32_t len = upload.currentSize;
+    if (len > space) {
+      AddLog(LOG_LEVEL_INFO, PSTR("SCR: script truncated to %d bytes"), glob_script_mem.script_size - 1);
+      len = space;
+    }
+    memcpy(glob_script_mem.script_ram + script_upload_len, upload.buf, len);
+    script_upload_len += len;
+  }
+  else if (UPLOAD_FILE_END == upload.status) {
+    if (script_upload_len) { glob_script_mem.script_ram[script_upload_len] = 0; }
+  }
+  else if (script_upload_len) {        // aborted, script buffer is incomplete: reload script by restart
+    AddLog(LOG_LEVEL_INFO, PSTR("SCR: upload aborted"));
+    glob_script_mem.script_ram[0] = 0;
+    script_upload_len = -1;
+    TasmotaGlobal.restart_flag = 2;
+  }
+}
+
+// CRLF and CR to LF, in place
+void script_normalize_eol(char *cp) {
+  char *dp = cp;
+  while (*cp) {
+    char c = *cp++;
+    if ('\r' == c) {
+      if ('\n' == *cp) { cp++; }
+      c = '\n';
+    }
+    *dp++ = c;
+  }
+  *dp = 0;
+}
+
 void HandleScriptTextareaConfiguration(void) {
   if (!HttpCheckPriviledgedAccess()) { return; }
 
@@ -10483,7 +10545,7 @@ void HandleScriptTextareaConfiguration(void) {
   }
 #endif // USE_SML_SCRIPT_CMD
 
-  if (Webserver->hasArg("save")) {
+  if (Webserver->hasArg("save") || (script_upload_len > 0)) {
     ScriptSaveSettings();
     HandleManagement();
     return;
@@ -10521,7 +10583,7 @@ void HandleScriptConfiguration(void) {
     // script is too large for WSContentSend_P
     if (glob_script_mem.script_ram[0]) {
       WSContentFlush();
-      _WSContentSend(glob_script_mem.script_ram);
+      _WSContentSend(glob_script_mem.script_ram, strlen(glob_script_mem.script_ram));    // no String copy
     }
     WSContentSend_P(HTTP_FORM_SCRIPT1b);
 
@@ -10589,14 +10651,19 @@ void ScriptSaveSettings(void) {
     bitWrite(Settings->rule_enabled, 0, 0);
   }
 
-  String str = Webserver->arg("t1");
+  bool received = (script_upload_len > 0);      // already in script_ram
+  script_upload_len = -1;
+  if (!received) {
+    String str = Webserver->arg("t1");          // sent as normal form field
+    if (str.length()) {
+      strlcpy(glob_script_mem.script_ram, str.c_str(), glob_script_mem.script_size);
+      received = true;
+    }
+  }
 
-  if (*str.c_str()) {
+  if (received) {
 
-    str.replace("\r\n", "\n");
-    str.replace("\r", "\n");
-
-    strlcpy(glob_script_mem.script_ram, str.c_str(), glob_script_mem.script_size);
+    script_normalize_eol(glob_script_mem.script_ram);
 
     if (glob_script_mem.script_ram[0]!='>' && glob_script_mem.script_ram[1]!='D') {
       AddLog(LOG_LEVEL_INFO, PSTR("SCR: error, must start with >D"));
@@ -14978,6 +15045,7 @@ bool Xdrv10(uint32_t function) {
     case FUNC_WEB_ADD_HANDLER:
       Webserver->on("/" WEB_HANDLE_SCRIPT, HandleScriptConfiguration);
       Webserver->on("/ta",HTTP_POST, HandleScriptTextareaConfiguration);
+      Webserver->on("/tu",HTTP_POST, HandleScriptTextareaConfiguration, HandleScriptUpload);
       Webserver->on("/exs", HTTP_POST,[]() { Webserver->sendHeader("Location","/exs");Webserver->send(303);}, script_upload_start);
       Webserver->on("/exs", HTTP_GET, ScriptExecuteUploadSuccess);
 #if defined(USE_UFILESYS) && defined(USE_SCRIPT_WEB_DISPLAY)
