@@ -882,7 +882,7 @@ void f2char(double num, uint32_t dprec, uint32_t lzeros, char *nbuff, char dsep)
   }
 }
 
-uint32_t match_vars(char *dvnam, TS_FLOAT **fp, char **sp, uint32_t *ind);
+uint32_t match_vars(char *dvnam, TS_FLOAT **fp, char **sp, uint32_t *ind, uint16_t *alen);
 uint32_t script_sspi_trans(int32_t cs_index, TS_FLOAT *array, uint32_t len, uint32_t size);
 char *scripter_sub(char *lp, uint8_t fromscriptcmd);
 char *GetNumericArgument(char *lp,uint8_t lastop,TS_FLOAT *fp, struct GVARS *gv);
@@ -1801,8 +1801,9 @@ void Script_PollUdp(void) {
           lp = cp + 1;
           TS_FLOAT *fp;
           char *sp;
-          uint32_t index;
-          uint32_t res = match_vars(vnam, &fp, &sp, &index);
+          uint32_t index;       // variable number
+          uint16_t asize = 0;   // number of elements if array
+          uint32_t res = match_vars(vnam, &fp, &sp, &index, &asize);
           if (res == NUM_RES) {
 #ifdef SCRIPT_DEBUG_UDP
             AddLog(LOG_LEVEL_DEBUG, PSTR("SCR: num var found - %s - %d - %d"), vnam, res, index);
@@ -1827,26 +1828,26 @@ void Script_PollUdp(void) {
             strlcpy(sp, lp, SCRIPT_MAX_SBSIZE);
           } else if (res == NUM_ARRAY_RES) {
 #ifdef SCRIPT_DEBUG_UDP
-            AddLog(LOG_LEVEL_DEBUG, PSTR("SCR: array var found - %s - %d - %d"), vnam, res, index);
+            AddLog(LOG_LEVEL_DEBUG, PSTR("SCR: array var found - %s - %d - %d"), vnam, res, asize);
 #endif
             if (pend - lp < 2) {
               res = 0;    // truncated array header
-              index = 0;
+              asize = 0;
             } else {
               uint16_t alen = lp[1] << 8 | lp[0];
               lp += 2;
-              if (alen != index) {
+              if (alen != asize) {
                 AddLog(LOG_LEVEL_DEBUG, PSTR("SCR: warning: array lenght mismatch"));
-                if (alen < index) {
-                  index = alen;
+                if (alen < asize) {
+                  asize = alen;
                 }
               }
               uint32_t avail = (pend - lp) / sizeof(TS_FLOAT);   // elements actually present in the packet
-              if (index > avail) {
-                index = avail;
+              if (asize > avail) {
+                asize = avail;
               }
             }
-            for (uint16_t count = 0; count < index; count++) {
+            for (uint16_t count = 0; count < asize; count++) {
               TS_FLOAT udpf;
               uint8_t *ucp = (uint8_t*) &udpf;
               ucp[0] = lp[0];
@@ -1882,10 +1883,8 @@ void script_udp_sendvar(char *vname, TS_FLOAT *fp, char *sp, uint16_t alen) {
   if (!glob_script_mem.udp_flags.udp_used) return;
   if (!glob_script_mem.udp_flags.udp_connected) return;
 
-  uint16_t ubsiz = SCRIPT_MAX_SBSIZE + 16;
-  if (ubsiz < 32) {
-    ubsiz = 32;
-  }
+  char flstr[56];     // largest float with 8 decimals
+  uint16_t ubsiz = SCRIPT_MAX_SBSIZE + strlen(vname) + sizeof(flstr);    // "=>" name "=" value
   char sbuf[ubsiz];
 
   strcpy(sbuf, "=>");
@@ -1893,7 +1892,6 @@ void script_udp_sendvar(char *vname, TS_FLOAT *fp, char *sp, uint16_t alen) {
   if (glob_script_mem.udp_flags.udp_binary_payload == 0 || !fp) {
     strcat(sbuf, "=");
     if (fp) {
-      char flstr[16];
       dtostrfd(*fp, 8, flstr);
       strcat(sbuf, flstr);
     } else {
@@ -2930,7 +2928,7 @@ uint32_t check_varname(char *dvnam) {
 }
 
 #ifdef USE_SCRIPT_GLOBVARS
-uint32_t match_vars(char *dvnam, TS_FLOAT **fp, char **sp, uint32_t *ind) {
+uint32_t match_vars(char *dvnam, TS_FLOAT **fp, char **sp, uint32_t *ind, uint16_t *alen) {
   uint16_t olen = strlen(dvnam);
   struct T_INDEX *vtp = glob_script_mem.type;
   for (uint32_t count = 0; count < glob_script_mem.numvars; count++) {
@@ -2945,7 +2943,8 @@ uint32_t match_vars(char *dvnam, TS_FLOAT **fp, char **sp, uint32_t *ind) {
               // array variable
               uint16_t len = 0;
               *fp = Get_MFAddr(index, &len, 0);
-              *ind = len;
+              *ind = count;
+              *alen = len;
               return NUM_ARRAY_RES;
             } else {
               *fp = &glob_script_mem.fvars[index];
@@ -6869,7 +6868,8 @@ void tmod_directModeOutput(uint32_t pin);
               int32_t packetSize = glob_script_mem.Script_PortUdp_1->parsePacket();
               if (packetSize > 0) {
                 char packet[SCRIPT_MAX_SBSIZE];
-                int32_t len = glob_script_mem.Script_PortUdp_1->read(packet, SCRIPT_MAX_SBSIZE);
+                int32_t len = glob_script_mem.Script_PortUdp_1->read(packet, SCRIPT_MAX_SBSIZE - 1);
+                if (len < 0) { len = 0; }
                 packet[len] = 0;
                 if (sp) strlcpy(sp, packet, glob_script_mem.max_ssize);
               } else {
@@ -6916,13 +6916,18 @@ void tmod_directModeOutput(uint32_t pin);
             glob_script_mem.Script_PortUdp_1->endPacket();
           }
           if (sel == 4) {
-            if (sp) strlcpy(sp, glob_script_mem.Script_PortUdp_1->remoteIP().toString().c_str(), glob_script_mem.max_ssize);
+            if (sp) {
+              *sp = 0;
+              if (glob_script_mem.Script_PortUdp_1) {
+                strlcpy(sp, glob_script_mem.Script_PortUdp_1->remoteIP().toString().c_str(), glob_script_mem.max_ssize);
+              }
+            }
             lp++;
             len = 0;
             goto strexit;
           }
           if (sel == 5) {
-            fvar = glob_script_mem.Script_PortUdp_1->remotePort();
+            fvar = glob_script_mem.Script_PortUdp_1 ? glob_script_mem.Script_PortUdp_1->remotePort() : 0;
           }
           if (sel == 6) {
             // generic send to url and port
@@ -9234,8 +9239,9 @@ chk_switch:
               lp = isvar(lp, &vtype, &ind, &sysvar, 0, gv);
               if (vtype != VAR_NV) {
 #ifdef USE_SCRIPT_GLOBVARS
-                  char varname[16];
+                  char varname[32];
                   uint32_t vnl = (uint32_t)lp - (uint32)vnp;
+                  if (vnl >= sizeof(varname)) { vnl = sizeof(varname) - 1; }    // e.g. array[long expression]
                   strncpy(varname, vnp, vnl);
                   varname[vnl] = 0;
 #endif //USE_SCRIPT_GLOBVARS
