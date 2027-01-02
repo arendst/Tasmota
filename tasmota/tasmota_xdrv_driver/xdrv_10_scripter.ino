@@ -3385,9 +3385,11 @@ nexit:
             }
           }
           skip:
+          JsonParserToken jtok = (*jpo)[vn];
           if (ja) {
             // json array
-            str_value = (*jpo)[vn].getArray()[aindex].getStr();
+            jtok = jtok.getArray()[aindex];
+            str_value = jtok.getStr();
           }
           if (str_value && *str_value) {
             if ((*jpo)[vn].isStr()) {
@@ -3405,6 +3407,10 @@ nexit:
                 return lp + len;
               }
 
+            } else if (jtok.isBool() || jtok.isNull()) {
+              // unquoted literals: true -> 1, false and null -> 0
+              if (fp) *fp = jtok.getBool();
+              goto nexit;
             } else {
               if (fp) {
                 if (!strncmp_XP(vn.c_str(), XPSTR("Epoch"), 5)) {
@@ -5724,7 +5730,7 @@ int32_t I2SPlayFile(const char *path, uint32_t decoder_type);
         }
         if (!strncmp_XP(lp, XPSTR("round("), 6)) {
           lp = GetNumericArgument(lp + 6, OPER_EQU, &fvar, gv);
-          fvar = floorf(fvar);
+          fvar = roundf(fvar);
           goto nfuncexit;
         }
 #endif
