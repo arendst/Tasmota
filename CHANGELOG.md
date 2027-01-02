@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 - ESP32 USB CDC/JTAG serial port missing after power on until several resets (#25507)
 - ESP8266 TLS crash on `br_ec_keygen()` (#25535)
 - Berry security fixes (#25536)
+- Potential memory corruption in Modbus
 
 ### Removed
 

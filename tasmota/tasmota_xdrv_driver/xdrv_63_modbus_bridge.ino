@@ -78,7 +78,7 @@ void (*const ModbusBridgeCommand[])(void) PROGMEM = {
 #ifdef USE_MODBUS_BRIDGE_TCP
 
 #define MODBUS_BRIDGE_TCP_CONNECTIONS 1 // number of maximum parallel connections, only 1 supported with modbus
-#define MODBUS_BRIDGE_TCP_BUF_SIZE 255  // size of the buffer, above 132 required for efficient XMODEM
+#define MODBUS_BRIDGE_TCP_BUF_SIZE 260  // max Modbus TCP ADU (7-byte MBAP header + 253-byte PDU)
 
 #define D_CMND_MODBUS_TCP_START "TCPStart"
 #define D_CMND_MODBUS_TCP_CONNECT "TCPConnect"
@@ -177,7 +177,7 @@ struct ModbusBridge
   uint16_t byteCount = 0;       // Number of bytes to read/write
   uint16_t startAddress = 0;    // First address to read/write
   uint8_t deviceAddress = 0;    // Modbus address of device to read
-  uint8_t count = 0;            // Number of values to read / write
+  uint16_t count = 0;           // Number of values to read / write
   bool raw = false;
   uint8_t *buffer = nullptr;    // Buffer for storing read / write data
   bool enabled = false;
@@ -359,7 +359,8 @@ void ModbusBridgeHandle(void)
           nrOfBytes += 1;
           client.write(header, 9);
         }
-        else if (modbusBridge.buffer[1] <= 4)
+        else if ((modbusBridge.buffer[1] <= 4) && (modbusBridgeModbus->ReceiveCount() >= 5) &&
+                 (modbusBridgeModbus->ReceiveCount() <= MBR_RECEIVE_BUFFER_SIZE))
         {
           uint8_t received_data_bytes = modbusBridgeModbus->ReceiveCount() - 5;
           header[4] = received_data_bytes >> 8;
@@ -492,20 +493,20 @@ void ModbusBridgeHandle(void)
         ResponseAppend_P(PSTR("\"" D_JSON_MODBUS_COUNT "\":%d,"), modbusBridge.count);
         ResponseAppend_P(PSTR("\"" D_JSON_MODBUS_VALUES "\":["));
 
-        uint8_t data_count = modbusBridge.count;
-        if ((uint8_t)modbusBridge.functionCode < 3)
+        uint16_t data_count = modbusBridge.count;
+        if (((uint8_t)modbusBridge.functionCode < 3) && (modbusBridge.count > 0))
         {
           // Calculate number of values to return in bitmode
           if (modbusBridge.type == ModbusBridgeType::mb_int8 || modbusBridge.type == ModbusBridgeType::mb_uint8)
-            data_count = (uint8_t)(((modbusBridge.count - 1) >> 3) + 1);
+            data_count = (uint16_t)(((modbusBridge.count - 1) >> 3) + 1);
           else if (modbusBridge.type == ModbusBridgeType::mb_int16 || modbusBridge.type == ModbusBridgeType::mb_uint16)
-            data_count = (uint8_t)(((modbusBridge.count - 1) >> 4) + 1);
+            data_count = (uint16_t)(((modbusBridge.count - 1) >> 4) + 1);
           else if (modbusBridge.type == ModbusBridgeType::mb_int32 || modbusBridge.type == ModbusBridgeType::mb_uint32 || modbusBridge.type == ModbusBridgeType::mb_float)
-            data_count = (uint8_t)(((modbusBridge.count - 1) >> 5) + 1);
+            data_count = (uint16_t)(((modbusBridge.count - 1) >> 5) + 1);
         }
 
         // Copy modbus data to requested variables type
-        for (uint8_t count = 0; count < data_count; count++)
+        for (uint16_t count = 0; count < data_count; count++)
         {
           char svalue[MBR_MAX_VALUE_LENGTH + 1] = "";
           if (modbusBridge.type == ModbusBridgeType::mb_float)
@@ -535,7 +536,7 @@ void ModbusBridgeHandle(void)
           }
           else if (modbusBridge.type == ModbusBridgeType::mb_bit)
           {
-            uint8_t bits_left = modbusBridge.count - ((count/8) * 8);
+            uint16_t bits_left = modbusBridge.count - ((count / 8) * 8);
             uint8_t value = 0;
             if (bits_left < 8)
             {
@@ -690,7 +691,7 @@ void ModbusBridgeInit(void) {
 //
 void ModbusTCPHandle(void)
 {
-  uint8_t c;
+  int c;
   bool busy; // did we transfer some data?
   int32_t buf_len;
 
@@ -698,6 +699,7 @@ void ModbusTCPHandle(void)
   if ((modbusBridgeTCP.server_tcp) && (modbusBridgeTCP.server_tcp->hasClient()))
   {
     WiFiClient new_client = modbusBridgeTCP.server_tcp->available();
+    bool client_allowed = true;
 
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_TCP "MBS: MBRTCP Got connection from %s"), new_client.remoteIP().toString().c_str());
     // Check for IP filtering if it's enabled.
@@ -707,6 +709,7 @@ void ModbusTCPHandle(void)
       {
         AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_TCP "MBS: MBRTCP Rejected due to filtering"));
         new_client.stop();
+        client_allowed = false;
       }
       else
       {
@@ -714,26 +717,29 @@ void ModbusTCPHandle(void)
       }
     }
 
-    // find an empty slot
-    uint32_t i;
-    for (i = 0; i < nitems(modbusBridgeTCP.client_tcp); i++)
+    if (client_allowed)
     {
-      WiFiClient &client = modbusBridgeTCP.client_tcp[i];
-      if (!client)
+      // find an empty slot
+      uint32_t i;
+      for (i = 0; i < nitems(modbusBridgeTCP.client_tcp); i++)
       {
-        client = new_client;
-        break;
+        WiFiClient &client = modbusBridgeTCP.client_tcp[i];
+        if (!client)
+        {
+          client = new_client;
+          break;
+        }
       }
-    }
-    if (i >= nitems(modbusBridgeTCP.client_tcp))
-    {
-      i = modbusBridgeTCP.client_next++ % nitems(modbusBridgeTCP.client_tcp);
-      WiFiClient &client = modbusBridgeTCP.client_tcp[i];
-      client.stop();
-      client = new_client;
-    }
+      if (i >= nitems(modbusBridgeTCP.client_tcp))
+      {
+        i = modbusBridgeTCP.client_next++ % nitems(modbusBridgeTCP.client_tcp);
+        WiFiClient &client = modbusBridgeTCP.client_tcp[i];
+        client.stop();
+        client = new_client;
+      }
 
-    modbusBridgeTCP.tcp_transaction_id = MODBUS_TCP_INVALID_TRANSACTION_ID;
+      modbusBridgeTCP.tcp_transaction_id = MODBUS_TCP_INVALID_TRANSACTION_ID;
+    }
   }
 
   do
@@ -750,7 +756,7 @@ void ModbusTCPHandle(void)
         c = client.read();
         if (c >= 0)
         {
-          modbusBridgeTCP.tcp_buf[buf_len++] = c;
+          modbusBridgeTCP.tcp_buf[buf_len++] = (uint8_t)c;
           busy = true;
         }
       }
@@ -762,47 +768,81 @@ void ModbusTCPHandle(void)
         uint16_t *writeData = nullptr;
         uint16_t count = 0;
 
-        modbusBridgeTCP.tcp_transaction_id = (uint16_t)((((uint16_t)modbusBridgeTCP.tcp_buf[0]) << 8) | ((uint16_t)modbusBridgeTCP.tcp_buf[1]));
-
-        if (mbfunctioncode <= 2) // Multiple Coils, Inputs
+        if ((mbfunctioncode == 1) || (mbfunctioncode == 2)) // Multiple Coils, Inputs
         {
           count = (uint16_t)((((uint16_t)modbusBridgeTCP.tcp_buf[10]) << 8) | ((uint16_t)modbusBridgeTCP.tcp_buf[11]));
+          if ((count == 0) || (count > (MBR_MAX_REGISTERS * 16))) {
+            AddLog(LOG_LEVEL_ERROR, PSTR("MBS: invalid coil/input count %u"), count);
+            continue;
+          }
           modbusBridge.byteCount = ((count - 1) >> 3) + 1;
           modbusBridge.dataCount = count;
           modbusBridge.type = ModbusBridgeType::mb_bit;
         }
-        else if (mbfunctioncode <= 4) // Multiple Holding or input registers
+        else if ((mbfunctioncode == 3) || (mbfunctioncode == 4)) // Multiple Holding or input registers
         {
           count = (uint16_t)((((uint16_t)modbusBridgeTCP.tcp_buf[10]) << 8) | ((uint16_t)modbusBridgeTCP.tcp_buf[11]));
+          if ((count == 0) || (count > MBR_MAX_REGISTERS)) {
+            AddLog(LOG_LEVEL_ERROR, PSTR("MBS: invalid register count %u"), count);
+            continue;
+          }
           modbusBridge.byteCount = count * 2;
           modbusBridge.dataCount = count;
           modbusBridge.type = ModbusBridgeType::mb_uint16;
         }
-        else // Write coil(s) or register(s)
+        else if ((mbfunctioncode == 5) || (mbfunctioncode == 6) ||
+                 (mbfunctioncode == 15) || (mbfunctioncode == 16)) // Write coil(s) or register(s)
         {
-          // For functioncode 15 & 16 ignore bytecount, modbusBridgeModbus does calculate this
           uint8_t dataStartByte = mbfunctioncode <= 6 ? 10 : 13;
           if (dataStartByte > buf_len) {
             AddLog(LOG_LEVEL_ERROR, PSTR("MBS: data start larger than buffer"));
-            return;
+            continue;
           }
 
-          uint16_t byteCount = (buf_len - dataStartByte);
+          uint16_t expected_bytes;
+          if (mbfunctioncode <= 6) {
+            count = 1;
+            expected_bytes = 2;
+          } else {
+            count = (uint16_t)((((uint16_t)modbusBridgeTCP.tcp_buf[10]) << 8) | ((uint16_t)modbusBridgeTCP.tcp_buf[11]));
+            if (mbfunctioncode == 15) {
+              if ((count == 0) || (count > 1968)) {
+                AddLog(LOG_LEVEL_ERROR, PSTR("MBS: invalid write coil count %u"), count);
+                continue;
+              }
+              expected_bytes = ((count - 1) / 8) + 1;
+            } else {
+              if ((count == 0) || (count > 123)) {
+                AddLog(LOG_LEVEL_ERROR, PSTR("MBS: invalid write register count %u"), count);
+                continue;
+              }
+              expected_bytes = count * 2;
+            }
+            if (modbusBridgeTCP.tcp_buf[12] != expected_bytes) {
+              AddLog(LOG_LEVEL_ERROR, PSTR("MBS: byte count mismatch (%u != %u)"), modbusBridgeTCP.tcp_buf[12], expected_bytes);
+              continue;
+            }
+          }
+
+          uint16_t byteCount = (uint16_t)(buf_len - dataStartByte);
+          if (byteCount < expected_bytes) {
+            AddLog(LOG_LEVEL_ERROR, PSTR("MBS: truncated write payload (%u < %u)"), byteCount, expected_bytes);
+            continue;
+          }
+
           modbusBridge.byteCount = 2;
           modbusBridge.dataCount = 1;
           modbusBridge.type = ModbusBridgeType::mb_uint16;
 
-          writeData = (uint16_t *)malloc(byteCount+1);
+          size_t writeWords = (expected_bytes + 1) / 2;
+          writeData = (uint16_t *)calloc(writeWords, sizeof(uint16_t));
           if (nullptr == writeData)
           {
             ModbusBridgeAllocError(PSTR("write"));
             return;
           }
 
-          if ((mbfunctioncode == 15) || (mbfunctioncode == 16)) count = (uint16_t)((((uint16_t)modbusBridgeTCP.tcp_buf[10]) << 8) | ((uint16_t)modbusBridgeTCP.tcp_buf[11]));
-          else count = 1;
-
-          for (uint16_t dataPointer = 0; dataPointer < byteCount; dataPointer++)
+          for (uint16_t dataPointer = 0; dataPointer < expected_bytes; dataPointer++)
           {
             if (dataPointer % 2 == 0)
             {
@@ -814,21 +854,28 @@ void ModbusTCPHandle(void)
             }
           }
         }
+        else
+        {
+          AddLog(LOG_LEVEL_ERROR, PSTR("MBS: unsupported function code %u"), mbfunctioncode);
+          continue;
+        }
+
+        uint16_t tcp_transaction_id = (uint16_t)((((uint16_t)modbusBridgeTCP.tcp_buf[0]) << 8) | ((uint16_t)modbusBridgeTCP.tcp_buf[1]));
 
         AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: MBRTCP to Modbus TransactionId:%d, deviceAddress:%d, functionCode:%d, startAddress:%d, count:%d, recvCount:%d, recvBytes:%d"),
-               modbusBridgeTCP.tcp_transaction_id, mbdeviceaddress, mbfunctioncode, mbstartaddress, count, modbusBridge.dataCount, modbusBridge.byteCount);
+               tcp_transaction_id, mbdeviceaddress, mbfunctioncode, mbstartaddress, count, modbusBridge.dataCount, modbusBridge.byteCount);
 
         if (modbusBridgeModbus->Send(mbdeviceaddress, mbfunctioncode, mbstartaddress, count, writeData) == 0)
         {
+          modbusBridgeTCP.tcp_transaction_id = tcp_transaction_id;
           modbusBridge.setWaitingForAnswerFromSerial(true);
-        }
-
-        if (modbusBridgeTCP.output_mqtt)
-        {
-          modbusBridge.deviceAddress = mbdeviceaddress;
-          modbusBridge.functionCode = (ModbusBridgeFunctionCode)mbfunctioncode;
-          modbusBridge.startAddress = mbstartaddress;
-          modbusBridge.count = count;
+          if (modbusBridgeTCP.output_mqtt)
+          {
+            modbusBridge.deviceAddress = mbdeviceaddress;
+            modbusBridge.functionCode = (ModbusBridgeFunctionCode)mbfunctioncode;
+            modbusBridge.startAddress = mbstartaddress;
+            modbusBridge.count = count;
+          }
         }
 
         free(writeData);
@@ -987,6 +1034,10 @@ void CmndModbusBridgeSend(char *json_in)
   else
     errorcode = ModbusBridgeError::wrongtype;
 
+  // count is uint16_t: bound it so 2 * count (int32/uint32/float) cannot wrap dataCount past the checks below
+  if ((modbusBridge.count == 0) || (modbusBridge.count > (MBR_MAX_REGISTERS * 16)))
+    errorcode = ModbusBridgeError::wrongcount;
+
   // Prevent buffer overflow due to usage of to many registers
   if ((!bitMode) && (modbusBridge.dataCount > MBR_MAX_REGISTERS))
     errorcode = ModbusBridgeError::wrongcount;
@@ -1033,17 +1084,51 @@ void CmndModbusBridgeSend(char *json_in)
     break;
   }
 
+  bool isWriteFunction = (modbusBridge.functionCode == ModbusBridgeFunctionCode::mb_writeSingleCoil) ||
+                         (modbusBridge.functionCode == ModbusBridgeFunctionCode::mb_writeSingleRegister) ||
+                         (modbusBridge.functionCode == ModbusBridgeFunctionCode::mb_writeMultipleCoils) ||
+                         (modbusBridge.functionCode == ModbusBridgeFunctionCode::mb_writeMultipleRegisters);
+
   // If write data is specified in JSON copy it into writeData array
-  if ((errorcode == ModbusBridgeError::noerror) && (jsonDataArray.isArray()))
+  if ((errorcode == ModbusBridgeError::noerror) && isWriteFunction && (jsonDataArray.isArray()))
   {
-    if (modbusBridge.dataCount > 40)
+    uint32_t neededWords = 0;
+    switch (modbusBridge.type)
+    {
+      case ModbusBridgeType::mb_bit:
+        neededWords = (writeDataSize + 15) / 16;
+        break;
+      case ModbusBridgeType::mb_int8:
+      case ModbusBridgeType::mb_uint8:
+      case ModbusBridgeType::mb_raw:
+      case ModbusBridgeType::mb_hex:
+        neededWords = (writeDataSize + 1) / 2;
+        break;
+      case ModbusBridgeType::mb_int16:
+      case ModbusBridgeType::mb_uint16:
+        neededWords = writeDataSize;
+        break;
+      case ModbusBridgeType::mb_int32:
+      case ModbusBridgeType::mb_uint32:
+        neededWords = (uint32_t)writeDataSize * 2;
+        break;
+      default:
+        errorcode = ModbusBridgeError::wrongtype;
+        break;
+    }
+    if ((errorcode == ModbusBridgeError::noerror) && (modbusBridge.dataCount > 40))
     {
       errorcode = ModbusBridgeError::tomanydata;
     }
-    else
+    else if ((errorcode == ModbusBridgeError::noerror) &&
+             ((writeDataSize == 0) || (neededWords > modbusBridge.dataCount)))
     {
- 	  writeData = (uint16_t *)malloc(modbusBridge.dataCount * 2);      
-	  if (nullptr == writeData)
+      errorcode = ModbusBridgeError::wrongcount;
+    }
+    else if (errorcode == ModbusBridgeError::noerror)
+    {
+      writeData = (uint16_t *)calloc(modbusBridge.dataCount, sizeof(uint16_t));
+      if (nullptr == writeData)
       {
         ModbusBridgeAllocError(PSTR("write"));
         return;
@@ -1059,7 +1144,7 @@ void CmndModbusBridgeSend(char *json_in)
           // Initialize current data/register to 0
           if (jsonDataArrayPointer % 16 == 0)
           {
-            writeData[jsonDataArrayPointer / 15] = 0;
+            writeData[jsonDataArrayPointer / 16] = 0;
           }
           // Swap low and high bytes according to modbus specification
           uint16_t bitValue = (jsonDataArray[jsonDataArrayPointer].getUInt(0) == 1) ? 1 : 0;
@@ -1122,7 +1207,7 @@ void CmndModbusBridgeSend(char *json_in)
     }
 
     // Adapt data according to modbus protocol
-    if (modbusBridge.functionCode == ModbusBridgeFunctionCode::mb_writeSingleCoil)
+    if ((writeData != nullptr) && (modbusBridge.functionCode == ModbusBridgeFunctionCode::mb_writeSingleCoil))
     {
       writeData[0] = writeData[0] ? 0xFF00 : 0x0000; // High Byte
     }
