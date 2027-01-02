@@ -148,7 +148,9 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - Allocate KNX data only when used [#25511](https://github.com/arendst/Tasmota/issues/25511)
 - Streaming STORE-only UFS ZIP backup and restore [#25452](https://github.com/arendst/Tasmota/issues/25452)
 - ESP8266 reduce flash and IRAM usage [#25474](https://github.com/arendst/Tasmota/issues/25474)
+- ESP8266 reduce flash usage up to 9k with optional drivers [#25546](https://github.com/arendst/Tasmota/issues/25546)
 - ESP8266 double to float math [#25478](https://github.com/arendst/Tasmota/issues/25478)
+- ESP32 reduce flash usage by about 22k [#25544](https://github.com/arendst/Tasmota/issues/25544)
 - ESP32 use integer math for the WS2812 gradient range [#25479](https://github.com/arendst/Tasmota/issues/25479)
 - ESP32 reduce flash and IRAM usage [#25501](https://github.com/arendst/Tasmota/issues/25501)
 - EQ3-TRV reduce RAM/heap usage and improve bounds safety [#25477](https://github.com/arendst/Tasmota/issues/25477)
@@ -160,9 +162,14 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - WiFi shutdown when network is already down [#25430](https://github.com/arendst/Tasmota/issues/25430)
 - Discovery relay function order [#25440](https://github.com/arendst/Tasmota/issues/25440)
 - Buffers for `ArgV()` one byte too small [#25466](https://github.com/arendst/Tasmota/issues/25466)
+- Potential memory corruption in Modbus [#25542](https://github.com/arendst/Tasmota/issues/25542)
 - Too small command buffers in INA219, TM1650 and LD2402 [#25470](https://github.com/arendst/Tasmota/issues/25470)
+- Unauthenticated UFS file read via Scripter [#25543](https://github.com/arendst/Tasmota/issues/25543)
+- Unauthenticated UDP stack overflow [#25545](https://github.com/arendst/Tasmota/issues/25545)
 - ADC joystick divide by zero [#25459](https://github.com/arendst/Tasmota/issues/25459)
 - WebUI bug in root actions and Referer validation for mDNS hostnames and custom ports [#25514](https://github.com/arendst/Tasmota/issues/25514)
+- Dew point, heat index and absolute humidity with `SetOption8 1` [#25540](https://github.com/arendst/Tasmota/issues/25540)
+- Temperature conversions [#25551](https://github.com/arendst/Tasmota/issues/25551)
 - RX8010/RX8130 RTC register order [#25531](https://github.com/arendst/Tasmota/issues/25531)
 - DS18x20 alias storage after sensor reconfiguration [#25465](https://github.com/arendst/Tasmota/issues/25465)
 - DS18x20 initialization with non-contiguous bus indices [#25467](https://github.com/arendst/Tasmota/issues/25467)
@@ -187,12 +194,16 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - LoRa RadioLib SX127x driver dropping LoRaWan downlinks (no payload CRC) when receiving with inverted IQ [#25448](https://github.com/arendst/Tasmota/issues/25448)
 - ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
 - ESP8266 TLS crash on `br_ec_keygen()` [#25535](https://github.com/arendst/Tasmota/issues/25535)
+- ESP8266 PipSolar compilation and flash string access [#25547](https://github.com/arendst/Tasmota/issues/25547)
 - ESP32 USB CDC/JTAG serial port missing after power on until several resets [#25507](https://github.com/arendst/Tasmota/issues/25507)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) [#25475](https://github.com/arendst/Tasmota/issues/25475)
 - ESP32-P4 CSI webcam WebRTC crash on malformed DTLS handshake and missing web password check on offer [#25515](https://github.com/arendst/Tasmota/issues/25515)
+- Berry security fixes [#25536](https://github.com/arendst/Tasmota/issues/25536)
 - Berry TFLite crash in esp_nn int8 softmax from uninitialized scratch buffer index [#25410](https://github.com/arendst/Tasmota/issues/25410)
 - Berry `Leds.push_pixels_buffer_argb()` colors turning grey at low brightness [#25526](https://github.com/arendst/Tasmota/issues/25526)
-- Berry security fixes [#25536](https://github.com/arendst/Tasmota/issues/25536)
+
+
+
 
 ### Removed

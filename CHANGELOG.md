@@ -13,15 +13,20 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - RTC wrong `#define USE_RX8030` into `#define USE_RX8130`
 - Support for persistent commands `WebButton16` to `WebButton32` if filesystem is present
+- ESP32 reduce flash usage by about 22k (#25544)
+- ESP8266 reduce flash usage up to 9k with optional drivers (#25546)
 
 ### Fixed
 - RX8010/RX8130 RTC register order (#25531)
 - ESP32 USB CDC/JTAG serial port missing after power on until several resets (#25507)
 - ESP8266 TLS crash on `br_ec_keygen()` (#25535)
 - Berry security fixes (#25536)
-- Potential memory corruption in Modbus
-- Unauthenticated UFS file read via Scripter
-- Unauthenticated UDP stack overflow
+- Potential memory corruption in Modbus (#25542)
+- Unauthenticated UFS file read via Scripter (#25543)
+- Unauthenticated UDP stack overflow (#25545)
+- Dew point, heat index and absolute humidity with `SetOption8 1` (#25540)
+- ESP8266 PipSolar compilation and flash string access (#25547)
+- Temperature conversions (#25551)
 
 ### Removed
 
