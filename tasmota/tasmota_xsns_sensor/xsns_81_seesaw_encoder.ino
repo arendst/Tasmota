@@ -530,12 +530,16 @@ void CmndSeeEncColor(void) {
   // Check if input is hex format (RRGGBB) or comma-separated (R,G,B)
   if (strchr(XdrvMailbox.data, ',')) {
     // Parse R,G,B format
-    uint8_t r, g, b;
-    if (sscanf(XdrvMailbox.data, "%hhu,%hhu,%hhu", &r, &g, &b) == 3) {
-      color = ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-    } else {
-      ResponseCmndError();
-      return;
+    char *p = XdrvMailbox.data;
+    for (uint32_t i = 0; i < 3; i++) {
+      char *end;
+      uint8_t part = strtoul(p, &end, 10);
+      if ((end == p) || ((i < 2) && (*end != ','))) {
+        ResponseCmndError();
+        return;
+      }
+      color = (color << 8) | part;
+      p = end + 1;
     }
   } else {
     // Parse hex format

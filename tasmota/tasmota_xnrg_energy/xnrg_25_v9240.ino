@@ -615,7 +615,7 @@ bool V9240::write(int16_t address, int32_t data)
 
 bool V9240::process_command()
 {
-    float value = atof(XdrvMailbox.data);
+    float value = CharToFloat(XdrvMailbox.data);
     XdrvMailbox.payload = 0;
 
     auto calc_cor = [] (float new_value,float old_value,int32_t k) -> int32_t
