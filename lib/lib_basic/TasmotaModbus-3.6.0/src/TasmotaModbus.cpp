@@ -99,17 +99,66 @@ uint8_t TasmotaModbus::Send(uint8_t device_address, uint8_t function_code, uint1
   if (write_data) AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: Write data 0x%04X"), write_data[0]);
 #endif
 
-  uint16_t byte_count = count * 2; // In register mode count is nr of registers (2 bytes)
-  if ((function_code == 1) || (function_code == 2) || (function_code == 15)) byte_count = ((count-1) / 8) + 1; // In bitmode count is nr of bits
+  uint16_t byte_count = 0;
+  size_t frame_size = 8; // Addres(1), Function(1), Start/Coil Address(2), Registercount or Data (2), CRC(2)
 
-  if (function_code < 7)
+  if ((function_code < 1) || ((function_code > 6) && (function_code != 15) && (function_code != 16)))
   {
-    frame = (uint8_t *)malloc(8); // Addres(1), Function(1), Start/Coil Address(2), Registercount or Data (2), CRC(2)
+#ifdef TASMOTAMODBUSDEBUG
+      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: wrong fct (1)"));
+#endif
+    return 1; // Wrong function code
   }
-  else
+
+  if ((function_code == 5) || (function_code == 6))
   {
-    frame = (uint8_t *)malloc(9 + byte_count); // Addres(1), Function(1), Start/Coil Address(2),Quantity of registers (2), Bytecount(1), Data(1..n), CRC(2)
+    if (write_data == nullptr)
+    {
+#ifdef TASMOTAMODBUSDEBUG
+      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: no data (13.1)"));
+#endif
+      return 13; // Register data not specified
+    }
+    if (count != 1)
+    {
+#ifdef TASMOTAMODBUSDEBUG
+      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: wrong count (12.1)"));
+#endif
+      return 12; // Wrong register count
+    }
   }
+  else if ((function_code == 15) || (function_code == 16))
+  {
+    if (write_data == nullptr)
+    {
+#ifdef TASMOTAMODBUSDEBUG
+      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: no data (13.2)"));
+#endif
+      return 13; // Register data not specified
+    }
+    if (count == 0)
+    {
+#ifdef TASMOTAMODBUSDEBUG
+      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: wrong count (12.2)"));
+#endif
+      return 12; // Wrong register count
+    }
+    if (function_code == 15)
+    {
+      if (count > 1968) { return 14; } // Max 1968 coils (246 bytes; 9 + 246 <= 255 fits uint8_t framepointer)
+      byte_count = ((count - 1) / 8) + 1;
+    }
+    else
+    {
+      if (count > 123) { return 14; } // Max 123 registers (246 bytes; 9 + 246 <= 255 fits uint8_t framepointer)
+      byte_count = count * 2;
+    }
+    frame_size = 9 + byte_count; // Addres(1), Function(1), Start/Coil Address(2), Quantity(2), Bytecount(1), Data(1..n), CRC(2)
+  }
+
+
+  frame = (uint8_t *)malloc(frame_size);
+  if (frame == nullptr) { return 4; }
 
   mb_address = device_address;  // Save address for receipt check
 
@@ -124,60 +173,19 @@ uint8_t TasmotaModbus::Send(uint8_t device_address, uint8_t function_code, uint1
   }
   else if ((function_code == 5) || (function_code == 6))
   {
-    if (write_data == nullptr)
-    {
-      free(frame);
-#ifdef TASMOTAMODBUSDEBUG
-      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: no data (13.1)"));
-#endif
-      return 13; // Register data not specified
-    }
-    if (count != 1)
-    {
-      free(frame);
-#ifdef TASMOTAMODBUSDEBUG
-      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: wrong count (12.1)"));
-#endif
-      return 12; // Wrong register count
-    }
     frame[framepointer++] = (uint8_t)(write_data[0] >> 8);  // MSB
     frame[framepointer++] = (uint8_t)(write_data[0]);       // LSB
   }
-  else if ((function_code == 15) || (function_code == 16))
+  else
   {
     frame[framepointer++] = (uint8_t)(count >> 8);   // MSB
     frame[framepointer++] = (uint8_t)(count);        // LSB
+    frame[framepointer++] = (uint8_t)byte_count;
 
-    frame[framepointer++] = byte_count;
-
-    if (write_data == nullptr)
-    {
-      free(frame);
-#ifdef TASMOTAMODBUSDEBUG
-      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: no data (13.2)"));
-#endif
-      return 13; // Register data not specified
-    }
-    if (count == 0)
-    {
-      free(frame);
-#ifdef TASMOTAMODBUSDEBUG
-      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: wrong count (12.2)"));
-#endif
-      return 12; // Wrong register count
-    }
     for (uint16_t bytepointer = 0; bytepointer < byte_count; bytepointer++)
     {
       frame[framepointer++] = (uint8_t)(write_data[bytepointer/2] >> (bytepointer % 2 ? 0 : 8));  // MSB, LSB, MSB ....
     }
-  }
-  else
-  {
-    free(frame);
-#ifdef TASMOTAMODBUSDEBUG
-      AddLog(LOG_LEVEL_DEBUG_MORE, PSTR("MBS: Serial Send: wrong fct (1)"));
-#endif
-    return 1; // Wrong function code
   }
 
   uint16_t crc = CalculateCRC(frame, framepointer);
@@ -240,7 +248,9 @@ uint8_t TasmotaModbus::ReceiveBuffer(uint8_t *buffer, uint8_t register_count, ui
   uint32_t timeout = millis() + 10;
   uint8_t header_length = 3;
   if (byte_count == 0) byte_count = (register_count * 2);
-  while ((mb_len < byte_count + header_length + 2) && (millis() < timeout)) {
+  uint32_t max_len = (uint32_t)byte_count + header_length + 2;
+  if (max_len > 255) { max_len = 255; }
+  while ((mb_len < max_len) && (millis() < timeout)) {
     if (available()) {
       uint8_t data = (uint8_t)read();
       if (!mb_len) {               // Skip leading data as provided by hardware serial
@@ -251,7 +261,11 @@ uint8_t TasmotaModbus::ReceiveBuffer(uint8_t *buffer, uint8_t register_count, ui
         buffer[mb_len++] = data;
         if (3 == mb_len) {
           // If functioncode is 5,6,15 or 16 the header length is 4 instead of 3
-          if ((buffer[1] == 5) || (buffer[1] == 6) || (buffer[1] == 15) || (buffer[1] == 16)) header_length = 4;
+          if ((buffer[1] == 5) || (buffer[1] == 6) || (buffer[1] == 15) || (buffer[1] == 16)) {
+            header_length = 4;
+            max_len = (uint32_t)byte_count + header_length + 2;
+            if (max_len > 255) { max_len = 255; }
+          }
         }
       }
 
@@ -273,7 +287,7 @@ uint8_t TasmotaModbus::ReceiveBuffer(uint8_t *buffer, uint8_t register_count, ui
   free(buf);
 #endif
 
-  if (buffer[1] & 0x80)
+  if ((mb_len >= 5) && (buffer[1] & 0x80))
   { // 01 84 02 f2 f1
     if (0 == buffer[2])
     {
@@ -313,7 +327,7 @@ uint8_t TasmotaModbus::Receive8BitRegister(uint8_t *value)
   // 01 04 02 43    HH LL
   // Id Cc Sz Regis Crc--
 
-  uint8_t buffer[6];
+  uint8_t buffer[8];
 
   uint8_t error = ReceiveBuffer(buffer, 1);  // 1 x 16bit register
   if (!error) {
@@ -329,7 +343,7 @@ uint8_t TasmotaModbus::Receive16BitRegister(uint16_t *value)
   // 01 04 02 43 21 HH LL
   // Id Cc Sz Regis Crc--
 
-  uint8_t buffer[7];
+  uint8_t buffer[8];
 
   uint8_t error = ReceiveBuffer(buffer, 1);  // 1 x 16bit register
   if (!error) {
@@ -345,7 +359,7 @@ uint8_t TasmotaModbus::Receive32BitRegister(float *value)
   // 01 04 04 87 65 43 21 HH LL
   // Id Cc Sz Register--- Crc--
 
-  uint8_t buffer[9];
+  uint8_t buffer[10];
 
   *value = NAN;
 
