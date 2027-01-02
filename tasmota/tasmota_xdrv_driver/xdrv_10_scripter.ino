@@ -11842,6 +11842,19 @@ void script_download_task82(void *path) {
   vTaskDelete( NULL );
 }
 void ScriptServeFile82(void) {
+  // Same access policy as the main web server: admin access only, WebPassword enforced.
+  // HttpCheckPriviledgedAccess() can't be used here, it works on the main Webserver object.
+  if ((HTTP_OFF == Web.state) || (HTTP_USER == Web.state)) {
+    Handle82Root();           // 403 forbidden
+    return;
+  }
+  if (strlen(SettingsText(SET_WEBPWD)) && (HTTP_MANAGER_RESET_ONLY != Web.state)) {
+    if (!glob_script_mem.http82_Server->authenticate(WEB_USERNAME, SettingsText(SET_WEBPWD))) {
+      glob_script_mem.http82_Server->requestAuthentication();
+      return;
+    }
+  }
+
   String stmp = glob_script_mem.http82_Server->uri();
 
   char *cp = strstr_P(stmp.c_str(), PSTR("/ufs/"));
@@ -11855,10 +11868,23 @@ void ScriptServeFile82(void) {
           AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UFS "82 Download is busy"));
           return;
         }
-        glob_script_mem.download82_busy = true;
-        char *path = (char*)malloc(128);
+        size_t len = strlen(cp);
+        if (len > 127) {
+          Send82Header(414, "uri too long");
+          return;
+        }
+        char *path = (char*)malloc(len + 1);
+        if (!path) {
+          Send82Header(500, "no memory");
+          return;
+        }
         strcpy(path, cp);
-        xTaskCreatePinnedToCore(script_download_task82, "DT", 6000, (void*)path, 3, NULL, 1);
+        glob_script_mem.download82_busy = true;
+        if (pdPASS != xTaskCreatePinnedToCore(script_download_task82, "DT", 6000, (void*)path, 3, NULL, 1)) {
+          free(path);
+          glob_script_mem.download82_busy = false;
+          Send82Header(500, "task failed");
+        }
         //AddLog(LOG_LEVEL_INFO, PSTR("Sendfile 82 started"));
         return;
       }

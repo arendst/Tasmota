@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 - ESP8266 TLS crash on `br_ec_keygen()` (#25535)
 - Berry security fixes (#25536)
 - Potential memory corruption in Modbus
+- Unauthenticated UFS file read via Scripter
 
 ### Removed
 
