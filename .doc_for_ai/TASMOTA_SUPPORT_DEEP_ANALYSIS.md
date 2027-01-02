@@ -1399,13 +1399,17 @@ RAM Memory (80KB total):
 ```c
 // Strings stored in flash, not RAM
 const char kWifiConfig[] PROGMEM = "WiFi configuration";
-const char* const kCommands[] PROGMEM = {
-  PSTR("Power"), PSTR("Status"), PSTR("Reset")
-};
+
+// PSTR() is only allowed inside functions, so define each string of a global table separately
+const char kCmndPower[] PROGMEM = "Power";
+const char kCmndStatus[] PROGMEM = "Status";
+const char kCmndReset[] PROGMEM = "Reset";
+const char* const kCommands[] PROGMEM = { kCmndPower, kCmndStatus, kCmndReset };
 
 // Access via special functions
 char buffer[32];
 strcpy_P(buffer, kWifiConfig);
+strcpy_P(buffer, (const char*)pgm_read_ptr(&kCommands[index]));
 ```
 
 2. **String Concatenation**: Reduce string overhead

@@ -348,6 +348,35 @@ Settings->tele_period = 300;
 
 Do not invent field names from older versions of the firmware — always check `tasmota_types.h` and the `SettingsTextIndex` enum.
 
+## Functions to Avoid
+
+Most drivers are also built for ESP8266, where flash and RAM are tight and strings in flash need special access. A build for ESP32 does not show these problems.
+
+### C library functions which add a lot of code
+
+Flash cost in a default `tasmota` (ESP8266) build, where nothing else uses these functions:
+
+| Avoid | Flash | Use instead |
+|---|---|---|
+| `atof()`, `strtof()`, `strtod()` | about 9 kB | `CharToFloat()` |
+| `sscanf()` | about 5 kB | `strtol()` / `strtoul()` and their end pointer, `strchr()` |
+
+`CharToFloat()` (in `tasmota/tasmota_support/support.ino`) needs a string in RAM, uses at most 23 characters, does not support exponents (`1e3`) and does not report invalid input. Check the format separately if that matters.
+
+### Strings in flash
+
+`PSTR("...")` and `PROGMEM` data stay in flash. On ESP8266 flash can only be read with aligned 32-bit access, and Tasmota does not align `PSTR()` strings (`PSTR_ALIGN=1`). Reading them with a RAM function compiles without a warning but can crash at runtime.
+
+| Avoid | Use instead |
+|---|---|
+| `strlen()`, `strcpy()`, `memcpy()`, `strcmp()` on flash data | `strlen_P()`, `strcpy_P()`, `memcpy_P()`, `strcmp_P()` (only its second argument can be in flash) |
+| Reading a `PROGMEM` table directly, such as `kTable[i]` with 8-bit or 16-bit entries | `pgm_read_byte(&kTable[i])`, `pgm_read_word(&kTable[i])`, and `pgm_read_ptr(&kTable[i])` for pointers |
+| `char text[] = PSTR("...")` (does not compile) | `const char *text = PSTR("...")` |
+| `PSTR()` in the initializer of a global variable (does not compile) | a separate `const char kText[] PROGMEM = "..."` |
+| `PSTR()` as payload of `MqttPublishPayload()` or `MqttPublishPayloadPrefixTopic_P()` | copy it to RAM first; only the subtopic of the latter may be in flash |
+
+If the string can be in flash or in RAM, use the `_P` function as it reads both. In `snprintf_P()`, `Response_P()` and `AddLog()` the arguments for `%s` can also be in flash.
+
 ## Logging
 
 Log levels are defined as an `enum LoggingLevels` in `tasmota/include/tasmota.h`:
