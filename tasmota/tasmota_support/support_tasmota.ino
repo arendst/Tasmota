@@ -1073,8 +1073,8 @@ bool MqttShowSensor(bool call_show_sensor) {
     if ((TasmotaGlobal.humidity > 0) || !isnan(TasmotaGlobal.temperature_celsius) || (TasmotaGlobal.pressure_hpa != 0)) {
       uint32_t add_comma = 0;
       ResponseAppend_P(PSTR(",\"Global\":{"));
-      if (!isnan(TasmotaGlobal.temperature_celsius)) {
-        float t = ConvertTempToFahrenheit(TasmotaGlobal.temperature_celsius);
+      float t = ConvertTempToFahrenheit(TasmotaGlobal.temperature_celsius);
+      if (!isnan(t)) {
         ResponseAppend_P(PSTR("\"" D_JSON_TEMPERATURE "\":%*_f"),
           Settings->flag2.temperature_resolution, &t);
         add_comma++;
@@ -1085,11 +1085,11 @@ bool MqttShowSensor(bool call_show_sensor) {
         add_comma++;
       }
       if (2 == add_comma) {
-        float dewpoint = CalcTempHumToDew(ConvertTempToFahrenheit(TasmotaGlobal.temperature_celsius), TasmotaGlobal.humidity);
+        float dewpoint = CalcTempHumToDew(t, TasmotaGlobal.humidity);
         ResponseAppend_P(PSTR(",\"" D_JSON_DEWPOINT "\":%*_f"),
           Settings->flag2.temperature_resolution, &dewpoint);
 #ifdef USE_HEAT_INDEX
-        float heatindex = CalcTemHumToHeatIndex(ConvertTempToFahrenheit(TasmotaGlobal.temperature_celsius), TasmotaGlobal.humidity);
+        float heatindex = CalcTemHumToHeatIndex(t, TasmotaGlobal.humidity);
         ResponseAppend_P(PSTR(",\"" D_JSON_HEATINDEX "\":%*_f"),
           Settings->flag2.temperature_resolution, &heatindex);
 #endif  // USE_HEAT_INDEX
