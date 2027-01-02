@@ -27,6 +27,7 @@ All notable changes to this project will be documented in this file.
 - Dew point, heat index and absolute humidity with `SetOption8 1` (#25540)
 - ESP8266 PipSolar compilation and flash string access (#25547)
 - Temperature conversions (#25551)
+- ESP32 `GlobalTemp` taking the internal temperature from stale sensor data with `SetOption146 1` (#25552)
 
 ### Removed
 
