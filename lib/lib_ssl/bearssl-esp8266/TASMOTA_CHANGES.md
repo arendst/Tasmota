@@ -18,8 +18,19 @@ disassembly, or estimates from an instruction-level emulator: they are relative,
 | Setting | Value | File |
 |---|---|---|
 | `BR_SLOW_MUL15` | 1: Karatsuba multiplication for P-256 and Curve25519, smaller code | `t_bearssl_tasmota_config.h` |
-| `BR_MAX_RSA_SIZE` | 2048 (4096 with `-DUSE_4K_RSA`) | `t_bearssl_tasmota_config.h` |
+| `BR_MAX_RSA_SIZE` | 2048 (4096 with `-DUSE_4K_RSA`, set in the PlatformIO ini files for ESP8266 and ESP32) | `t_bearssl_tasmota_config.h` |
 | `BR_MAX_EC_SIZE` | 384: P-256 and P-384, no P-521 | `t_bearssl_tasmota_config.h` |
+
+## Link order on ESP8266
+
+The ESP8266 Arduino core ships its own BearSSL (`libbearssl.a`), an older version with other settings.
+The linker takes a function from the first library after the one which needs it, and PlatformIO placed
+this library before `tls_mini`, which uses it. `tasmota-zbbridge` therefore had 39 KB of BearSSL from the
+core and only 20 KB from here. `pio-tools/bearssl_order.py` moves this library behind all others, directly
+before the one of the core, so that all of BearSSL is taken from here: −4,900 bytes flash for
+`tasmota-zbbridge`.
+
+The copy of the core accepts RSA keys up to 4096 bits. `-DUSE_4K_RSA` is needed to keep that (+32 bytes).
 
 ## ESP32 support
 
