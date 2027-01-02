@@ -1719,7 +1719,7 @@ miel_hvac_cmnd_settemp(void)
 	if (XdrvMailbox.data_len == 0)
 		return;
 
-	degc = strtof(XdrvMailbox.data, nullptr);
+	degc = CharToFloat(XdrvMailbox.data);
 	if (degc < MIEL_HVAC_SETTINGS_TEMP_MIN || degc > MIEL_HVAC_SETTINGS_TEMP_MAX)
 	{
 		miel_hvac_respond_unsupported();
@@ -2092,8 +2092,14 @@ miel_hvac_cmnd_remotetemp(void)
 	}
 	else
 	{
+		/* Check for a plain decimal number without pulling in strtod() */
 		char *end;
-		double input = strtod(XdrvMailbox.data, &end);
+		strtol(XdrvMailbox.data, &end, 10);
+		if (*end == '.')
+		{
+			end++;
+			while (isdigit(*end)) { end++; }
+		}
 
 		if (*end != '\0')
 		{
@@ -2101,7 +2107,7 @@ miel_hvac_cmnd_remotetemp(void)
 			return;
 		}
 
-		temp_half = (int)(input * 2.0 + 0.5);
+		temp_half = (int)(CharToFloat(XdrvMailbox.data) * 2.0f + 0.5f);
 
 		int min_half = MIEL_HVAC_REMOTETEMP_MIN * 2;
 		int max_half = MIEL_HVAC_REMOTETEMP_MAX * 2;

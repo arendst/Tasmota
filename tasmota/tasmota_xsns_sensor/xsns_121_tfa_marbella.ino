@@ -521,8 +521,13 @@ void CmndTfaMarbella(void) {
     */
     if (strchr(XdrvMailbox.data, '.')) {
       char* end = nullptr;
-      float freq = strtof(XdrvMailbox.data, &end);
-      if ((end == XdrvMailbox.data) || (*end != '\0') ||
+      strtoul(XdrvMailbox.data, &end, 10);           // Check format without strtof() which adds 9k code on ESP8266
+      if (*end == '.') {
+        end++;
+        while (isdigit(*end)) { end++; }
+      }
+      float freq = CharToFloat(XdrvMailbox.data);
+      if ((*end != '\0') ||
           (freq < TFA_MARBELLA_FREQUENCY - TFA_MARBELLA_FREQ_RANGE) ||
           (freq > TFA_MARBELLA_FREQUENCY + TFA_MARBELLA_FREQ_RANGE)) {
         return;                                      // Leaves the command unhandled -> "Invalid"
