@@ -214,13 +214,14 @@ void UfsCheckSDCardInit(void) {
 
 #ifdef ESP8266
     SPI.begin();
-    if (SD.begin(cs)) {
+    bool sd_mounted = SD.begin(cs);
 #endif // ESP8266
 #ifdef ESP32
     SPIClass &bus = (1 == spi_bus) ? SPI_HSPI : SPI;
     bus.begin(Pin(GPIO_SPI_CLK, spi_bus), Pin(GPIO_SPI_MISO, spi_bus), Pin(GPIO_SPI_MOSI, spi_bus), -1);
-    if (SD.begin(cs, bus)) {
+    bool sd_mounted = SD.begin(cs, bus);
 #endif // ESP32
+    if (sd_mounted) {
 #ifdef ESP8266
       ufsp = &SDFS;
 #endif  // ESP8266

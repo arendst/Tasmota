@@ -260,6 +260,7 @@ bool hibernateDevices(Univ_Write_File & write_data) {
 // parse a single string from the saved data
 // if something wrong happens, returns nullptr to ignore the string
 // Index d is incremented to just after the string
+const char * hydrateSingleString(const SBuffer & buf, uint32_t *d);  // Prevent generated prototype
 const char * hydrateSingleString(const SBuffer & buf, uint32_t *d) {
   size_t s_len = buf.strlen(*d);
   const char * ptr = s_len ? buf.charptr(*d) : "";

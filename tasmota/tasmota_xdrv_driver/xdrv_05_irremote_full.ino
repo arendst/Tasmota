@@ -246,6 +246,7 @@ namespace {
     json.addStrRaw(key, s);
   }
 
+  void addModelToJson(JsonGeneratorObject& json, const char* key, decode_type_t protocol, const int16_t model);  // Prevent generated prototype
   void addModelToJson(JsonGeneratorObject& json, const char* key, decode_type_t protocol, const int16_t model) {
     String modelStr = irutils::modelToStr(protocol, model);
     if (modelStr != kUnknownStr) {

@@ -1,0 +1,92 @@
+# clang-format configuration matching the prevailing code style in tasmota/
+#
+# Requires clang-format 22 or newer (IndentPPDirectives: Leave), e.g. the one used by "pio run -t clangformat".
+# Applies to this folder and its subfolders only, not to lib/.
+#
+# The existing code is not fully consistent, so format only the lines you
+# change (e.g. "git clang-format" or "Format Selection"), not whole files.
+# Use "// clang-format off" / "// clang-format on" around hand-aligned tables.
+#
+# clang-format has no option to keep several enumerators per line or hand-aligned
+# struct members. Members with an offset or bit comment are kept, see OneLineFormatOffRegex.
+---
+Language: Cpp
+BasedOnStyle: Google
+
+# Indentation
+IndentWidth: 2
+ContinuationIndentWidth: 2
+ConstructorInitializerIndentWidth: 2
+BracedInitializerIndentWidth: 2
+AccessModifierOffset: -2
+IndentCaseLabels: true
+NamespaceIndentation: All
+IndentExternBlock: Indent        # Berry drivers indent inside extern "C"
+# Must stay Leave: PlatformIO converts .ino files with "gcc -fpreprocessed", which ignores #if and only skips
+# indented directives. Moving "  #define" to column 0 causes "redefined" warnings
+IndentPPDirectives: Leave
+UseTab: Never
+
+# Never wrap or re-join on line length
+ColumnLimit: 0
+BreakStringLiterals: false
+BreakAdjacentStringLiterals: true  # false would join multi-line strings (HTML, JavaScript, JSON) to one line
+AlwaysBreakBeforeMultilineStrings: false
+
+# Braces: "void Func(void) {" and "} else {"
+BreakBeforeBraces: Attach
+
+# Allow "if (x) { return; }" and similar one-liners
+AllowShortBlocksOnASingleLine: Always
+AllowShortEnumsOnASingleLine: false  # Would split them badly, as ColumnLimit 0 always breaks after an enumerator
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+
+# Alignment
+AlignAfterOpenBracket: DontAlign
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignEscapedNewlines: DontAlign
+
+# Spacing
+Cpp11BracedListStyle: false      # { 1, 2, 3 }
+# Must stay Left: PlatformIO generates prototypes for "char* f()" in .ino files but not for "char *f()"
+DerivePointerAlignment: false
+PointerAlignment: Left
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+
+# Comments: keep text and position
+AlignTrailingComments:
+  Kind: Leave
+ReflowComments: false
+SpacesBeforeTrailingComments: 2
+FixNamespaceComments: false
+# Lines which are not formatted:
+# - Commented-out code, stays in column 0. Recognized by its line end like ");" or "{" or by a leading "#".
+#   clang-format skips the line following such a comment too. Add an empty line if it is a function
+#   declaration, as PlatformIO needs identical formatting of declaration and definition
+# - Hand-aligned members of Settings and bitfields. Recognized by their comment "// 3A0" or "// bit 1"
+# - GPIO lists in templates. Recognized by their comment "// GPIO06"
+# - Lines with the string "|", keeps the line breaks in lists like D_CMND_A "|" D_CMND_B "|"
+# - Lines with a string ending in ; { } > , \n or \x00, keeps the layout of HTML, JavaScript, JSON and binary data
+OneLineFormatOffRegex: '^"(\||.*([;{}>,]|\\n|\\x[0-9A-Fa-f]{2}))"$|^//((([^ ]|  ).*[;{}]|.*(\)|=.*);|.*\) *\{| *\}.*) *(//.*)?| *#.*| +([0-9A-F]{3}|bit [0-9]+|GPIO[0-9]+)( .*)?)$'
+
+# Leave hand-aligned #define values alone
+SkipMacroDefinitionBody: true
+
+# Blank lines
+MaxEmptyLinesToKeep: 3
+KeepEmptyLinesAtTheStartOfBlocks: true
+EmptyLineBeforeAccessModifier: Leave
+EmptyLineAfterAccessModifier: Leave
+
+# Include order matters in Tasmota: never touch it
+SortIncludes: Never
+IncludeBlocks: Preserve
+
+# Do not reformat the contents of raw strings
+RawStringFormats: []
+...

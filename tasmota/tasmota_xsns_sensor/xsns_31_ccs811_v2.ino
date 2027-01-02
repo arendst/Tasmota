@@ -172,6 +172,7 @@ void CCS811WriteMailboxValue(uint8_t address, uint8_t mailbox, byte * pbuf, uint
  * Command Sensor31
 \*********************************************************************************************/
 
+CCS811DATA * CmndCCS811SelectDeviceFromIndex(void);  // Prevent generated prototype
 CCS811DATA * CmndCCS811SelectDeviceFromIndex(void) {
   CCS811DATA * pccsd_command = NULL;
   if (XdrvMailbox.index <= CCS811_devices_found) {
