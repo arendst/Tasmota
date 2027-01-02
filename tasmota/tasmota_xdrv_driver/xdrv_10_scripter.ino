@@ -1728,7 +1728,10 @@ void Script_Init_UDP() {
   if (!glob_script_mem.udp_flags.udp_used) return;
   if (glob_script_mem.udp_flags.udp_connected) return;
 
-  glob_script_mem.packet_buffer = (char*)malloc(glob_script_mem.pb_size);
+  if (!glob_script_mem.packet_buffer) {   // keep buffer from a previous failed attempt
+    glob_script_mem.packet_buffer = (char*)malloc(glob_script_mem.pb_size);
+    if (!glob_script_mem.packet_buffer) { return; }
+  }
 
 #ifdef ESP8266
   if (glob_script_mem.Script_PortUdp.beginMulticast(WiFi.localIP(), IPAddress(239,255,255,250), SCRIPT_UDP_PORT)) {
@@ -1768,7 +1771,9 @@ void Script_PollUdp(void) {
       // not more then 500 ms
       if (millis() - timeout > 500) { break;}
       int32_t len = glob_script_mem.Script_PortUdp.read(packet_buffer, glob_script_mem.pb_size - 1);
+      if (len <= 0) { break; }
       packet_buffer[len] = 0;
+      const char *pend = packet_buffer + len;
       glob_script_mem.script_udp_remote_ip = glob_script_mem.Script_PortUdp.remoteIP();
 #ifdef SCRIPT_DEBUG_UDP
       AddLog(LOG_LEVEL_DEBUG, PSTR("UDP: received Packet %s - %d - %_I"), packet_buffer, len, (uint32_t)glob_script_mem.script_udp_remote_ip);
@@ -1789,10 +1794,10 @@ void Script_PollUdp(void) {
           }
           cp++;
         }
-        if (umode) {
-          char vnam[32];
+        char vnam[32];
+        if (umode && (cp - lp) < (int32_t)sizeof(vnam)) {   // ignore names that do not fit in vnam
           *cp = 0;
-          strcpy(vnam, lp);
+          strlcpy(vnam, lp, sizeof(vnam));
           lp = cp + 1;
           TS_FLOAT *fp;
           char *sp;
@@ -1804,6 +1809,8 @@ void Script_PollUdp(void) {
 #endif
             if (umode == '=') {
               *fp = CharToFloat(lp);
+            } else if (pend - lp < 4) {
+              res = 0;    // truncated binary payload
             } else {
               TS_FLOAT udpf;
               uint8_t *ucp = (uint8_t*) &udpf;
@@ -1822,12 +1829,21 @@ void Script_PollUdp(void) {
 #ifdef SCRIPT_DEBUG_UDP
             AddLog(LOG_LEVEL_DEBUG, PSTR("SCR: array var found - %s - %d - %d"), vnam, res, index);
 #endif
-            uint16_t alen = lp[1] << 8 | lp[0];
-            lp += 2;
-            if (alen != index) {
-              AddLog(LOG_LEVEL_DEBUG, PSTR("SCR: warning: array lenght mismatch"));
-              if (alen < index) {
-                index = alen;
+            if (pend - lp < 2) {
+              res = 0;    // truncated array header
+              index = 0;
+            } else {
+              uint16_t alen = lp[1] << 8 | lp[0];
+              lp += 2;
+              if (alen != index) {
+                AddLog(LOG_LEVEL_DEBUG, PSTR("SCR: warning: array lenght mismatch"));
+                if (alen < index) {
+                  index = alen;
+                }
+              }
+              uint32_t avail = (pend - lp) / sizeof(TS_FLOAT);   // elements actually present in the packet
+              if (index > avail) {
+                index = avail;
               }
             }
             for (uint16_t count = 0; count < index; count++) {
@@ -9418,6 +9434,8 @@ chk_switch:
                             break;
 #ifdef USE_SCRIPT_GLOBVARS
                           case SCRIPT_UDP_PBS:
+                            if (*dfvar < 32) { *dfvar = 32; }
+                            if (*dfvar > 4096) { *dfvar = 4096; }
                             glob_script_mem.pb_size = *dfvar;
                             Restart_globvars();
                             break;
