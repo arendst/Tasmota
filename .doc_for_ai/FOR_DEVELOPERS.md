@@ -370,7 +370,7 @@ Flash cost in a default `tasmota` (ESP8266) build, where nothing else uses these
 | Avoid | Use instead |
 |---|---|
 | `strlen()`, `strcpy()`, `memcpy()`, `strcmp()` on flash data | `strlen_P()`, `strcpy_P()`, `memcpy_P()`, `strcmp_P()` (only its second argument can be in flash) |
-| Reading a `PROGMEM` byte or pointer table directly | `pgm_read_byte()`, `pgm_read_ptr()` |
+| Reading a `PROGMEM` table directly, such as `kTable[i]` with 8-bit or 16-bit entries | `pgm_read_byte(&kTable[i])`, `pgm_read_word(&kTable[i])`, and `pgm_read_ptr(&kTable[i])` for pointers |
 | `char text[] = PSTR("...")` (does not compile) | `const char *text = PSTR("...")` |
 | `PSTR()` in the initializer of a global variable (does not compile) | a separate `const char kText[] PROGMEM = "..."` |
 | `PSTR()` as payload of `MqttPublishPayload()` or `MqttPublishPayloadPrefixTopic_P()` | copy it to RAM first; only the subtopic of the latter may be in flash |
