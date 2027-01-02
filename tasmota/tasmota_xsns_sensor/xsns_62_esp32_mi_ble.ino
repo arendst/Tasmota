@@ -4571,7 +4571,7 @@ void MI32Show(bool json)
           WSContentSend_PD(PSTR(" &#x1F4A7; %*_f%%"), Settings->flag2.humidity_resolution, &p->hum);  // 💧
         }
         if (!isnan(p->temp) && !isnan(p->hum)) {
-          float dewpoint = CalcTempHumToDew(p->temp, p->hum);
+          float dewpoint = CalcTempHumToDew(ConvertTempToFahrenheit(p->temp), p->hum);
           WSContentSend_PD(PSTR(" %*_f" D_UNIT_DEGREE "%c"), Settings->flag2.temperature_resolution, &dewpoint, TempUnit());
         }
         if (p->feature.moist && (p->moisture != 0xff)) {

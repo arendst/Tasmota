@@ -175,7 +175,7 @@ void SEN5XShow(bool json) {
   if (ahum_available) {
     temperature = ConvertTemp(SEN5XDATA->ambientTemperature);
     humidity = ConvertHumidity(SEN5XDATA->ambientHumidity);
-    abs_humidity = CalcTempHumToAbsHum(SEN5XDATA->ambientTemperature, SEN5XDATA->ambientHumidity);
+    abs_humidity = CalcTempHumToAbsHum(temperature, humidity);
   }
 
   if (json) {

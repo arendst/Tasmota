@@ -1085,11 +1085,11 @@ bool MqttShowSensor(bool call_show_sensor) {
         add_comma++;
       }
       if (2 == add_comma) {
-        float dewpoint = CalcTempHumToDew(TasmotaGlobal.temperature_celsius, TasmotaGlobal.humidity);
+        float dewpoint = CalcTempHumToDew(ConvertTempToFahrenheit(TasmotaGlobal.temperature_celsius), TasmotaGlobal.humidity);
         ResponseAppend_P(PSTR(",\"" D_JSON_DEWPOINT "\":%*_f"),
           Settings->flag2.temperature_resolution, &dewpoint);
 #ifdef USE_HEAT_INDEX
-        float heatindex = CalcTemHumToHeatIndex(TasmotaGlobal.temperature_celsius, TasmotaGlobal.humidity);
+        float heatindex = CalcTemHumToHeatIndex(ConvertTempToFahrenheit(TasmotaGlobal.temperature_celsius), TasmotaGlobal.humidity);
         ResponseAppend_P(PSTR(",\"" D_JSON_HEATINDEX "\":%*_f"),
           Settings->flag2.temperature_resolution, &heatindex);
 #endif  // USE_HEAT_INDEX

@@ -505,7 +505,7 @@ void Sen6xShow(bool json) {
   float noxIndex = Sen6xInt16Div10(SEN6XDATA->noxIndex);
   float temperature = ConvertTemp(ambientTemperature);
   float humidity = ConvertHumidity(ambientHumidity);
-  float abs_humidity = CalcTempHumToAbsHum(ambientTemperature, ambientHumidity);
+  float abs_humidity = CalcTempHumToAbsHum(temperature, humidity);
 
   if (json) {
     ResponseAppend_P(PSTR(",\"%s\":{\"PM1\":%1_f,\"PM2.5\":%1_f,\"PM4\":%1_f,\"PM10\":%1_f"),
