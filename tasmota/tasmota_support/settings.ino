@@ -628,12 +628,17 @@ uint32_t STIndex(uint32_t enum_index, uint32_t index) {
   return enum_index + index;;
 }
 
-uint32_t GetSettingsTextLen(void) {
-  char* position = Settings->text_pool;
-  for (uint32_t size = 0; size < SET_MAX; size++) {
+size_t GetSettingsTextLen(char* text_pool, uint32_t max_index) {
+  // Return text_pool usage
+
+  if (nullptr == text_pool) {
+    return 0;
+  }    
+  char* position = text_pool;
+  for (uint32_t index = 0; index < max_index; index++) {
     while (*position++ != '\0') { }
   }
-  return position - Settings->text_pool;
+  return position - text_pool;
 }
 
 bool settings_text_mutex = false;
@@ -649,6 +654,82 @@ bool SettingsUpdateFinished(void) {
   return (wait_loop > 0);  // true if finished
 }
 
+bool SettingsUpdateTextLl(char* text_pool, uint32_t pool_size, uint32_t max_index,
+                          uint32_t index, const char* replace_me) {
+  // Make a copy first in case we use source from Settings->text
+  uint32_t replace_len = strlen_P(replace_me);
+  char replace[replace_len +1];
+  memcpy_P(replace, replace_me, sizeof(replace));
+  uint32_t index_save = index;
+
+  uint32_t start_pos = 0;
+  uint32_t end_pos = 0;
+  char* position = text_pool;
+  for (uint32_t size = 0; size < max_index; size++) {
+    while (*position++ != '\0') { }
+    if (1 == index) {
+      start_pos = position - text_pool;
+    }
+    else if (0 == index) {
+      end_pos = position - text_pool -1;
+    }
+    index--;
+  }
+  uint32_t char_len = position - text_pool;
+
+  uint32_t current_len = end_pos - start_pos;
+  int diff = replace_len - current_len;
+  int too_long = (char_len + diff) - pool_size;
+
+//  AddLog(LOG_LEVEL_DEBUG, PSTR("DBG: start %d, end %d, len %d, current %d, replace %d, diff %d, too_long %d, replace_me '%s'"),
+//    start_pos, end_pos, char_len, current_len, replace_len, diff, too_long, replace);
+
+  if (too_long > 0) {
+    if (SET_MAX == max_index) {
+      AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_CONFIG "Text overflow by %d char(s)"), too_long);
+      return false;  // Replace text too long
+    }
+#ifndef FIRMWARE_MINIMAL
+#ifdef USE_FILE_SETTINGS
+    else {
+      size_t new_pool_size = pool_size + too_long; 
+      if (!FileSettingAlloc(new_pool_size)) {
+        return false;  // Replace text too long or no memory
+      }
+      pool_size = new_pool_size;
+    }
+#endif  // USE_FILE_SETTINGS
+#endif  // FIRMWARE_MINIMAL
+  }
+
+  if (settings_text_mutex && !SettingsUpdateFinished()) {
+    settings_text_busy_count++;
+  } else {
+    settings_text_mutex = true;
+
+    if (diff != 0) {
+      // Shift text in text_pool up or down
+      memmove(text_pool + start_pos + replace_len, text_pool + end_pos, char_len - end_pos);
+    }
+    // Replace text
+    memmove(text_pool + start_pos, replace, replace_len);
+    // Fill for future use
+    memset(text_pool + char_len + diff, 0x00, pool_size - char_len - diff);
+
+    settings_text_mutex = false;
+  }
+
+#ifdef DEBUG_FUNC_SETTINGSUPDATETEXT
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d, Id%02d '%s'"), GetSettingsTextLen(text_pool, max_index), pool_size, settings_text_busy_count, index_save, replace);
+#else
+  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d"), GetSettingsTextLen(text_pool, max_index), pool_size, settings_text_busy_count);
+#endif
+
+//  AddLog(LOG_LEVEL_DEBUG, PSTR("DBG: text_pool at %08X '%*_H`"), text_pool, pool_size, text_pool);
+
+  return true;
+}
+
 bool SettingsUpdateText(uint32_t index, const char* replace_me) {
   // index based on enum SettingsTextIndex
   if (index >= SET_MAX) {  // Index above SET_MAX are not stored in Settings
@@ -661,63 +742,9 @@ bool SettingsUpdateText(uint32_t index, const char* replace_me) {
 #endif  // FIRMWARE_MINIMAL
     return false;  // Setting not supported - internal error
   }
-
-  // Make a copy first in case we use source from Settings->text
-  uint32_t replace_len = strlen_P(replace_me);
-  char replace[replace_len +1];
-  memcpy_P(replace, replace_me, sizeof(replace));
-  uint32_t index_save = index;
-
-  uint32_t start_pos = 0;
-  uint32_t end_pos = 0;
-  char* position = Settings->text_pool;
-  for (uint32_t size = 0; size < SET_MAX; size++) {
-    while (*position++ != '\0') { }
-    if (1 == index) {
-      start_pos = position - Settings->text_pool;
-    }
-    else if (0 == index) {
-      end_pos = position - Settings->text_pool -1;
-    }
-    index--;
+  if (!SettingsUpdateTextLl(Settings->text_pool, sizeof(Settings->text_pool), SET_MAX, index, replace_me)) {
+    return false;
   }
-  uint32_t char_len = position - Settings->text_pool;
-
-  uint32_t current_len = end_pos - start_pos;
-  int diff = replace_len - current_len;
-
-//  AddLog(LOG_LEVEL_DEBUG, PSTR("TST: start %d, end %d, len %d, current %d, replace %d, diff %d"),
-//    start_pos, end_pos, char_len, current_len, replace_len, diff);
-
-  int too_long = (char_len + diff) - sizeof(Settings->text_pool);
-  if (too_long > 0) {
-    AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_CONFIG "Text overflow by %d char(s)"), too_long);
-    return false;  // Replace text too long
-  }
-
-  if (settings_text_mutex && !SettingsUpdateFinished()) {
-    settings_text_busy_count++;
-  } else {
-    settings_text_mutex = true;
-
-    if (diff != 0) {
-      // Shift Settings->text up or down
-      memmove(Settings->text_pool + start_pos + replace_len, Settings->text_pool + end_pos, char_len - end_pos);
-    }
-    // Replace text
-    memmove(Settings->text_pool + start_pos, replace, replace_len);
-    // Fill for future use
-    memset(Settings->text_pool + char_len + diff, 0x00, sizeof(Settings->text_pool) - char_len - diff);
-
-    settings_text_mutex = false;
-  }
-
-#ifdef DEBUG_FUNC_SETTINGSUPDATETEXT
-  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d, Id%02d '%s'"), GetSettingsTextLen(), sizeof(Settings->text_pool), settings_text_busy_count, index_save, replace);
-#else
-  AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_CONFIG "CR %d/%d, Busy %d"), GetSettingsTextLen(), sizeof(Settings->text_pool), settings_text_busy_count);
-#endif
-
   return true;
 }
 

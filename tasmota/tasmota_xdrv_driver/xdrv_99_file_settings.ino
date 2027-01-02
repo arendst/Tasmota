@@ -58,19 +58,6 @@ bool FileSettingAlloc(size_t pool_size) {
   return true;
 }
 
-size_t GetFileSettingsTextLen(void) {
-  // Return text_pool usage
-
-  if (nullptr == FileSettings.text_pool) {
-    return 0;
-  }    
-  char* position = FileSettings.text_pool;
-  for (uint32_t index = 0; index < MAX_FS_SET_MAX; index++) {
-    while (*position++ != '\0') { }
-  }
-  return position - FileSettings.text_pool;
-}
-
 #ifdef USE_UFILESYS
 /*********************************************************************************************\
  * Driver Settings load and save
@@ -188,7 +175,8 @@ void FileSettingsHouskeeping(void) {
   if (FileSettings_houskeeping > 0) {
     FileSettings_houskeeping--;
     if (0 == FileSettings_houskeeping) {
-      size_t pool_used = GetFileSettingsTextLen();
+//      size_t pool_used = GetFileSettingsTextLen();
+      size_t pool_used = GetSettingsTextLen(FileSettings.text_pool, MAX_FS_SET_MAX);
       if ((pool_used > 0) && (FileSettings.pool_size > pool_used)) {
         FileSettingAlloc(pool_used);
       }
@@ -209,52 +197,10 @@ bool FileSettingsUpdateText(uint32_t enum_index, const char* replace_me) {
   if (!FileSettingAlloc(FileSettings.pool_size)) {
     return false;            // Unable to allocate memory
   }
-
   uint32_t index = enum_index - SET_MAX - 1;
-  // Make a copy first in case we use source from FileSettingsText
-  uint32_t replace_len = strlen_P(replace_me);
-  char replace[replace_len +1];
-  memcpy_P(replace, replace_me, sizeof(replace));
-
-  uint32_t start_pos = 0;
-  uint32_t end_pos = 0;
-  char* position = FileSettings.text_pool;
-  for (uint32_t size = 0; size < MAX_FS_SET_MAX; size++) {
-    while (*position++ != '\0') { }
-    if (1 == index) {
-      start_pos = position - FileSettings.text_pool;
-    }
-    else if (0 == index) {
-      end_pos = position - FileSettings.text_pool -1;
-    }
-    index--;
+  if (!SettingsUpdateTextLl(FileSettings.text_pool, FileSettings.pool_size, MAX_FS_SET_MAX, index, replace_me)) {
+    return false;
   }
-  uint32_t char_len = position - FileSettings.text_pool;
-
-  uint32_t current_len = end_pos - start_pos;
-  int diff = replace_len - current_len;
-  int too_long = (char_len + diff) - FileSettings.pool_size;
-
-//  AddLog(LOG_LEVEL_DEBUG, PSTR("TST: start %d, end %d, len %d, current %d, replace %d, diff %d, too_long %d, replace_me '%s'"),
-//    start_pos, end_pos, char_len, current_len, replace_len, diff, too_long, replace);
-
-  if (too_long > 0) {
-    if (!FileSettingAlloc(FileSettings.pool_size + too_long)) {
-      return false;  // Replace text too long or no memory
-    }
-  }
-
-  if (diff != 0) {
-    // Shift FileSettings.text_pool up or down
-    memmove(FileSettings.text_pool + start_pos + replace_len, FileSettings.text_pool + end_pos, char_len - end_pos);
-  }
-  // Replace text
-  memmove(FileSettings.text_pool + start_pos, replace, replace_len);
-  // Fill for future use
-  memset(FileSettings.text_pool + char_len + diff, 0x00, FileSettings.pool_size - char_len - diff);
-
-//  AddLog(LOG_LEVEL_DEBUG, PSTR("DBG: FileSettings.text_pool at %08X '%*_H`"), FileSettings.text_pool, FileSettings.pool_size, FileSettings.text_pool);
-
   FileSettings.changed++;  // Signal String change
   FileSettings_houskeeping = FS_HOUSKEEPING;
   return true;

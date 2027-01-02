@@ -195,6 +195,7 @@ The latter links can be used for OTA upgrades too like ``OtaUrl https://ota.tasm
 - ESP8266 MQTT late CONNECT after timeout taking over the newer session [#25458](https://github.com/arendst/Tasmota/issues/25458)
 - ESP8266 TLS crash on `br_ec_keygen()` [#25535](https://github.com/arendst/Tasmota/issues/25535)
 - ESP8266 PipSolar compilation and flash string access [#25547](https://github.com/arendst/Tasmota/issues/25547)
+- ESP32 `GlobalTemp` taking the internal temperature from stale sensor data with `SetOption146 1` [#25552](https://github.com/arendst/Tasmota/issues/25552)
 - ESP32 USB CDC/JTAG serial port missing after power on until several resets [#25507](https://github.com/arendst/Tasmota/issues/25507)
 - ESP32 compile with idf 6.x based framework and warnings with newer toolchain [#25442](https://github.com/arendst/Tasmota/issues/25442)
 - ESP32 SPI transactions compatible with uDisplay async DMA (SD card, Berry `spi`, display commands) [#25475](https://github.com/arendst/Tasmota/issues/25475)
