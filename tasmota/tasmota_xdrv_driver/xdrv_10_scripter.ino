@@ -2661,6 +2661,22 @@ uint32_t res = 0;
   return res;
 }
 
+// calendar week (ISO 8601): week 1 contains the first thursday of the year
+uint32_t script_calendar_week(void) {
+  int32_t thursday = RtcTime.day_of_year + 3 - (RtcTime.day_of_week + 5) % 7;    // day of year (0..) in this week
+  uint32_t year = RtcTime.year;
+  if (thursday < 0) {
+    year--;                                      // last week of previous year
+  }
+  int32_t days = (!(year % 4) && ((year % 100) || !(year % 400))) ? 366 : 365;
+  if (thursday < 0) {
+    thursday += days;
+  }
+  else if (thursday >= days) {
+    return 1;                                    // first week of next year
+  }
+  return thursday / 7 + 1;
+}
 
 uint8_t script_hexnibble(char chr) {
   uint8_t rVal = 0;
@@ -2853,6 +2869,9 @@ int32_t fetch_jpg(uint32_t sel, char *url, uint32_t xp, uint32_t yp, uint32_t sc
       // resume drawing
       glob_script_mem.jpg_task.draw = true;
       break;
+    case 5:
+      // still connected
+      return glob_script_mem.jpg_task.http.connected();
   }
   return 0;
 }
@@ -3810,6 +3829,10 @@ extern void W8960_SetGain(uint8_t sel, uint16_t value);
 #endif
         if (!strncmp_XP(vname, XPSTR("ctper"), 5)) {
           fvar = TasmotaGlobal.tele_period;
+          goto exit;
+        }
+        if (!strncmp_XP(vname, XPSTR("cw"), 2)) {
+          fvar = script_calendar_week();
           goto exit;
         }
         break;
@@ -5178,7 +5201,11 @@ _Pragma("GCC warning \"'EXT 1 wakeup' not supported using gpio mode\"")
       case 'j':
         if (!strncmp_XP(lp, XPSTR("jpg("), 4)) {
           lp = GetNumericArgument(lp + 4, OPER_EQU, &fvar, 0);
+          SCRIPT_SKIP_SPACES
           uint8_t selector = fvar;
+          if (1 == selector && *lp != ')') {
+            selector = 6;      // jpg(1 file) = picture size, jpg(1) = close stream
+          }
           switch (selector) {
             case 0:
               {
@@ -5192,8 +5219,9 @@ _Pragma("GCC warning \"'EXT 1 wakeup' not supported using gpio mode\"")
                 fvar = fetch_jpg(0, url, xp, yp, scale);
               }
               break;
-            case 1:
+            case 6:
               {
+                // picture size
                 char file[SCRIPT_MAX_SBSIZE];
                 lp = GetStringArgument(lp, OPER_EQU, file, 0);
                 File fp;
@@ -6631,6 +6659,16 @@ int32_t I2SPlayFile(const char *path, uint32_t decoder_type);
           goto strexit;
         }
 #endif // USE_FEXTRACT
+        if (!strncmp_XP(lp, XPSTR("sota("), 5)) {
+          // set OTA url, empty = default
+          char *url = nullptr;
+          lp = GetLongIString(lp + 5, &url);
+          if (url) {
+            fvar = SettingsUpdateText(SET_OTAURL, *url ? url : PSTR(OTA_URL));
+            free(url);
+          }
+          goto nfuncexit;
+        }
 
         break;
 
@@ -13113,8 +13151,8 @@ const char *gc_str;
           uint8_t from;
           uint8_t to;
           if (pulabel[1] == 'g') {
-            cp++;
-            flg = 1;
+            // #g = all free pins, #gr = without the pins shown in red in the template
+            flg = (pulabel[2] == 'r') ? 2 : 1;
             from = 0;
             to = MAX_USER_PINS + MIN_FLASH_PINS - 1;
           } else {
@@ -13133,8 +13171,7 @@ const char *gc_str;
               strcpy_P(option, PSTR("selected"));
             }
 
-            uint8_t disabled = FlashPin(cnt) || RedPin(cnt) || TasmotaGlobal.gpio_pin[cnt];
-            if (flg && disabled) {
+            if (flg && (FlashPin(cnt) || (2 == flg && RedPin(cnt)) || TasmotaGlobal.gpio_pin[cnt])) {
               strcpy_P(option, PSTR("disabled"));
             }
             WSContentSend_P(SCRIPT_MSG_PULLDOWNb, option, index, pulabel);
