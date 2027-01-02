@@ -993,12 +993,12 @@ String GetSwitchText(uint32_t i) {
 const char kGlobalValues[] PROGMEM = D_JSON_TEMPERATURE "|" D_JSON_HUMIDITY "|" D_JSON_PRESSURE;
 
 void GetSensorValues(void) {
-  char *start = ResponseData();
-  int data_start = ResponseLength();
+  uint32_t data_start = ResponseLength();
 
   XsnsXdrvCall(FUNC_JSON_APPEND);
 
-  if (data_start == ResponseLength()) { return; }
+  if (ResponseLength() <= data_start) { return; }
+  char *start = ResponseData() + data_start;  // Only parse appended data. Get pointer after appends as the buffer may move
 
   for (uint32_t type = 0; type < 3; type++) {
     if (!Settings->global_sensor_index[type] || TasmotaGlobal.user_globals[type]) { continue; }
