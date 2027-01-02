@@ -111,7 +111,9 @@ void ens210Update(void)  // Perform every n second
 void ens210Show(bool json)
 {
   if (ENS210data->ready) {
-    TempHumDewShow(json, (0 == TasmotaGlobal.tele_period), ENS210_DEVICE_NAME, ENS210data->temperature, ENS210data->humidity);
+    float temperature = ConvertTemp(ENS210data->temperature);
+    float humidity = ConvertHumidity(ENS210data->humidity);
+    TempHumDewShow(json, (0 == TasmotaGlobal.tele_period), ENS210_DEVICE_NAME, temperature, humidity);
   }
 }
 

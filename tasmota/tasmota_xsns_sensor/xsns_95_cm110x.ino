@@ -405,19 +405,21 @@ void CM11Init(void)
 
 void CM11Show(bool json)
 {
+  float temperature = ConvertTempToFahrenheit(cm11_temperature);
+
   if (json) {
     ResponseAppend_P(PSTR(",\"CM11\":{\"" D_JSON_CO2 "\":%d,\"" D_JSON_VERSION "\":\"%s\",\"Serial number\":\"%s\""),
       cm11_last_ppm, cm11_sw_version, cm11_serial_number);
     if(cm11_type == 2) { // With temp and humidity
       ResponseAppend_P(PSTR(",\"" D_JSON_TEMPERATURE "\":%*_f"),
-       Settings->flag2.temperature_resolution, &cm11_temperature);
+       Settings->flag2.temperature_resolution, &temperature);
     }
     ResponseAppend_P(PSTR("}"));
 #ifdef USE_DOMOTICZ
     if (0 == TasmotaGlobal.tele_period) {
       DomoticzSensor(DZ_AIRQUALITY, cm11_last_ppm);
       if(cm11_type == 2) { // With temp and humidity
-        DomoticzFloatSensor(DZ_TEMP, cm11_temperature);
+        DomoticzFloatSensor(DZ_TEMP, temperature);
       }
     }
 #endif  // USE_DOMOTICZ
@@ -425,7 +427,7 @@ void CM11Show(bool json)
   } else {
     WSContentSend_PD(HTTP_SNS_CO2, "CM11", cm11_last_ppm);
     if(cm11_type == 2) { // With temp and humidity
-      WSContentSend_Temp("CM11", cm11_temperature);
+      WSContentSend_Temp("CM11", temperature);
     }
 #endif  // USE_WEBSERVER
   }

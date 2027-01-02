@@ -2988,7 +2988,7 @@ void MI32Show(bool json)
           if(MIBLEsensors[i].eventType.tempHum == 1 || MI32.mode.triggeredTele == 0 || MI32.option.allwaysAggregate == 1){
             if (!isnan(MIBLEsensors[i].hum) && !isnan(MIBLEsensors[i].temp)) {
               MI32ShowContinuation(&commaflg);
-              ResponseAppendTHD(MIBLEsensors[i].temp, MIBLEsensors[i].hum);
+              ResponseAppendTHD(ConvertTempToFahrenheit(MIBLEsensors[i].temp), MIBLEsensors[i].hum);
               tempHumSended = true;
             }
           }
@@ -2997,8 +2997,9 @@ void MI32Show(bool json)
           if(MIBLEsensors[i].eventType.temp == 1 || MI32.mode.triggeredTele == 0 || MI32.option.allwaysAggregate == 1) {
             if (!isnan(MIBLEsensors[i].temp)) {
               MI32ShowContinuation(&commaflg);
+              float temp = ConvertTempToFahrenheit(MIBLEsensors[i].temp);
               ResponseAppend_P(PSTR("\"" D_JSON_TEMPERATURE "\":%*_f"),
-                Settings->flag2.temperature_resolution, &MIBLEsensors[i].temp);
+                Settings->flag2.temperature_resolution, &temp);
             }
           }
         }
@@ -3167,7 +3168,7 @@ void MI32Show(bool json)
         WSContentSend_P(HTTP_RSSI, _sensorName, MIBLEsensors[i].RSSI);
         if (MIBLEsensors[i].type==FLORA) {
           if (!isnan(MIBLEsensors[i].temp)) {
-            WSContentSend_Temp(_sensorName, MIBLEsensors[i].temp);
+            WSContentSend_Temp(_sensorName, ConvertTempToFahrenheit(MIBLEsensors[i].temp));
           }
           if (MIBLEsensors[i].moisture!=0xff) {
             WSContentSend_PD(HTTP_SNS_MOISTURE, _sensorName, MIBLEsensors[i].moisture);
@@ -3178,7 +3179,7 @@ void MI32Show(bool json)
         }
         if (MIBLEsensors[i].type>FLORA) { // everything "above" Flora
           if (!isnan(MIBLEsensors[i].hum) && !isnan(MIBLEsensors[i].temp)) {
-            WSContentSend_THD(_sensorName, MIBLEsensors[i].temp, MIBLEsensors[i].hum);
+            WSContentSend_THD(_sensorName, ConvertTempToFahrenheit(MIBLEsensors[i].temp), MIBLEsensors[i].hum);
           }
         }
         if (MIBLEsensors[i].feature.needsKey == 1) {

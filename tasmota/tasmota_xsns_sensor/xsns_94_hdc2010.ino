@@ -148,7 +148,9 @@ bool Hdc2010Detect(void) {
  */
 void Hdc2010Show(bool json) {
   if (HDC2010.hdc_valid) {
-    TempHumDewShow(json, (0 == TasmotaGlobal.tele_period), HDC2010.hdc_type_name, HDC2010.hdc_temperature, HDC2010.hdc_humidity);
+    float temperature = ConvertTemp(HDC2010.hdc_temperature);
+    float humidity = ConvertHumidity(HDC2010.hdc_humidity);
+    TempHumDewShow(json, (0 == TasmotaGlobal.tele_period), HDC2010.hdc_type_name, temperature, humidity);
   }
 }
 

@@ -2011,7 +2011,7 @@ void HM10Show(bool json)
 #endif //USE_HOME_ASSISTANT
             ) {
               HM10ShowContinuation(&commaflg);
-              ResponseAppendTHD(MIBLEsensors[i].temp, MIBLEsensors[i].hum);
+              ResponseAppendTHD(ConvertTempToFahrenheit(MIBLEsensors[i].temp), MIBLEsensors[i].hum);
               tempHumSended = true;
             }
           }
@@ -2024,8 +2024,9 @@ void HM10Show(bool json)
 #endif //USE_HOME_ASSISTANT
             ) {
               HM10ShowContinuation(&commaflg);
+              float temp = ConvertTempToFahrenheit(MIBLEsensors[i].temp);
               ResponseAppend_P(PSTR("\"" D_JSON_TEMPERATURE "\":%*_f"),
-                Settings->flag2.temperature_resolution, &MIBLEsensors[i].temp);
+                Settings->flag2.temperature_resolution, &temp);
             }
           }
         }
@@ -2236,7 +2237,7 @@ void HM10Show(bool json)
         WSContentSend_P(HTTP_HM10_MAC, kHM10DeviceType[MIBLEsensors[i].type-1], D_MAC_ADDRESS, _MAC);
         if (MIBLEsensors[i].type==HM10_FLORA){
           if(!isnan(MIBLEsensors[i].temp)){
-            WSContentSend_Temp(kHM10DeviceType[MIBLEsensors[i].type-1], MIBLEsensors[i].temp);
+            WSContentSend_Temp(kHM10DeviceType[MIBLEsensors[i].type-1], ConvertTempToFahrenheit(MIBLEsensors[i].temp));
           }
           if(MIBLEsensors[i].lux!=0x00ffffff){ // this is the error code -> no valid value
             WSContentSend_PD(HTTP_SNS_ILLUMINANCE, kHM10DeviceType[MIBLEsensors[i].type-1], MIBLEsensors[i].lux);
@@ -2261,7 +2262,7 @@ void HM10Show(bool json)
         }
         else if (MIBLEsensors[i].type>HM10_FLORA){ // everything "above" Flora
           if(!isnan(MIBLEsensors[i].hum) && !isnan(MIBLEsensors[i].temp)){
-            WSContentSend_THD(kHM10DeviceType[MIBLEsensors[i].type-1], MIBLEsensors[i].temp, MIBLEsensors[i].hum);
+            WSContentSend_THD(kHM10DeviceType[MIBLEsensors[i].type-1], ConvertTempToFahrenheit(MIBLEsensors[i].temp), MIBLEsensors[i].hum);
           }
         }
         if(MIBLEsensors[i].bat!=0x00){
