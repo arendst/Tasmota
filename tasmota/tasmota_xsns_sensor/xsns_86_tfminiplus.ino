@@ -192,10 +192,11 @@ void TfmpShow(bool json) {
     char sensor_name[12];
     strcpy_P(sensor_name, "TFminiPlus");
     float distance = (float)tfminiplus_sensor.distance;  // cm
+    int chiptemp = (int)roundf(ConvertTempToFahrenheit((int16_t)tfminiplus_sensor.chiptemp));
 
     if (json) {
         ResponseAppend_P(PSTR(",\"%s\":{\"" D_JSON_DISTANCE "\":%1_f,\"" D_JSON_SIGNALSTRENGTH "\":%d,\"" D_JSON_CHIPTEMPERATURE "\":%d}"),
-            sensor_name, &distance, tfminiplus_sensor.sigstrength, tfminiplus_sensor.chiptemp);
+            sensor_name, &distance, tfminiplus_sensor.sigstrength, chiptemp);
 #ifdef USE_DOMOTICZ
         if (0 == TasmotaGlobal.tele_period) {
             DomoticzFloatSensor(DZ_COUNT, distance);
@@ -205,7 +206,7 @@ void TfmpShow(bool json) {
     } else {
         WSContentSend_P(HTTP_SNS_F_DISTANCE_CM, sensor_name, &distance);
         WSContentSend_P(HTTP_SNS_SIGNALSTRENGTH, sensor_name, tfminiplus_sensor.sigstrength);
-        WSContentSend_P(HTTP_SNS_CHIPTEMPERATURE, sensor_name, tfminiplus_sensor.chiptemp, TempUnit());
+        WSContentSend_P(HTTP_SNS_CHIPTEMPERATURE, sensor_name, chiptemp, TempUnit());
 #endif  // USE_WEBSERVER
     }
 }

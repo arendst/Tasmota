@@ -129,14 +129,15 @@ void Amsx915ReadData(void) {
 
 void Amsx915Show(bool json) {
   if(amsx915->meas_valid) {
+    float temperature = ConvertTempToFahrenheit(amsx915->temperature);
     if (json) {
-      ResponseAppend_P(PSTR(",\"" AMSX915_DEVICE_NAME "\":{\"" D_JSON_TEMPERATURE "\":%1_f,\"" D_JSON_PRESSURE "\":%2_f}"), &amsx915->temperature, &amsx915->pressure);
+      ResponseAppend_P(PSTR(",\"" AMSX915_DEVICE_NAME "\":{\"" D_JSON_TEMPERATURE "\":%1_f,\"" D_JSON_PRESSURE "\":%2_f}"), &temperature, &amsx915->pressure);
 #ifdef USE_WEBSERVER
       } else {
         char str_pressure[9];
         dtostrfd(amsx915->pressure, 2, str_pressure);
         WSContentSend_PD(HTTP_SNS_PRESSURE, AMSX915_DEVICE_NAME, str_pressure, PressureUnit().c_str());
-        WSContentSend_Temp(AMSX915_DEVICE_NAME, amsx915->temperature);
+        WSContentSend_Temp(AMSX915_DEVICE_NAME, temperature);
 #endif  // USE_WEBSERVER
       }
   }

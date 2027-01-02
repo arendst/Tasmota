@@ -1728,7 +1728,7 @@ void MINRFShow(bool json)
 #endif //USE_HOME_ASSISTANT
             ) {
               MINRFShowContinuation(&commaflg);
-              ResponseAppendTHD(MIBLEsensors[i].temp, MIBLEsensors[i].hum);
+              ResponseAppendTHD(ConvertTempToFahrenheit(MIBLEsensors[i].temp), MIBLEsensors[i].hum);
               tempHumSended = true;
             }
           }
@@ -1741,8 +1741,9 @@ void MINRFShow(bool json)
 #endif //USE_HOME_ASSISTANT
             ) {
               MINRFShowContinuation(&commaflg);
+              float temp = ConvertTempToFahrenheit(MIBLEsensors[i].temp);
               ResponseAppend_P(PSTR("\"" D_JSON_TEMPERATURE "\":%*_f"),
-                Settings->flag2.temperature_resolution, &MIBLEsensors[i].temp);
+                Settings->flag2.temperature_resolution, &temp);
             }
           }
         }
@@ -1910,7 +1911,7 @@ void MINRFShow(bool json)
         if (MIBLEsensors[i].type==YEERC) continue;
         if (MIBLEsensors[i].type==FLORA){
           if(!isnan(MIBLEsensors[i].temp)){
-            WSContentSend_Temp(kMINRFDeviceType[MIBLEsensors[i].type-1], MIBLEsensors[i].temp);
+            WSContentSend_Temp(kMINRFDeviceType[MIBLEsensors[i].type-1], ConvertTempToFahrenheit(MIBLEsensors[i].temp));
           }
           if(MIBLEsensors[i].lux!=0xffffffff){ // this is the error code -> no valid value
             WSContentSend_PD(HTTP_SNS_ILLUMINANCE, kMINRFDeviceType[MIBLEsensors[i].type-1], MIBLEsensors[i].lux);
@@ -1923,7 +1924,7 @@ void MINRFShow(bool json)
           }
         }
         if (MIBLEsensors[i].type>FLORA){ // everything "above" Flora
-          WSContentSend_THD(kMINRFDeviceType[MIBLEsensors[i].type-1], MIBLEsensors[i].temp, MIBLEsensors[i].hum);
+          WSContentSend_THD(kMINRFDeviceType[MIBLEsensors[i].type-1], ConvertTempToFahrenheit(MIBLEsensors[i].temp), MIBLEsensors[i].hum);
           if(MIBLEsensors[i].bat!=0x00){ // without "juice" nothing can be done
             WSContentSend_PD(HTTP_BATTERY, kMINRFDeviceType[MIBLEsensors[i].type-1], MIBLEsensors[i].bat);
           }
