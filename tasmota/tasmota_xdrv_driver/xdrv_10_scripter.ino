@@ -166,8 +166,6 @@ char *Get_esc_char(char *cp, char *esc_chr);
   #include <ESPmDNS.h>
 #else
   #include <ESP8266mDNS.h>
-  MDNSResponder::hMDNSService hMDNSService = 0; // handle of the http service in the MDNS responder
-  MDNSResponder::hMDNSService hMDNSService2 = 0; // handle of the shelly service in the MDNS responder
 #endif
 #endif
 
@@ -617,13 +615,6 @@ typedef struct {
 } ScriptOneWire;
 #endif // USE_SCRIPT_ONEWIRE
 
-typedef struct {
-    char shelly_name[26];
-    char shelly_gen[2];
-    char shelly_fw_id[32];
-    char type[16];
-} SCRIPT_MDNS;
-
 #define SFS_MAX 4
 // global memory
 typedef struct {
@@ -679,10 +670,6 @@ typedef struct {
     char *packet_buffer;
     uint16_t pb_size = SCRIPT_UDP_BUFFER_SIZE;
 #endif // USE_SCRIPT_GLOBVARS
-
-#ifdef USE_SCRIPT_MDNS
-    SCRIPT_MDNS mdns = {"","2","20241011-114455/1.4.4-g6d2a586",""};
-#endif // USE_SCRIPT_MDNS
 
     char web_mode;
     char *glob_script = 0;
@@ -907,88 +894,49 @@ char *exfile(char *lp, TS_FLOAT *error);
 
 #ifdef USE_SCRIPT_MDNS
 int32_t script_mdns(char *name, char *mac, char *xtype) {
-
-  strcpy(glob_script_mem.mdns.type, xtype);
-  char shelly_mac[13];
-  if (*name == '-'){
-    strcpy(glob_script_mem.mdns.shelly_name, TasmotaGlobal.hostname);
+  char mdns_mac[33];
+  if (*mac == '-') {
+    String smac = NetworkMacAddress();    // WiFi or Ethernet
+    smac.replace(":", "");
+    smac.toLowerCase();
+    strlcpy(mdns_mac, smac.c_str(), sizeof(mdns_mac));
   } else {
-    strcpy(glob_script_mem.mdns.shelly_name, name);
-    if (*mac == '-') {
-      uint8_t mac[6];
-      WiFi.macAddress(mac);
-      sprintf(shelly_mac, "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-      strcat(glob_script_mem.mdns.shelly_name, shelly_mac);
-    } else {
-      strcat(glob_script_mem.mdns.shelly_name, mac);
-    }
-  }
-  
-  uint8_t emu_choice;
-  if (!strcmp(xtype, "everhome")) {
-    emu_choice = 1;
-  } else {
-    emu_choice = 0; //default = shelly  
+    strlcpy(mdns_mac, mac, sizeof(mdns_mac));
   }
 
-  if (!MDNS.begin(glob_script_mem.mdns.shelly_name)) {
+  char mdns_name[64];                     // max length of a mDNS label is 63
+  if (*name == '-') {
+    strlcpy(mdns_name, NetworkHostname(), sizeof(mdns_name));
+  } else {
+    strlcpy(mdns_name, name, sizeof(mdns_name));
+    strlcat(mdns_name, mdns_mac, sizeof(mdns_name));
+  }
+
+  if (!MDNS.begin(mdns_name)) {
     AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP "SCR: Error setting up MDNS responder!"));
+    return -1;
   }
 
-#ifdef ESP32
-    MDNS.addService("http", "tcp", 80);
-    MDNS.addService((const char*)glob_script_mem.mdns.type, "tcp", 80);
+  if (!strcmp(xtype, "shelly")) {
+    const char *services[] = { "http", "shelly" };
+    for (uint32_t cnt = 0; cnt < 2; cnt++) {
+      MDNS.addService(services[cnt], "tcp", 80);
+      MDNS.addServiceTxt(services[cnt], "tcp", "fw_id", "20241011-114455/1.4.4-g6d2a586");
+      MDNS.addServiceTxt(services[cnt], "tcp", "arch", "esp8266");
+      MDNS.addServiceTxt(services[cnt], "tcp", "id", (const char*)mdns_name);
+      MDNS.addServiceTxt(services[cnt], "tcp", "gen", "2");
+    }
+  } else {
+    // everhome (EcoTracker) or any other service
+    MDNS.addService((const char*)xtype, "tcp", 80);
+    MDNS.addServiceTxt((const char*)xtype, "tcp", "ip", NetworkAddress().toString().c_str());
+    MDNS.addServiceTxt((const char*)xtype, "tcp", "serial", (const char*)mdns_mac);
+    if (!strcmp(xtype, "everhome")) {
+      MDNS.addServiceTxt("everhome", "tcp", "productid", "1137");
+    }
+  }
 
-    if (emu_choice == 1) {
-      mdns_txt_item_t serviceTxtData[2] = {
-        { "name", glob_script_mem.mdns.shelly_name },
-        { "id", glob_script_mem.mdns.shelly_name }
-      };
-      mdns_service_instance_name_set("_http", "_tcp", glob_script_mem.mdns.shelly_name);
-      mdns_service_txt_set("_http", "_tcp", serviceTxtData, 2);
-      mdns_service_instance_name_set("_shelly", "_tcp", glob_script_mem.mdns.shelly_name);
-      mdns_service_txt_set("_everhome", "_tcp", serviceTxtData, 2);
-    } else {
-      mdns_txt_item_t serviceTxtData[4] = {
-        { "fw_id", glob_script_mem.mdns.shelly_fw_id },
-        { "arch", "esp8266" },
-        { "id", glob_script_mem.mdns.shelly_name },
-        { "gen", glob_script_mem.mdns.shelly_gen }
-      };
-      mdns_service_instance_name_set("_http", "_tcp", glob_script_mem.mdns.shelly_name);
-      mdns_service_txt_set("_http", "_tcp", serviceTxtData, 4);
-      mdns_service_instance_name_set("_shelly", "_tcp", glob_script_mem.mdns.shelly_name);
-      mdns_service_txt_set("_shelly", "_tcp", serviceTxtData, 4);
-    }
-#else
-    hMDNSService = MDNS.addService(0, "http", "tcp", 80);
-    hMDNSService2 = MDNS.addService(0, glob_script_mem.mdns.type, "tcp", 80);
-    if (hMDNSService) {
-      MDNS.setServiceName(hMDNSService, glob_script_mem.mdns.shelly_name);
-      if (emu_choice == 1) {
-        MDNS.addServiceTxt(hMDNSService, "name", glob_script_mem.mdns.shelly_name);
-        MDNS.addServiceTxt(hMDNSService, "id", glob_script_mem.mdns.shelly_name);
-      } else {
-        MDNS.addServiceTxt(hMDNSService, "fw_id", glob_script_mem.mdns.shelly_fw_id);
-        MDNS.addServiceTxt(hMDNSService, "arch", "esp8266");
-        MDNS.addServiceTxt(hMDNSService, "id", glob_script_mem.mdns.shelly_name);
-        MDNS.addServiceTxt(hMDNSService, "gen", glob_script_mem.mdns.shelly_gen);
-      }
-    }
-    if (hMDNSService2) {
-      MDNS.setServiceName(hMDNSService2, glob_script_mem.mdns.shelly_name);
-      if (emu_choice == 1) {
-        MDNS.addServiceTxt(hMDNSService2, "name", glob_script_mem.mdns.shelly_name);
-        MDNS.addServiceTxt(hMDNSService2, "id", glob_script_mem.mdns.shelly_name);
-      } else {
-        MDNS.addServiceTxt(hMDNSService2, "fw_id", glob_script_mem.mdns.shelly_fw_id);
-        MDNS.addServiceTxt(hMDNSService2, "arch", "esp8266");
-        MDNS.addServiceTxt(hMDNSService2, "id", glob_script_mem.mdns.shelly_name);
-        MDNS.addServiceTxt(hMDNSService2, "gen", glob_script_mem.mdns.shelly_gen);
-      }
-    }
-#endif
-  AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP "SCR: mDNS started with service tcp and %s. Hostname: %s"), glob_script_mem.mdns.type, glob_script_mem.mdns.shelly_name);
+  AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_UPNP "SCR: mDNS started with service %s. Hostname: %s"), xtype, mdns_name);
   return 0;
 }
 #endif // USE_SCRIPT_MDNS
