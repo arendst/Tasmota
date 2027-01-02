@@ -460,19 +460,21 @@ void me007_read_value( void )
 
 void me007_show( const ME007_SHOW_TYPE type_e )
 {
+    float temperature_f32 = ConvertTempToFahrenheit( me007_data_s.temperature_deg_f32 ); /**< @details Unit selected by SetOption8 */
+
     switch ( type_e )
     {
     case ME007_SHOW_TYPE_JS:
         ResponseAppend_P( PSTR( ",\"" ME007_WS_MQTT_MSG_TAG "\":{\"" D_JSON_DISTANCE "\":%1_f,\"" D_JSON_TEMPERATURE "\":%1_f,\"" ME007_SENSOR_ERROR_CNT_CURRENT_TAG "\":%i,\"" ME007_SENSOR_ERROR_CNT_TOTAL_TAG "\":%i,\"" ME007_SENSOR_VERSION_TAG "\":\"" ME007_VERSION "\"}" ),
                           &me007_data_s.distance_cm_f32,
-                          &me007_data_s.temperature_deg_f32,
+                          &temperature_f32,
                           me007_data_s.error_cnt_current_u8,
                           me007_data_s.error_cnt_total_u16 );
 #ifdef USE_DOMOTICZ
         if ( 0U == TasmotaGlobal.tele_period )
         {
             DomoticzFloatSensor( DZ_COUNT, me007_data_s.distance_cm_f32 );    /**< @details Send distance as Domoticz counter value */
-            DomoticzFloatSensor( DZ_TEMP, me007_data_s.temperature_deg_f32 ); /**< @details Send distance as Domoticz temperature value */
+            DomoticzFloatSensor( DZ_TEMP, temperature_f32 ); /**< @details Send distance as Domoticz temperature value */
         }
 #endif /* USE_DOMOTICZ */
         break;
@@ -485,7 +487,7 @@ void me007_show( const ME007_SHOW_TYPE type_e )
         WSContentSend_PD( HTTP_SNS_F_TEMP,
                           ME007_WS_MQTT_MSG_TAG,
                           Settings->flag2.temperature_resolution,
-                          &me007_data_s.temperature_deg_f32 );
+                          &temperature_f32 );
         break;
 #endif /* USE_WEBSERVER */
 

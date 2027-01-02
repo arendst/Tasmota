@@ -137,7 +137,7 @@ void LoraWanDecode(struct LoraNodeData_t* node_data) {
             events, elapsed_time,
             bitRead(status, 0), bitRead(status, 1), bitRead(status, 2), bitRead(status, 3),
             &battery_volt);
-          ResponseAppendTHD(temperature, humidity);
+          ResponseAppendTHD(ConvertTempToFahrenheit(temperature), humidity);
           ResponseAppend_P(PSTR("}"));
           LoraWanPublishFooter(node_data->node, true);
           return;
